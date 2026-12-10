@@ -3,7 +3,7 @@
  * Menyediakan caching offline untuk antarmuka, aset Word (.docx) generator, dan pustaka lokal.
  */
 
-const CACHE_NAME = 'ai-docbuilder-pwa-v93-20261205';
+const CACHE_NAME = 'ai-docbuilder-pwa-v113-20261210';
 
 const PRECACHE_ASSETS = [
   './',
@@ -43,6 +43,9 @@ const PRECACHE_ASSETS = [
   './js/sync/liveSync.js',
   './js/ai/client.js',
   './js/ai/chatEngine.js',
+  './js/ai/documentOcr.js',
+  './js/ai/folderAnalyzer.js',
+  './js/ai/longDocumentEngine.js',
   './js/ai/knowledgeBase.js',
   './js/ai/prompts.js',
   './js/ai/surgicalEdit.js',
@@ -64,11 +67,13 @@ const PRECACHE_ASSETS = [
   './js/letters/fileCompressor.js',
   './js/letters/imageMedia.js',
   './js/letters/incoming.js',
+  './js/letters/generalDocs.js',
   './js/letters/mailMerge.js',
   './js/letters/numbering.js',
   './js/letters/schoolProfile.js',
   './js/letters/signatureMedia.js',
   './js/letters/smartNaming.js',
+  './js/letters/staffDirectory.js',
   './js/letters/verification.js',
   './js/letters/wordFormat.js',
   './js/model/sample.js',
@@ -86,8 +91,10 @@ const PRECACHE_ASSETS = [
   './js/ui/loginView.js',
   './js/ui/mailMergeHelper.js',
   './js/ui/mailMergeView.js',
+  './js/ui/mobileHomeView.js',
   './js/ui/notification.js',
   './js/ui/incomingLettersView.js',
+  './js/ui/generalDocsView.js',
   './js/ui/outgoingLettersView.js',
   './js/ui/patchView.js',
   './js/ui/preview.js',
@@ -95,6 +102,7 @@ const PRECACHE_ASSETS = [
   './js/ui/qrFloatingHelper.js',
   './js/ui/schoolProfileView.js',
   './js/ui/settingsView.js',
+  './js/ui/simdikPickerModal.js',
   './js/ui/vaultView.js',
   './js/ui/vaultSaveHelper.js',
   './js/ui/verifyView.js',

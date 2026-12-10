@@ -429,16 +429,16 @@ export function renderOutgoingLettersView(container) {
 
     <!-- MODAL PRATINJAU READ-ONLY SURAT KELUAR -->
     <div id="modal-outgoing-preview" class="modal-overlay hidden">
-      <div class="modal-card" style="max-width: 960px; width: 95%; max-height: 92vh; display: flex; flex-direction: column;">
-        <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0;">
-          <div>
-            <h3 id="modal-out-title" style="margin: 0; font-size: 16px; color: #0f172a;">Pratinjau Surat Keluar</h3>
-            <div id="modal-out-subtitle" style="font-size: 12px; color: #64748b; margin-top: 2px;"></div>
+      <div class="modal-card" style="max-width: 1180px; width: 96vw; height: 94vh; max-height: 94vh; padding: 14px 18px; display: flex; flex-direction: column; overflow: hidden;">
+        <div class="modal-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0; flex-shrink: 0;">
+          <div style="flex: 1; min-width: 0;">
+            <h3 id="modal-out-title" style="margin: 0; font-size: 16px; color: #0f172a; line-height: 1.35; overflow-wrap: anywhere; word-break: break-word;">Pratinjau Surat Keluar</h3>
+            <div id="modal-out-subtitle" style="font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.4; overflow-wrap: anywhere; word-break: break-word;"></div>
           </div>
-          <button type="button" id="btn-close-out-modal" class="btn btn-sm btn-secondary">${uiIcon('x', 13)}<span>Tutup</span></button>
+          <button type="button" id="btn-close-out-modal" class="btn btn-sm btn-secondary" style="flex-shrink: 0;">${uiIcon('x', 13)}<span>Tutup</span></button>
         </div>
-        <div id="modal-out-body" style="flex: 1; overflow-y: auto; padding: 18px; background: #f1f5f9; border-radius: 6px; margin: 12px 0;"></div>
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0;">
+        <div id="modal-out-body" style="flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px; background: #e2e8f0; border-radius: 8px; margin: 10px 0;"></div>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; flex-shrink: 0;">
           <span style="font-size: 11.5px; color: #b91c1c; font-weight: 600; display:inline-flex; align-items:center; gap:5px;">
             ${uiIcon('lock', 12)}
             <span>Arsip Surat Keluar ini terkunci dan tidak dapat diedit.</span>
@@ -740,7 +740,7 @@ function updateOutgoingListInPlace(container) {
   bindOutgoingRowActions(container);
 }
 
-async function ensureOutgoingSnapshotLoaded(rawItem) {
+export async function ensureOutgoingSnapshotLoaded(rawItem) {
   if (!rawItem) return rawItem;
   let item = { ...rawItem };
   if (item.hasArchivedPdf && !item.archivedPdfBase64) {
@@ -1082,7 +1082,8 @@ function bindOutgoingRowActions(container) {
           const pct = Math.round(((idx + 0.5) / itemsToExport.length) * 85);
           prog.update(pct, `Memproses (${idx + 1}/${itemsToExport.length}): ${item.nomorSurat || item.title}...`, 1);
           const outRes = await exportOutgoingItemToPdf(item, { autoDownload: false, silent: true });
-          if (outRes?.blob && outRes?.pdfName) {
+          const outBlob = outRes?.blob || outRes?.data;
+          if (outBlob && outRes?.pdfName) {
             let entryName = outRes.pdfName;
             let suffix = 2;
             while (usedNames.has(entryName)) {
@@ -1090,7 +1091,7 @@ function bindOutgoingRowActions(container) {
               suffix += 1;
             }
             usedNames.add(entryName);
-            zipFiles[entryName] = new Uint8Array(await outRes.blob.arrayBuffer());
+            zipFiles[entryName] = new Uint8Array(await outBlob.arrayBuffer());
             successCount += 1;
           }
         }
@@ -1185,18 +1186,26 @@ function bindOutgoingRowActions(container) {
 
       if (btnConfirmDel) {
         btnConfirmDel.onclick = async () => {
-          if (getStoredAuthToken()) {
-            const delRes = await deleteOutgoingCloud(item.id);
-            if (!delRes.ok && delRes.forbidden) {
-              closeDelModal();
-              showToast(delRes.error || 'Tidak memiliki izin menghapus surat keluar.', 'error');
-              return;
+          btnConfirmDel.disabled = true;
+          try {
+            if (getStoredAuthToken()) {
+              const delRes = await deleteOutgoingCloud(item.id, {
+                unitId: resolveOutgoingUnitId(item),
+                verificationId: item.verificationId || ''
+              });
+              if (!delRes.ok) {
+                closeDelModal();
+                showToast(delRes.error || 'Gagal menghapus surat keluar di server cloud.', 'error');
+                return;
+              }
             }
+            store.removeOutgoingLetter(item.id);
+            closeDelModal();
+            showToast(`Data Surat Keluar #${String(item.sequenceNumber || 0).padStart(3, '0')} (${item.nomorSurat}) dihapus.`, 'success');
+            renderOutgoingLettersView(container);
+          } finally {
+            btnConfirmDel.disabled = false;
           }
-          store.removeOutgoingLetter(item.id);
-          closeDelModal();
-          showToast(`Data Surat Keluar #${String(item.sequenceNumber || 0).padStart(3, '0')} (${item.nomorSurat}) dihapus.`, 'success');
-          renderOutgoingLettersView(container);
         };
       }
     });
@@ -1432,7 +1441,7 @@ async function authorizeExistingOutgoingItem(item, signerRole = 'kepala_sekolah'
 }
 
 export function printOutgoingItem(item, { mode = 'manual' } = {}) {
-  if (item?.archivedPdfBase64 && (mode === 'qr' || !(item.isVerifiedSah === false))) {
+  if (item?.archivedPdfBase64 && (mode === 'qr' || (!item.isVerifiedSah && item.verificationStatus !== 'sah'))) {
     void printPdfBase64Direct(item.archivedPdfBase64);
     return;
   }
@@ -1859,7 +1868,7 @@ function openOutgoingQrModal(initialItem, container) {
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
               <button type="button" id="btn-qr-preview-page" class="btn btn-sm btn-primary">${uiIcon('search', 13)}<span>Pratinjau Halaman Scan</span></button>
               ${!item.cloudSynced ? `<button type="button" id="btn-qr-sync-cloud" class="btn btn-sm btn-secondary" style="border-color:#0284c7;color:#0369a1;">${uiIcon('cloud', 13)}<span>Sinkron Cloud</span></button>` : ''}
-              ${item.driveDocxUrl ? `<a href="${escapeHtml(item.driveDocxUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" style="text-decoration:none;border-color:#15803d;color:#15803d;">${uiIcon('folder', 13)}<span>Buka .docx di Drive</span>${uiIcon('externalLink', 11)}</a>` : (getStoredAuthToken() ? `<button type="button" id="btn-qr-push-drive" class="btn btn-sm btn-secondary" style="border-color:#15803d;color:#15803d;">${uiIcon('upload', 13)}<span>Upload .docx ke Drive</span></button>` : '')}
+              ${(item.drivePdfUrl || item.driveDocxUrl) ? `<a href="${escapeHtml(item.drivePdfUrl || item.driveDocxUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" style="text-decoration:none;border-color:#15803d;color:#15803d;">${uiIcon('folder', 13)}<span>${item.drivePdfUrl ? 'Buka PDF di Drive' : 'Buka .docx di Drive'}</span>${uiIcon('externalLink', 11)}</a>` : (getStoredAuthToken() ? `<button type="button" id="btn-qr-push-drive" class="btn btn-sm btn-secondary" style="border-color:#15803d;color:#15803d;">${uiIcon('upload', 13)}<span>Upload .docx ke Drive</span></button>` : '')}
               ${canRevoke ? `<button type="button" id="btn-qr-revoke" class="btn btn-sm btn-danger">${uiIcon('ban', 13)}<span>Cabut Pengesahan</span></button>` : `<span style="font-size:11px;color:#64748b;display:inline-flex;align-items:center;gap:4px;">${uiIcon('lock', 12)}<span>Pencabutan khusus Kepsek/Admin</span></span>`}
             </div>
           </div>
@@ -1932,10 +1941,11 @@ function openOutgoingQrModal(initialItem, container) {
                 school,
                 syncSignerFields: false
               });
-              const blob = await renderDocx(qrDocModel, 'blob');
+              const preparedModel = await prepareDocModelForDocxExport(qrDocModel);
+              const blob = await renderDocx(preparedModel, 'blob');
               docxBase64 = await blobToBase64(blob);
             }
-            const res = await syncDriveCloud({ mode: 'single_outgoing', outgoingId: item.id, docxBase64 });
+            const res = await syncDriveCloud({ mode: 'single_outgoing', outgoingId: item.id, docxBase64, unitId: resolveOutgoingUnitId(item) });
             if (res.ok && res.item) {
               store.upsertOutgoingLetterFromCloud(res.item);
               updateOutgoingListInPlace(container);
@@ -1972,6 +1982,7 @@ function openOutgoingQrModal(initialItem, container) {
           </div>
         ` : ''}
       `;
+
       const btnApprove = body.querySelector('#btn-qr-approve-acc-now');
       if (btnApprove) {
         btnApprove.onclick = async () => {
@@ -1989,33 +2000,7 @@ function openOutgoingQrModal(initialItem, container) {
             return;
           }
           store.upsertOutgoingLetterFromCloud(res.item);
-          if (res.item.archiveFormat === 'pdf' && !res.item.hasArchivedPdf && res.item.documentSnapshot) {
-            try {
-              const detailed = await ensureOutgoingSnapshotLoaded(res.item);
-              const schoolEff = store.getEffectiveSchoolForDocument(detailed.documentSnapshot || detailed);
-              const frozen = await buildFrozenOutgoingVectorPdf({
-                docModel: detailed.documentSnapshot,
-                qrDataUrl: detailed.qrDataUrl || '',
-                qrPlacement: detailed.qrPlacement || detailed.documentSnapshot?.qrPlacement || null,
-                signerRole: detailed.signerRole || 'kepala_sekolah',
-                signerName: detailed.signerName || '',
-                school: schoolEff,
-                entryBase: detailed
-              });
-              if (frozen?.pdfBase64) {
-                const savePdfRes = await saveOutgoingPdfCloud({
-                  outgoingId: detailed.id,
-                  pdfBase64: frozen.pdfBase64,
-                  archivedPdfMeta: frozen.archivedPdfMeta
-                }, detailed.unitId || '');
-                if (savePdfRes?.ok && savePdfRes.item) {
-                  store.upsertOutgoingLetterFromCloud(savePdfRes.item);
-                  store.saveOutgoingPdfCache(detailed.id, { pdfBase64: frozen.pdfBase64, ...frozen.archivedPdfMeta });
-                  if (savePdfRes.syncRev) setLastKnownSyncRev(savePdfRes.syncRev);
-                }
-              }
-            } catch {}
-          }
+          await syncFrozenPdfArchiveForApprovedOutgoing(res.item);
           if (res.syncRev) setLastKnownSyncRev(res.syncRev);
           updateOutgoingListInPlace(container);
           renderModalContent();
@@ -2106,6 +2091,40 @@ function extractRecipientNameFromHtmlFallback(rawHtml = '') {
   const mNama = plain.match(/\bNama(?:\s+Lengkap|\s+Siswa|\s+Peserta)?\s*[:\-]\s*([^\n\r]{2,70})/i);
   if (mNama?.[1]) return mNama[1].trim();
   return '';
+}
+
+export async function syncFrozenPdfArchiveForApprovedOutgoing(approvedItem) {
+  if (!approvedItem || approvedItem.archiveFormat !== 'pdf' || approvedItem.hasArchivedPdf) {
+    return approvedItem;
+  }
+  try {
+    const detailed = await ensureOutgoingSnapshotLoaded(approvedItem);
+    if (!detailed?.documentSnapshot) return approvedItem;
+    const schoolEff = store.getEffectiveSchoolForDocument(detailed.documentSnapshot || detailed);
+    const frozen = await buildFrozenOutgoingVectorPdf({
+      docModel: detailed.documentSnapshot,
+      qrDataUrl: detailed.qrDataUrl || '',
+      qrPlacement: detailed.qrPlacement || detailed.documentSnapshot?.qrPlacement || null,
+      signerRole: detailed.signerRole || 'kepala_sekolah',
+      signerName: detailed.signerName || '',
+      school: schoolEff,
+      entryBase: detailed
+    });
+    if (frozen?.pdfBase64) {
+      const savePdfRes = await saveOutgoingPdfCloud({
+        outgoingId: detailed.id,
+        pdfBase64: frozen.pdfBase64,
+        archivedPdfMeta: frozen.archivedPdfMeta
+      }, detailed.unitId || '');
+      if (savePdfRes?.ok && savePdfRes.item) {
+        store.upsertOutgoingLetterFromCloud(savePdfRes.item);
+        store.saveOutgoingPdfCache(detailed.id, { pdfBase64: frozen.pdfBase64, ...frozen.archivedPdfMeta });
+        if (savePdfRes.syncRev) setLastKnownSyncRev(savePdfRes.syncRev);
+        return savePdfRes.item;
+      }
+    }
+  } catch {}
+  return approvedItem;
 }
 
 export function extractMailMergeRecipientGroups(item = {}, hydratedPages = []) {
@@ -2536,7 +2555,18 @@ export async function downloadOutgoingItem(rawItem, { mode = 'manual' } = {}) {
         fallbackSchool: stAll.schoolProfile || school || {},
         kopGallery: stAll.kopGallery || []
       });
-      const exportModel = await prepareDocModelForDocxExport(builtCombined.docModel);
+      const sigAppliedModel = (!item.isCombinedMailMerge && mode === 'qr' && isSah && item.qrDataUrl)
+        ? applySignatureModeToDocModel(builtCombined.docModel, {
+            mode: 'qr',
+            qrDataUrl: item.qrDataUrl,
+            verificationUrl: item.verificationUrl || '',
+            signerRole: item.signerRole || 'kepala_sekolah',
+            signerInfo,
+            school,
+            syncSignerFields: false
+          })
+        : (!item.isCombinedMailMerge ? applySignatureModeToDocModel(builtCombined.docModel, { mode: 'manual' }) : builtCombined.docModel);
+      const exportModel = await prepareDocModelForDocxExport(sigAppliedModel);
       const blob = await renderDocx(exportModel, 'blob');
       const fileName = buildDocumentDownloadFilename({
         kind: 'outgoing',
@@ -2650,6 +2680,7 @@ export async function exportOutgoingItemToPdf(rawItem, { autoDownload = true, si
       }
       return {
         pdfName,
+        blob: frozenBlob,
         data: frozenBlob,
         pageCount: Number(item.archivedPdfPageCount) || 1,
         sizeBytes: frozenBlob.size
@@ -2709,18 +2740,22 @@ export async function exportOutgoingItemToPdf(rawItem, { autoDownload = true, si
     if (progress) progress.update(10, `Menyusun ${sheetHtmlList.length} halaman ke PDF...`, 1);
     else if (!silent) showToast(`Menyusun berkas PDF Vektor (${sheetHtmlList.length} halaman)...`, 'info');
     if (!item.isCombinedMailMerge && doc && Array.isArray(doc.blocks) && doc.blocks.length > 0) {
+      const resolvedMargins = doc?.pageSetup?.margins || doc?.letterData?.options?.margins || snapOpts.margins || doc?.customMargins || defaultOpts.margins;
+      const resolvedFontFamily = doc?.fontFamily || doc?.pageSetup?.fontFamily || doc?.letterData?.options?.fontFamily || snapOpts.fontFamily || defaultOpts.fontFamily;
+      const resolvedFontSize = doc?.fontSize || doc?.pageSetup?.fontSize || doc?.letterData?.options?.fontSize || snapOpts.fontSize || defaultOpts.fontSize;
+      const resolvedLineHeight = doc?.lineSpacing || doc?.pageSetup?.lineSpacing || doc?.letterData?.options?.lineSpacing || snapOpts.lineSpacing || defaultOpts.lineSpacing;
       const res = await exportDocModelToVectorPdf({
         docModel: doc,
         fileName: pdfName,
         paperSize,
         orientation,
-        margins: doc?.margins || snapOpts.margins || defaultOpts.margins,
-        fontFamily: doc?.fontFamily || snapOpts.fontFamily || defaultOpts.fontFamily,
-        fontSize: doc?.fontSize || snapOpts.fontSize || defaultOpts.fontSize,
-        lineHeight: doc?.lineHeight || snapOpts.lineHeight || defaultOpts.lineHeight,
+        margins: resolvedMargins,
+        fontFamily: resolvedFontFamily,
+        fontSize: resolvedFontSize,
+        lineHeight: resolvedLineHeight,
         pageNumberPosition: doc?.pageNumberPosition || snapOpts.pageNumberPosition || defaultOpts.pageNumberPosition,
-        headerFooter: doc?.headerFooter || snapOpts.headerFooter || defaultOpts.headerFooter,
-        watermark: doc?.watermark || snapOpts.watermark || defaultOpts.watermark,
+        headerFooter: doc?.headerFooter || doc?.pageSetup?.headerFooter || snapOpts.headerFooter || defaultOpts.headerFooter,
+        watermark: doc?.watermark || doc?.pageSetup?.watermark || snapOpts.watermark || defaultOpts.watermark,
         qrDataUrl: isSah ? (item.qrDataUrl || '') : '',
         qrPlacement: isSah ? (item.qrPlacement || doc?.qrPlacement || null) : null,
         signatureMode: (isSah && item.qrDataUrl) ? 'qr' : 'manual',
@@ -2860,7 +2895,7 @@ function calibrateOutgoingQrStages(rootEl, item) {
   });
 }
 
-function syncOutgoingPreviewContainer(modalBody, item) {
+export function syncOutgoingPreviewContainer(modalBody, item) {
   if (!modalBody) return;
   const sheets = [...modalBody.querySelectorAll('.outgoing-sheet-zoom-slot')];
   if (sheets.length > 0) {

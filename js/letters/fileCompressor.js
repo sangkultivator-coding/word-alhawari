@@ -483,3 +483,167 @@ export async function compressPdfToTargetBytes(blob, {
     compressedSizeBytes: bestPdfBytes.length
   };
 }
+
+function makeWrappedOutputFile(bytes, fileName, mimeType) {
+  if (typeof File !== 'undefined') {
+    try {
+      return new File([bytes], fileName, { type: mimeType });
+    } catch {}
+  }
+  return new Blob([bytes], { type: mimeType });
+}
+
+/**
+ * Kompresor terpadu untuk Gudang File & Dokumen (PDF & Gambar raster).
+ * Tidak pernah memperbesar ukuran file: jika hasil kompresi >= ukuran asli, berkas asli dipertahankan.
+ */
+export async function compressGeneralDocFile(blob, {
+  fileName = '',
+  mimeType = '',
+  presetKey = 'auto',
+  forceCompress = false,
+  onProgress = null
+} = {}) {
+  if (!blob) throw new Error('Berkas belum dipilih.');
+  const name = String(fileName || blob.name || 'dokumen').trim();
+  const mime = String(mimeType || blob.type || '').toLowerCase().trim();
+  const origSize = Number(blob.size || 0);
+  const preset = COMPRESSION_PRESETS[presetKey] || COMPRESSION_PRESETS.auto;
+  const lower = name.toLowerCase();
+
+  const isPdf = lower.endsWith('.pdf') || mime === 'application/pdf';
+  const isRasterImage = !lower.endsWith('.zip')
+    && !lower.endsWith('.svg')
+    && !lower.endsWith('.gif')
+    && !mime.includes('svg')
+    && !mime.includes('gif')
+    && (
+      /\.(jpe?g|png|webp|bmp|avif|heic)$/i.test(lower)
+      || mime.startsWith('image/')
+    );
+
+  if (!isPdf && !isRasterImage) {
+    const origBytes = typeof blob.arrayBuffer === 'function' ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array(0);
+    return {
+      file: blob,
+      bytes: origBytes,
+      mimeType: mime || 'application/octet-stream',
+      fileName: name,
+      wasCompressed: false,
+      skippedUnsupported: true,
+      originalSizeBytes: origSize || origBytes.length,
+      compressedSizeBytes: origSize || origBytes.length,
+      savedPct: 0,
+      thumbDataUrl: ''
+    };
+  }
+
+  if (isPdf) {
+    if (!forceCompress && origSize > 0 && origSize <= preset.targetBytes) {
+      const origBytes = new Uint8Array(await blob.arrayBuffer());
+      return {
+        file: blob,
+        bytes: origBytes,
+        mimeType: 'application/pdf',
+        fileName: name,
+        wasCompressed: false,
+        originalSizeBytes: origSize,
+        compressedSizeBytes: origSize,
+        savedPct: 0,
+        thumbDataUrl: ''
+      };
+    }
+
+    const res = await compressPdfToTargetBytes(blob, {
+      fileName: name,
+      targetBytes: preset.targetBytes,
+      onProgress
+    });
+
+    if (origSize > 0 && res.bytes.length >= origSize) {
+      const origBytes = new Uint8Array(await blob.arrayBuffer());
+      return {
+        file: blob,
+        bytes: origBytes,
+        mimeType: 'application/pdf',
+        fileName: name,
+        wasCompressed: false,
+        originalSizeBytes: origSize,
+        compressedSizeBytes: origSize,
+        savedPct: 0,
+        thumbDataUrl: ''
+      };
+    }
+
+    const savedPct = origSize > 0 ? Math.max(1, Math.round(((origSize - res.bytes.length) / origSize) * 100)) : 0;
+    const outFile = makeWrappedOutputFile(res.bytes, res.fileName || name, 'application/pdf');
+    return {
+      file: outFile,
+      bytes: res.bytes,
+      mimeType: 'application/pdf',
+      fileName: res.fileName || name,
+      wasCompressed: true,
+      originalSizeBytes: origSize || res.bytes.length,
+      compressedSizeBytes: res.bytes.length,
+      savedPct,
+      thumbDataUrl: ''
+    };
+  }
+
+  // Gambar raster
+  if (!forceCompress && origSize > 0 && origSize <= preset.targetBytes) {
+    const origBytes = typeof blob.arrayBuffer === 'function' ? new Uint8Array(await blob.arrayBuffer()) : new Uint8Array(0);
+    return {
+      file: blob,
+      bytes: origBytes,
+      mimeType: mime || 'image/jpeg',
+      fileName: name,
+      wasCompressed: false,
+      originalSizeBytes: origSize,
+      compressedSizeBytes: origSize,
+      savedPct: 0,
+      thumbDataUrl: ''
+    };
+  }
+
+  const res = await compressImageToTargetBytes(blob, {
+    fileName: name,
+    targetBytes: preset.targetBytes,
+    maxSideStart: preset.maxSide,
+    initialQuality: preset.initialQuality,
+    forceCompress,
+    onProgress
+  });
+
+  if (origSize > 0 && res.bytes.length >= origSize) {
+    const origBytes = new Uint8Array(await blob.arrayBuffer());
+    return {
+      file: blob,
+      bytes: origBytes,
+      mimeType: mime || res.mimeType || 'image/jpeg',
+      fileName: name,
+      wasCompressed: false,
+      originalSizeBytes: origSize,
+      compressedSizeBytes: origSize,
+      savedPct: 0,
+      thumbDataUrl: res.thumbDataUrl || ''
+    };
+  }
+
+  const savedPct = origSize > 0 ? Math.max(1, Math.round(((origSize - res.bytes.length) / origSize) * 100)) : 0;
+  const outMime = res.mimeType || 'image/jpeg';
+  const outName = res.fileName || name;
+  const outFile = makeWrappedOutputFile(res.bytes, outName, outMime);
+
+  return {
+    file: outFile,
+    bytes: res.bytes,
+    mimeType: outMime,
+    fileName: outName,
+    wasCompressed: Boolean(res.wasCompressed),
+    originalSizeBytes: origSize || res.bytes.length,
+    compressedSizeBytes: res.bytes.length,
+    savedPct,
+    thumbDataUrl: res.thumbDataUrl || ''
+  };
+}

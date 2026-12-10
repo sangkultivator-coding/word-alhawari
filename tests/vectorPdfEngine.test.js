@@ -568,3 +568,48 @@ test('Vector PDF Engine: QR Pengesahan di Surat Keluar tetap berukuran tegas >= 
   const renderedSizePt = Number(qrMatch[1]);
   assert.ok(renderedSizePt >= 57, `Ukuran QR di Vector PDF wajib tegas >= 57pt / ~76px (aktual: ${renderedSizePt}pt)`);
 });
+
+test('Vector PDF Batch Mail Merge: Kop Surat tertanam di HTML & multi-unit tetap tergambar di setiap halaman PDF gabungan', async () => {
+  const { parseSmartPageHtmlToBlocks, buildDocModelFromSmartPagesData } = await import('../js/ui/smartWordCanvas.js');
+  const rasterKopA = generateQrPngDataUrl('KOP-SMK-IT-AL-HAWARI');
+  const rasterKopB = generateQrPngDataUrl('KOP-SMP-IT-AL-HAWARI');
+
+  const embeddedHtml = `
+    <div class="sheet-kop-container"><img src="${rasterKopA}" class="sheet-kop-image" alt="Kop" /></div>
+    <h2 class="smart-doc-title" data-smart-role="title">SURAT PEMBERITAHUAN</h2>
+    <p class="smart-doc-nomor" data-smart-role="nomor">Nomor: 421/001/PBR.SMKITA/XII/2026</p>
+    <p>Isi surat gabungan penerima pertama.</p>
+  `;
+  const parsedBlocks = parseSmartPageHtmlToBlocks(embeddedHtml, { schoolName: 'SMK IT AL-HAWARI', kopImage: rasterKopA });
+  assert.equal(parsedBlocks.filter(b => b.type === 'letterKop').length, 1, 'Kop tertanam di HTML wajib dipertahankan sebagai blok letterKop');
+
+  const doc1 = buildDocModelFromSmartPagesData({
+    pages: [{ id: 'p1', html: embeddedHtml }],
+    schoolProfile: { schoolName: 'SMK IT AL-HAWARI', kopImage: rasterKopA },
+    letterOptions: { paperSize: 'f4', showKop: true }
+  });
+  assert.equal(doc1.blocks.filter(b => b.type === 'letterKop').length, 1, 'Tidak boleh ada duplikasi blok letterKop');
+
+  const doc2 = buildDocModelFromSmartPagesData({
+    pages: [{
+      id: 'p2',
+      html: '<h2 class="smart-doc-title" data-smart-role="title">SURAT PEMBERITAHUAN</h2><p>Penerima kedua unit SMP.</p>'
+    }],
+    schoolProfile: { schoolName: 'SMP IT AL-HAWARI - CIBIUK', kopImage: rasterKopB },
+    letterOptions: { paperSize: 'f4', showKop: true }
+  });
+
+  const batchRes = await renderBatchDocModelsToVectorPdf([
+    { docModel: doc1, options: { paperSize: 'f4', schoolProfile: doc1.letterData.schoolProfile } },
+    { docModel: doc2, options: { paperSize: 'f4', schoolProfile: doc2.letterData.schoolProfile } }
+  ], { outputType: 'uint8array' });
+
+  assert.equal(batchRes.pageCount, 2);
+  const latin = Buffer.from(batchRes.bytes).toString('latin1');
+  const xobjCount = (latin.match(/\/Subtype\s*\/Image/g) || []).length;
+  assert.ok(xobjCount >= 2, `Kedua gambar Kop Surat wajib tertanam sebagai PDF Image XObject (aktual: ${xobjCount})`);
+
+  const streams = extractInflatedPdfStreams(batchRes.bytes);
+  const pageStreamsWithKop = streams.filter(s => /\/Im\d+\s+Do/.test(s));
+  assert.equal(pageStreamsWithKop.length, 2, 'Kedua halaman penerima wajib menggambar XObject Kop Surat');
+});

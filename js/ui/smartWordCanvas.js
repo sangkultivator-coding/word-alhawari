@@ -157,6 +157,29 @@ const SMART_ICON_HISTORY = `<svg width="16" height="16" viewBox="0 0 24 24" fill
 
 export { escapeHtmlText, decodeHtmlEntities, parseHtmlNodes };
 
+/**
+ * Membersihkan HTML halaman Word Pro sebelum disimpan ke Gudang Surat / Cloud
+ * agar bebas dari class seleksi/drag editor sementara & overlay QR melayang,
+ * serta menormalkan tag <font> menjadi <span style="..."> yang konsisten 1:1.
+ */
+export function cleanSmartPageHtmlForStorage(rawHtml = '') {
+  const withoutFloatingQr = String(rawHtml || '').replace(
+    /<div[^>]*(?:data-floating-qr|data-qr-floating)=["']?(?:true|1)["']?[^>]*>[\s\S]*?<\/div>\s*/gi,
+    ''
+  );
+  const cleanedClasses = withoutFloatingQr.replace(
+    /\bclass=(["'])([^"']*)\1/gi,
+    (_, quote, cls) => {
+      const next = cls
+        .split(/\s+/)
+        .filter(c => c && !['word-table-whole-selected', 'word-table-dragging-source', 'is-dragging', 'is-resizing'].includes(c))
+        .join(' ');
+      return next ? `class=${quote}${next}${quote}` : '';
+    }
+  );
+  return sanitizeDocumentHtml(cleanedClasses, { mode: 'document' }) || '<p><br></p>';
+}
+
 // =========================================================================
 // BAGIAN 1: PARSER HTML RINGAN & KONVERTER HTML <-> DOCUMENT MODEL (PURE JS)
 // =========================================================================
@@ -202,10 +225,20 @@ function parseSpacingTwips(node, side = 'after') {
 
 function parseCssFontSizeHalfPt(node) {
   const style = (node?.attrs?.style || '').toLowerCase();
-  const m = style.match(/font-size\s*:\s*([\d.]+)\s*pt/);
-  if (!m) return undefined;
-  const pt = parseFloat(m[1]);
-  return Number.isNaN(pt) ? undefined : Math.round(pt * 2);
+  const mPt = style.match(/font-size\s*:\s*([\d.]+)\s*pt/);
+  if (mPt) {
+    const pt = parseFloat(mPt[1]);
+    return Number.isNaN(pt) ? undefined : Math.round(pt * 2);
+  }
+  const mPx = style.match(/font-size\s*:\s*([\d.]+)\s*px/);
+  if (mPx) {
+    const px = parseFloat(mPx[1]);
+    if (!Number.isNaN(px) && px > 0) {
+      const pt = (px * 72) / 96;
+      return Math.round(pt * 2);
+    }
+  }
+  return undefined;
 }
 
 function normalizePreservedHtmlText(text = '', preserveNewlines = false) {
@@ -285,10 +318,24 @@ function extractInlineRuns(nodes, inherited = {}, opts = {}) {
     }
 
     const style = (node.attrs?.style || '').toLowerCase();
-    const fontHalf = parseCssFontSizeHalfPt(node);
-    const nextColor = extractColorToken(style, 'color');
+    let fontHalf = parseCssFontSizeHalfPt(node);
+    let nextColor = extractColorToken(style, 'color');
     const nextBg = extractColorToken(style, 'background(?:-color)?') || (node.tag === 'mark' ? 'FEF08A' : '');
     const ffMatch = style.match(/(?:^|;)\s*font-family\s*:\s*['"]?([^;'"]+)/i);
+    let nextFontFamily = (ffMatch && ffMatch[1]?.trim()) || '';
+    if (node.tag === 'font') {
+      if (!nextFontFamily && node.attrs?.face) {
+        nextFontFamily = String(node.attrs.face).trim();
+      }
+      if (!nextColor && node.attrs?.color) {
+        nextColor = extractColorToken(`color: ${node.attrs.color}`, 'color');
+      }
+      if (!fontHalf && node.attrs?.size) {
+        const sizeMapPt = { '1': 8, '2': 10, '3': 12, '4': 14, '5': 18, '6': 24, '7': 36 };
+        const sz = sizeMapPt[String(node.attrs.size).trim()];
+        if (sz) fontHalf = sz * 2;
+      }
+    }
     const nextFmt = {
       bold: inherited.bold || node.tag === 'b' || node.tag === 'strong' || /font-weight\s*:\s*(bold|700|800|900)/.test(style),
       italic: inherited.italic || node.tag === 'i' || node.tag === 'em' || /font-style\s*:\s*italic/.test(style),
@@ -297,7 +344,7 @@ function extractInlineRuns(nodes, inherited = {}, opts = {}) {
       sup: inherited.sup || node.tag === 'sup',
       sub: inherited.sub || node.tag === 'sub',
       fontSizeHalfPt: fontHalf || inherited.fontSizeHalfPt,
-      fontFamily: (ffMatch && ffMatch[1]?.trim()) || inherited.fontFamily,
+      fontFamily: nextFontFamily || inherited.fontFamily,
       color: nextColor || inherited.color,
       highlight: nextBg || inherited.highlight
     };
@@ -911,6 +958,33 @@ export function parseSmartPageHtmlToBlocks(html = '', schoolProfile = {}) {
         continue;
       }
 
+      // 4A.1 Kop Surat Tertanam (<div class="sheet-kop-container">...</div> atau <img class="sheet-kop-image">)
+      {
+        const clsLower = String(node.attrs?.class || '').toLowerCase();
+        const isKopContainer = (node.tag === 'div' || node.tag === 'header' || node.tag === 'section')
+          && (clsLower.includes('sheet-kop-container') || clsLower.includes('smart-kop-container'));
+        const isDirectKopImg = node.tag === 'img' && clsLower.includes('sheet-kop-image');
+        if (isKopContainer || isDirectKopImg) {
+          const findKopImg = (n) => {
+            if (!n || n.type !== 'element') return null;
+            if (n.tag === 'img') return n;
+            for (const ch of n.children || []) {
+              const hit = findKopImg(ch);
+              if (hit) return hit;
+            }
+            return null;
+          };
+          const kopImgNode = isDirectKopImg ? node : findKopImg(node);
+          const kopSrc = kopImgNode?.attrs?.src || schoolProfile?.kopImage || '';
+          blocks.push({
+            type: 'letterKop',
+            school: schoolProfile,
+            ...(kopSrc ? { image: kopSrc } : {})
+          });
+          continue;
+        }
+      }
+
       // 4B. Gambar / Ilustrasi (<figure class="doc-img-block"> atau <img>)
       if (node.tag === 'figure' || node.tag === 'img') {
         const findFirstImg = (n) => {
@@ -1148,34 +1222,55 @@ export function buildDocModelFromSmartPagesData({
 } = {}) {
   const profileName = letterOptions.paperSize === 'f4' ? 'suratDinasF4' : 'suratDinas';
   const showKop = letterOptions.showKop !== false;
-  const blocks = [];
-
-  if (showKop) {
-    blocks.push({
-      type: 'letterKop',
-      school: schoolProfile,
-      ...(schoolProfile?.kopImage ? { image: schoolProfile.kopImage } : {})
-    });
-  }
+  const parsedBodyBlocks = [];
 
   let extractedTitle = meta.title || 'Surat Dinas Sekolah';
   let extractedNomor = meta.nomorSurat || '';
+  let embeddedKopBlock = null;
 
   pages.forEach((page, pageIdx) => {
     if (pageIdx > 0) {
-      blocks.push({ type: 'pageBreak' });
+      parsedBodyBlocks.push({ type: 'pageBreak' });
     }
     const pageBlocks = parseSmartPageHtmlToBlocks(page?.html || '', schoolProfile);
     for (const b of pageBlocks) {
+      if (b.type === 'letterKop') {
+        if (pageIdx === 0 && !embeddedKopBlock) {
+          embeddedKopBlock = {
+            ...b,
+            school: b.school || schoolProfile,
+            image: b.image || schoolProfile?.kopImage || ''
+          };
+        }
+        continue;
+      }
       if (b.type === 'letterTitle') {
         if (b.title) extractedTitle = b.title;
         if (b.nomor) extractedNomor = b.nomor.replace(/^Nomor\s*:\s*/i, '').trim();
       }
-      blocks.push(b);
+      parsedBodyBlocks.push(b);
     }
   });
 
+  const blocks = [];
+  if (showKop) {
+    const resolvedKop = embeddedKopBlock || {
+      type: 'letterKop',
+      school: schoolProfile,
+      ...(schoolProfile?.kopImage ? { image: schoolProfile.kopImage } : {})
+    };
+    if (!resolvedKop.image && schoolProfile?.kopImage) {
+      resolvedKop.image = schoolProfile.kopImage;
+    }
+    blocks.push(resolvedKop);
+  } else if (embeddedKopBlock && embeddedKopBlock.image) {
+    // Tetap pertahankan Kop bila eksplisit disematkan langsung di dalam HTML halaman
+    blocks.push(embeddedKopBlock);
+  }
+  blocks.push(...parsedBodyBlocks);
+
   const normOpts = normalizePageSetupOptions(letterOptions);
+  const resolvedRootKopImage = (blocks.find(b => b?.type === 'letterKop')?.image) || schoolProfile?.kopImage || '';
 
   return {
     meta: {
@@ -1196,6 +1291,7 @@ export function buildDocModelFromSmartPagesData({
     letterData: {
       templateId: 'smart_word_pro',
       schoolProfile,
+      ...(resolvedRootKopImage ? { kopImage: resolvedRootKopImage } : {}),
       formData: {
         judulSurat: extractedTitle,
         nomorSurat: extractedNomor
@@ -1431,9 +1527,11 @@ export function docModelToSmartPages(docModel, schoolProfile = {}) {
 
     if (b.type === 'letterTitle') {
       const titleText = b.title || 'SURAT DINAS SEKOLAH';
-      const nomorText = b.nomor || 'Nomor: -';
+      const nomorText = b.hideNomor || b.nomor === '' ? '' : (b.nomor || 'Nomor: -');
       currentParts.push(`<h2 class="smart-doc-title" data-smart-role="title" style="text-align: center;">${escapeHtmlText(titleText)}</h2>`);
-      currentParts.push(`<p class="smart-doc-nomor" data-smart-role="nomor" style="text-align: center;">${escapeHtmlText(nomorText)}</p>`);
+      if (nomorText) {
+        currentParts.push(`<p class="smart-doc-nomor" data-smart-role="nomor" style="text-align: center;">${escapeHtmlText(nomorText)}</p>`);
+      }
 
       if (b.metaRecipient) {
         currentParts.push(renderMetaRecipientTableHtml(b.metaRecipient));
@@ -1811,25 +1909,40 @@ export function aiJsonToSmartDocModel(parsedJson = {}, schoolProfile = {}, lette
     return sppdModel;
   }
 
-  const title = (parsedJson.letterTitle || parsedJson.title || 'SURAT DINAS SEKOLAH').trim();
+  const documentKind = String(parsedJson.documentKind || '').toLowerCase() === 'long_document' ? 'long_document' : 'letter';
+  const isLongDoc = documentKind === 'long_document';
+  const showKop = parsedJson.hideKop === true || parsedJson?.pageSetup?.showKop === false ? false : resolvedOpts.showKop !== false;
+  const finalOpts = showKop === resolvedOpts.showKop ? resolvedOpts : { ...resolvedOpts, showKop };
+  const finalPartial = showKop ? extracted?.partial : { ...(extracted?.partial || {}), showKop: false };
+
+  const title = (parsedJson.letterTitle || parsedJson.title || (isLongDoc ? 'DOKUMEN RESMI' : 'SURAT DINAS SEKOLAH')).trim();
   const contextText = `${title} ${parsedJson.hal || parsedJson.perihal || ''}`;
   const rawNomor = (parsedJson.nomorSurat || '').trim();
+  const hideNomor = parsedJson.hideNomor === true || (isLongDoc && !rawNomor && parsedJson.hideNomor !== false);
   const unitSchoolCode = getSchoolCodeFromProfile(schoolProfile);
-  const nomorFinal = rawNomor
-    ? formatSmartNomorSurat({
-        rawNomor,
-        contextText,
-        forcedTypeCode: parsedJson.kodeJenisSurat || '',
-        schoolCode: unitSchoolCode
-      })
-    : formatSmartNomorSurat({
-        forcedTypeCode: detectLetterTypeCode(contextText),
-        sequenceNumber: store.getNextOutgoingSequence(),
-        schoolCode: unitSchoolCode
-      });
+  const nomorFinal = hideNomor
+    ? ''
+    : (rawNomor
+        ? formatSmartNomorSurat({
+            rawNomor,
+            contextText,
+            forcedTypeCode: parsedJson.kodeJenisSurat || '',
+            schoolCode: unitSchoolCode,
+            numberingPattern: schoolProfile?.numberingPattern || '',
+            numberingPatternCustomized: Boolean(schoolProfile?.numberingPatternCustomized)
+          })
+        : formatSmartNomorSurat({
+            forcedTypeCode: detectLetterTypeCode(contextText),
+            sequenceNumber: store.getNextOutgoingSequence(),
+            schoolCode: unitSchoolCode,
+            numberingPattern: schoolProfile?.numberingPattern || '',
+            numberingPatternCustomized: Boolean(schoolProfile?.numberingPatternCustomized)
+          }));
 
-  const blocks = [{ type: 'letterKop', school: schoolProfile }];
-  const hideMeta = parsedJson.hideMetaRecipient === true;
+  const blocks = showKop ? [{ type: 'letterKop', school: schoolProfile }] : [];
+  const hideMeta = parsedJson.hideMetaRecipient !== undefined
+    ? parsedJson.hideMetaRecipient === true
+    : isLongDoc;
 
   const metaRecipient = hideMeta
     ? null
@@ -1852,7 +1965,8 @@ export function aiJsonToSmartDocModel(parsedJson = {}, schoolProfile = {}, lette
     {
       type: 'letterTitle',
       title: title.toUpperCase(),
-      nomor: `Nomor: ${nomorFinal}`,
+      nomor: hideNomor ? '' : `Nomor: ${nomorFinal}`,
+      hideNomor,
       ...(metaRecipient ? { metaRecipient } : {})
     },
     ...convertAiBlocksToDocumentBlocks(parsedJson.blocks)
@@ -1887,7 +2001,7 @@ export function aiJsonToSmartDocModel(parsedJson = {}, schoolProfile = {}, lette
     });
   }
 
-  const resolvedPaper = resolvedOpts.paperSize || 'a4';
+  const resolvedPaper = finalOpts.paperSize || 'a4';
 
   return {
     meta: {
@@ -1895,27 +2009,28 @@ export function aiJsonToSmartDocModel(parsedJson = {}, schoolProfile = {}, lette
       author: schoolProfile.schoolName || 'SMK IT Al-Hawari',
       year: new Date().getFullYear().toString()
     },
+    documentKind,
     profile: resolvedPaper === 'f4' ? 'suratDinasF4' : 'suratDinas',
     paperSize: resolvedPaper,
-    orientation: resolvedOpts.orientation,
-    customMargins: resolvedOpts.margins,
-    fontFamily: resolvedOpts.fontFamily,
-    fontSize: resolvedOpts.fontSize,
-    lineSpacing: resolvedOpts.lineSpacing,
-    paragraphSpacing: resolvedOpts.paragraphSpacing,
-    pageNumbering: resolvedOpts.pageNumbering,
-    headerFooter: resolvedOpts.headerFooter,
-    watermark: resolvedOpts.watermark,
-    pageSetup: resolvedOpts,
-    ...(extracted ? { extractedPageSetup: extracted.partial } : {}),
+    orientation: finalOpts.orientation,
+    customMargins: finalOpts.margins,
+    fontFamily: finalOpts.fontFamily,
+    fontSize: finalOpts.fontSize,
+    lineSpacing: finalOpts.lineSpacing,
+    paragraphSpacing: finalOpts.paragraphSpacing,
+    pageNumbering: finalOpts.pageNumbering,
+    headerFooter: finalOpts.headerFooter,
+    watermark: finalOpts.watermark,
+    pageSetup: finalOpts,
+    ...(finalPartial ? { extractedPageSetup: finalPartial } : {}),
     letterData: {
-      templateId: 'smart_word_ai',
+      templateId: isLongDoc ? 'smart_long_document_ai' : 'smart_word_ai',
       schoolProfile,
       formData: {
         judulSurat: title,
         nomorSurat: nomorFinal
       },
-      options: resolvedOpts
+      options: finalOpts
     },
     blocks
   };
@@ -2823,7 +2938,7 @@ export function renderSmartWordCanvas(container) {
           </div>
           <div class="zoom-slider-wrap">
             <button type="button" class="zoom-btn" id="smart-zoom-out" title="Perkecil Tampilan" aria-label="Perkecil">−</button>
-            <input type="range" id="smart-zoom-slider" min="50" max="150" value="${initialZoomPct}" step="5" aria-label="Skala Zoom Dokumen" />
+            <input type="range" id="smart-zoom-slider" min="30" max="200" value="${initialZoomPct}" step="5" aria-label="Skala Zoom Dokumen" />
             <button type="button" class="zoom-btn" id="smart-zoom-in" title="Perbesar Tampilan" aria-label="Perbesar">+</button>
           </div>
           <button type="button" class="status-zoom-pill" id="smart-zoom-label" title="Klik untuk reset zoom ke 100%">${initialZoomPct}%</button>
@@ -2836,6 +2951,7 @@ export function renderSmartWordCanvas(container) {
 
       <!-- MODAL AREA (SMART-SCOPED) -->
       <div id="smart-modal-root"></div>
+      <div id="smart-pinch-zoom-hud" class="smart-pinch-zoom-hud hidden" aria-live="polite">100%</div>
     </div>
   `;
 
@@ -2910,7 +3026,7 @@ export function renderSmartWordCanvas(container) {
       hasUnsavedVaultChanges = false;
     }
     const nowTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    const docTitle = activeEntry?.name || smartDoc?.meta?.title || 'Dokumen Word Pro';
+    const docTitle = activeEntry?.title || activeEntry?.name || smartDoc?.meta?.title || 'Dokumen Word Pro';
     if (activeEntry) {
       const verCount = Array.isArray(activeEntry.versionHistory) ? activeEntry.versionHistory.length : 1;
       if (hasUnsavedVaultChanges) {
@@ -2949,7 +3065,7 @@ export function renderSmartWordCanvas(container) {
         .join(' ')
         .trim();
       return {
-        title: store.getActiveVaultEntry('smart')?.name || smartDoc?.meta?.title || 'Dokumen Word Pro',
+        title: store.getActiveVaultEntry('smart')?.title || store.getActiveVaultEntry('smart')?.name || smartDoc?.meta?.title || 'Dokumen Word Pro',
         wordCount: plainWords ? plainWords.split(/\s+/).length : 0,
         pageCount: Math.max(1, pages.length),
         pages,
@@ -2983,12 +3099,12 @@ export function renderSmartWordCanvas(container) {
     container.querySelector('#smart-btn-prosemirror')?.addEventListener('click', () => {
       const livePages = collectLivePagesData();
       const st = store.getState();
-      const activeProfile = resolveDocumentSchoolProfile(st.schoolProfile || {}, st.kopGallery || [], store.getActiveUnitId?.() || 'smk');
+      const activeProfile = resolveDocumentSchoolProfile(smartDoc, st.schoolProfile, st.kopGallery || []);
       const liveModel = buildDocModelFromSmartPagesData({
         pages: livePages,
         schoolProfile: activeProfile,
         letterOptions: store.getLetterOptions?.() || {},
-        title: smartDoc?.meta?.title || 'Dokumen Word Pro'
+        meta: { ...(smartDoc?.meta || {}), title: smartDoc?.meta?.title || 'Dokumen Word Pro' }
       });
       smartAutoRecoverCtrl.saveNow('manual', false).catch(() => {});
       openProseMirrorWorkspaceModal({
@@ -3353,13 +3469,26 @@ export function renderSmartWordCanvas(container) {
     scheduleRenderSmartNavPanel();
   }
 
+  function computeSmartResponsiveFitZoom(deskEl, stackEl) {
+    if (typeof window !== 'undefined' && window.innerWidth <= 860) {
+      const sheet = stackEl?.querySelector('.smart-paper-sheet');
+      const deskW = deskEl?.clientWidth || window.innerWidth || 390;
+      const sheetW = sheet?.offsetWidth || 794;
+      const ratio = (deskW - 18) / Math.max(320, sheetW);
+      return Math.max(0.32, Math.min(0.95, Number(ratio.toFixed(2))));
+    }
+    return Number((computeDefaultDesktopZoom() / 100).toFixed(2));
+  }
+
   function applyZoom({ fromUser = false } = {}) {
     pagesStack.style.transform = `scale(${currentZoom})`;
     const pct = Math.round(currentZoom * 100);
-    container.querySelector('#smart-zoom-label').textContent = `${pct}%`;
-    container.querySelector('#smart-zoom-slider').value = String(pct);
+    const lblEl = container.querySelector('#smart-zoom-label');
+    const sliderEl = container.querySelector('#smart-zoom-slider');
+    if (lblEl) lblEl.textContent = `${pct}%`;
+    if (sliderEl) sliderEl.value = String(Math.max(30, Math.min(200, pct)));
     renderSmartRuler();
-    store.setZoomLevel(pct, { fromUser });
+    store.setZoomLevel(Math.max(50, pct), { fromUser });
   }
 
   function applySheetHeaderFooterWatermark(sheet, pageIdx, curOpts = store.getLetterOptions()) {
@@ -3533,9 +3662,11 @@ export function renderSmartWordCanvas(container) {
       ? pagesList
       : [{ id: `spage-${Date.now()}-1`, html: '<p><br></p>', isManualBreak: false }];
 
+    const frag = document.createDocumentFragment();
     list.forEach((p, idx) => {
-      pagesStack.appendChild(createPageDomElement(p, idx));
+      frag.appendChild(createPageDomElement(p, idx));
     });
+    pagesStack.appendChild(frag);
 
     reindexPageHeaders();
     updateStatusCounters();
@@ -3691,8 +3822,9 @@ export function renderSmartWordCanvas(container) {
 
     let changed = false;
     let guard = 0;
+    const maxGuard = Math.min(260, Math.max(40, initialPages.length * 3));
 
-    while (guard < 40) {
+    while (guard < maxGuard) {
       guard++;
       let passMoved = false;
       const pageEls = [...pagesStack.querySelectorAll('.smart-editable-page')];
@@ -4256,6 +4388,17 @@ export function renderSmartWordCanvas(container) {
 
   // Render halaman awal
   renderAllSmartPages(smartDoc.pages);
+  if (typeof window !== 'undefined' && window.innerWidth <= 860 && !store.getState().zoomUserAdjusted) {
+    requestAnimationFrame(() => {
+      const deskInitEl = container.querySelector('#smart-word-desk');
+      if (!deskInitEl?.isConnected) return;
+      const fitZoom = computeSmartResponsiveFitZoom(deskInitEl, pagesStack);
+      if (Math.abs(currentZoom - fitZoom) >= 0.01) {
+        currentZoom = fitZoom;
+        applyZoom({ fromUser: false });
+      }
+    });
+  }
 
   // =========================================================================
   // TOOLBAR FORMATTING, RIBBON & MODALS HANDLERS
@@ -5366,27 +5509,34 @@ export function renderSmartWordCanvas(container) {
 
   // Zoom controls
   container.querySelector('#smart-zoom-out')?.addEventListener('click', () => {
-    currentZoom = Math.max(0.5, Number((currentZoom - 0.1).toFixed(2)));
+    currentZoom = Math.max(0.3, Number((currentZoom - 0.1).toFixed(2)));
     applyZoom({ fromUser: true });
   });
   container.querySelector('#smart-zoom-in')?.addEventListener('click', () => {
-    currentZoom = Math.min(1.5, Number((currentZoom + 0.1).toFixed(2)));
+    currentZoom = Math.min(2.0, Number((currentZoom + 0.1).toFixed(2)));
     applyZoom({ fromUser: true });
   });
   container.querySelector('#smart-zoom-slider')?.addEventListener('input', (e) => {
-    currentZoom = Number(e.target.value) / 100;
+    currentZoom = Math.max(0.3, Math.min(2.0, Number(e.target.value) / 100));
     applyZoom({ fromUser: true });
   });
   container.querySelector('#smart-zoom-label')?.addEventListener('click', () => {
-    currentZoom = 1;
+    const desk = container.querySelector('#smart-word-desk');
+    if (typeof window !== 'undefined' && window.innerWidth <= 860 && desk) {
+      const fitZoom = computeSmartResponsiveFitZoom(desk, pagesStack);
+      currentZoom = Math.abs(currentZoom - fitZoom) < 0.05 ? 1 : fitZoom;
+    } else {
+      currentZoom = 1;
+    }
     applyZoom({ fromUser: true });
   });
   container.querySelector('#smart-zoom-fit')?.addEventListener('click', () => {
     const desk = container.querySelector('#smart-word-desk');
     const sheet = pagesStack.querySelector('.smart-paper-sheet');
     if (desk && sheet) {
-      const ratio = (desk.clientWidth - 68) / sheet.offsetWidth;
-      currentZoom = Math.max(0.5, Math.min(1.3, Number(ratio.toFixed(2))));
+      const pad = (typeof window !== 'undefined' && window.innerWidth <= 860) ? 18 : 68;
+      const ratio = (desk.clientWidth - pad) / sheet.offsetWidth;
+      currentZoom = Math.max(0.3, Math.min(1.3, Number(ratio.toFixed(2))));
       applyZoom({ fromUser: true });
     }
   });
@@ -5394,16 +5544,127 @@ export function renderSmartWordCanvas(container) {
     const desk = container.querySelector('#smart-word-desk');
     const sheet = pagesStack.querySelector('.smart-paper-sheet');
     if (desk && sheet) {
-      const ratioW = (desk.clientWidth - 68) / sheet.offsetWidth;
+      const padW = (typeof window !== 'undefined' && window.innerWidth <= 860) ? 18 : 68;
+      const ratioW = (desk.clientWidth - padW) / sheet.offsetWidth;
       const ratioH = (desk.clientHeight - 76) / sheet.offsetHeight;
-      currentZoom = Math.max(0.5, Math.min(1.2, Number(Math.min(ratioW, ratioH).toFixed(2))));
+      currentZoom = Math.max(0.3, Math.min(1.2, Number(Math.min(ratioW, ratioH).toFixed(2))));
       applyZoom({ fromUser: true });
     }
   });
 
+  // Dukungan Cubit Zoom In / Out (Pinch-to-Zoom 2 Jari) di Mobile & Layar Sentuh
+  const smartDeskTouchEl = container.querySelector('#smart-word-desk');
+  const pinchHudEl = container.querySelector('#smart-pinch-zoom-hud');
+  if (smartDeskTouchEl) {
+    let pinchActive = false;
+    let pinchStartDist = 0;
+    let pinchStartZoom = currentZoom;
+    let pinchAnchorDocX = 0;
+    let pinchAnchorDocY = 0;
+    let pinchRafId = null;
+    let pinchHudHideTimer = null;
+    let pendingPinchZoom = currentZoom;
+    let pendingMidClientX = 0;
+    let pendingMidClientY = 0;
+
+    const getTouchDist = (t1, t2) => Math.hypot((t2.clientX || 0) - (t1.clientX || 0), (t2.clientY || 0) - (t1.clientY || 0));
+
+    const showPinchHud = (zoomVal) => {
+      if (!pinchHudEl) return;
+      if (pinchHudHideTimer) clearTimeout(pinchHudHideTimer);
+      pinchHudEl.textContent = `${Math.round(zoomVal * 100)}%`;
+      pinchHudEl.classList.remove('hidden');
+    };
+
+    const scheduleHidePinchHud = () => {
+      if (!pinchHudEl) return;
+      if (pinchHudHideTimer) clearTimeout(pinchHudHideTimer);
+      pinchHudHideTimer = setTimeout(() => pinchHudEl.classList.add('hidden'), 750);
+    };
+
+    smartDeskTouchEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = getTouchDist(t1, t2);
+        if (dist < 10) return;
+        const rect = smartDeskTouchEl.getBoundingClientRect();
+        const midX = ((t1.clientX + t2.clientX) / 2) - rect.left;
+        const midY = ((t1.clientY + t2.clientY) / 2) - rect.top;
+        pinchActive = true;
+        pinchStartDist = dist;
+        pinchStartZoom = currentZoom;
+        pinchAnchorDocX = (smartDeskTouchEl.scrollLeft + midX) / Math.max(0.3, pinchStartZoom);
+        pinchAnchorDocY = (smartDeskTouchEl.scrollTop + midY) / Math.max(0.3, pinchStartZoom);
+        pendingPinchZoom = currentZoom;
+        showPinchHud(currentZoom);
+      } else {
+        pinchActive = false;
+      }
+    }, { passive: true });
+
+    smartDeskTouchEl.addEventListener('touchmove', (e) => {
+      if (!pinchActive || e.touches.length !== 2 || pinchStartDist < 10) return;
+      e.preventDefault();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = getTouchDist(t1, t2);
+      const scaleFactor = dist / pinchStartDist;
+      pendingPinchZoom = Math.max(0.3, Math.min(2.0, Number((pinchStartZoom * scaleFactor).toFixed(3))));
+      pendingMidClientX = (t1.clientX + t2.clientX) / 2;
+      pendingMidClientY = (t1.clientY + t2.clientY) / 2;
+
+      if (pinchRafId) return;
+      pinchRafId = requestAnimationFrame(() => {
+        pinchRafId = null;
+        if (!smartDeskTouchEl.isConnected) return;
+        currentZoom = Number(pendingPinchZoom.toFixed(2));
+        pagesStack.style.transform = `scale(${currentZoom})`;
+        const zoomBoxEl = container.querySelector('#smart-paper-zoom-box');
+        if (zoomBoxEl) {
+          syncZoomedPaperBox({
+            zoomBoxEl,
+            stackEl: pagesStack,
+            isTwoPage: pagesStack.classList.contains('is-two-page-view'),
+            zoom: currentZoom
+          });
+        }
+        const rect = smartDeskTouchEl.getBoundingClientRect();
+        const midX = pendingMidClientX - rect.left;
+        const midY = pendingMidClientY - rect.top;
+        smartDeskTouchEl.scrollLeft = Math.max(0, Math.round(pinchAnchorDocX * currentZoom - midX));
+        smartDeskTouchEl.scrollTop = Math.max(0, Math.round(pinchAnchorDocY * currentZoom - midY));
+
+        const lblEl = container.querySelector('#smart-zoom-label');
+        const sliderEl = container.querySelector('#smart-zoom-slider');
+        const pct = Math.round(currentZoom * 100);
+        if (lblEl) lblEl.textContent = `${pct}%`;
+        if (sliderEl) sliderEl.value = String(Math.max(30, Math.min(200, pct)));
+        showPinchHud(currentZoom);
+      });
+    }, { passive: false });
+
+    const finishPinch = (e) => {
+      if (!pinchActive) return;
+      if (!e.touches || e.touches.length < 2) {
+        pinchActive = false;
+        applyZoom({ fromUser: true });
+        scheduleHidePinchHud();
+      }
+    };
+    smartDeskTouchEl.addEventListener('touchend', finishPinch, { passive: true });
+    smartDeskTouchEl.addEventListener('touchcancel', finishPinch, { passive: true });
+  }
+
   // Right-click Context Menu on Table & Image inside Word Pro
   const ctxMenuEl = container.querySelector('#smart-ctx-menu');
-  const closeCtxMenu = () => ctxMenuEl?.classList.add('hidden');
+  const closeCtxMenu = () => {
+    if (!ctxMenuEl || !ctxMenuEl.isConnected) {
+      document.removeEventListener('click', closeCtxMenu);
+      return;
+    }
+    ctxMenuEl.classList.add('hidden');
+  };
   document.addEventListener('click', closeCtxMenu);
 
   pagesStack.addEventListener('contextmenu', (e) => {
@@ -5491,7 +5752,8 @@ export function renderSmartWordCanvas(container) {
     if (store.getState().zoomUserAdjusted) return;
     if (smartResizeRaf) cancelAnimationFrame(smartResizeRaf);
     smartResizeRaf = requestAnimationFrame(() => {
-      const nextZoom = Number((computeDefaultDesktopZoom() / 100).toFixed(2));
+      const deskEl = container.querySelector('#smart-word-desk');
+      const nextZoom = computeSmartResponsiveFitZoom(deskEl, pagesStack);
       if (Math.abs(currentZoom - nextZoom) >= 0.01) {
         currentZoom = nextZoom;
         applyZoom({ fromUser: false });
@@ -5507,7 +5769,8 @@ export function renderSmartWordCanvas(container) {
   container.querySelectorAll('.quick-ai-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       const inp = container.querySelector('#smart-quick-ai-input');
-      inp.value = chip.dataset.prompt;
+      if (!inp) return;
+      inp.value = chip.dataset.prompt || '';
       inp.focus();
     });
   });
@@ -5881,9 +6144,11 @@ export function renderSmartWordCanvas(container) {
           recordedChanges = [{ targetLabel: 'Dokumen Lengkap', before: 'Struktur lama', after: editPlan.summaryOfChanges || 'Diperbarui' }];
           appliedCount = 1;
         } else {
+          const isExplicitDeleteCmd = /\b(hapus(?:kan)?|buang|hilangkan|kosongkan|bersihkan|delete|remove|singkirkan)\b/i.test(userInstruction || '');
           const patchResult = applySurgicalPatchesToSmartPages(livePages, editPlan, {
             schoolProfile,
             allowLayoutRestructure,
+            allowTableDelete: isExplicitDeleteCmd,
             letterOptions: prevOpts,
             renderBlocksToPageHtml: (aiBlocks = []) => {
               const miniDoc = { blocks: convertAiBlocksToDocumentBlocks(aiBlocks) };
@@ -6695,8 +6960,32 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
     }
   }
 
+  function buildCleanSmartPagesSnapshot(docModelRef = null) {
+    const cleanPages = collectLivePagesData().map(p => ({
+      ...p,
+      html: cleanSmartPageHtmlForStorage(p?.html || '')
+    }));
+    const docSchool = store.getEffectiveSchoolForDocument(docModelRef || smartDoc) || store.getSchoolProfile() || {};
+    const liveKopImg = pagesStack?.querySelector('#smart-kop-container .sheet-kop-image, .sheet-kop-image');
+    const liveKopSrc = liveKopImg?.getAttribute?.('src') || liveKopImg?.src || '';
+    return {
+      pages: cleanPages,
+      letterOptions: normalizePageSetupOptions(store.getLetterOptions()),
+      kopImage: liveKopSrc || docSchool.kopImage || '',
+      schoolProfile: {
+        unitId: docModelRef?.targetUnitId || docSchool.unitId || store.getActiveUnitId(),
+        schoolName: docSchool.schoolName || '',
+        principalName: docSchool.principalName || '',
+        principalTitle: docSchool.principalTitle || '',
+        principalNip: docSchool.principalNip || '',
+        city: docSchool.city || ''
+      }
+    };
+  }
+
   function writeSmartUpdateToEntry(targetEntry, { unlock = false, clearAfterSave = false } = {}) {
-    const snap = extractSmartSnapshotFromPages(collectLivePagesData(), store.getSchoolProfile());
+    const cleanSnap = buildCleanSmartPagesSnapshot(smartDoc);
+    const snap = extractSmartSnapshotFromPages(cleanSnap.pages, store.getSchoolProfile());
     const liveDocModel = getActiveSmartDocModel();
     const summaryText = (snap.blocks || [])
       .filter(b => b.type === 'paragraph' && b.text)
@@ -6716,11 +7005,9 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       perihal: snap.hal || targetEntry.perihal || targetEntry.title,
       summary: summaryText || targetEntry.summary || 'Dokumen persuratan dari Kanvas Word Pro.',
       preferSmartCanvas: true,
-      smartPagesSnapshot: {
-        pages: collectLivePagesData(),
-        letterOptions: store.getLetterOptions()
-      },
+      smartPagesSnapshot: cleanSnap,
       document: liveDocModel,
+      uploadedDocx: null,
       ...(unlock ? { isLockedTemplate: false, isMasterTemplate: false } : {})
     }, { versionNote });
     lastLocalSavedTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
@@ -6870,10 +7157,7 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
         summary: autoMeta.summary || 'Dokumen persuratan dari Kanvas Word Pro.',
         document: liveDocModel,
         preferSmartCanvas: true,
-        smartPagesSnapshot: {
-          pages: collectLivePagesData(),
-          letterOptions: store.getLetterOptions()
-        },
+        smartPagesSnapshot: buildCleanSmartPagesSnapshot(liveDocModel),
         isAiReference: true,
         source: 'created'
       };
@@ -7538,12 +7822,22 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       initialTab: 'students',
       onApplyStudentLetter: (stu) => {
         const { docModel, unitId, school } = buildSuratKeteranganDocFromSimdikStudent(stu);
-        const pages = docModelToSmartPages(docModel, school, store.getLetterOptions());
+        const { pages, meta } = docModelToSmartPages(docModel, school);
+        smartDoc = {
+          pages,
+          targetUnitId: unitId,
+          schoolProfile: school,
+          meta: { ...(meta || {}), title: docModel.meta?.title || 'Surat Keterangan Siswa Aktif' }
+        };
         store.setState({
           activeSmartVaultId: null,
           document: docModel,
-          smartDocument: { pages, targetUnitId: unitId, schoolProfile: school, meta: { title: docModel.meta?.title || 'Surat Keterangan Siswa Aktif' } }
+          smartDocument: smartDoc
         }, true);
+        renderAllSmartPages(pages);
+        updateStatusCounters();
+        updateSmartVaultBadge?.();
+        schedulePersistSmartDoc();
         showToast(`✓ Surat Keterangan Siswa Aktif untuk "${stu.name}" (${stu.schoolLevel}) siap di Word Pro!`, 'success');
       },
       onInsertStudentBlock: (stu) => {
@@ -7564,12 +7858,22 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       },
       onApplyTeacherSppd: (teachers) => {
         const { docModel, unitId, school } = buildSuratTugasSppdFromSimdikTeachers(teachers);
-        const pages = docModelToSmartPages(docModel, school, store.getLetterOptions());
+        const { pages, meta } = docModelToSmartPages(docModel, school);
+        smartDoc = {
+          pages,
+          targetUnitId: unitId,
+          schoolProfile: school,
+          meta: { ...(meta || {}), title: 'SURAT TUGAS & SPPD' }
+        };
         store.setState({
           activeSmartVaultId: null,
           document: docModel,
-          smartDocument: { pages, targetUnitId: unitId, schoolProfile: school, meta: { title: 'SURAT TUGAS & SPPD' } }
+          smartDocument: smartDoc
         }, true);
+        renderAllSmartPages(pages);
+        updateStatusCounters();
+        updateSmartVaultBadge?.();
+        schedulePersistSmartDoc();
         showToast(`✓ Surat Tugas & SPPD 3 halaman untuk ${teachers.length} guru siap di Word Pro!`, 'success');
       },
       onInsertTeacherBlock: (teacher) => {

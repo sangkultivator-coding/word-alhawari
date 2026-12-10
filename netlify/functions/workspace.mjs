@@ -73,6 +73,17 @@ import {
   getNextIncomingSequence,
   sortIncomingLetters
 } from '../../js/letters/incoming.js';
+import {
+  detectGeneralDocFileKind,
+  detectGeneralDocTypeGroup,
+  filterAndSortGeneralDocs,
+  formatGeneralDocCode,
+  getGeneralDocMimeFromName,
+  getNextGeneralDocSequence,
+  isAllowedGeneralDocFile,
+  normalizeGeneralDocTags,
+  sanitizeDriveCompatibleFolderName
+} from '../../js/letters/generalDocs.js';
 import { sanitizeSignatureDataUrl } from '../../js/letters/signatureMedia.js';
 import {
   resolveSchoolProfileForUnit,
@@ -490,6 +501,8 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     agendaBook,
     outgoingList,
     incomingList,
+    generalDocsList,
+    generalDocFoldersList,
     permissions,
     users,
     driveCfg,
@@ -500,7 +513,8 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     legacySmpKop,
     legacySmpVault,
     legacySmpOutgoing,
-    legacySmpIncoming
+    legacySmpIncoming,
+    legacySmpGeneralDocs
   ] = await Promise.all([
     getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.KOP_GALLERY, { type: 'json' }),
@@ -509,6 +523,8 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     getUnitBlob(wsStore, unitId, BLOB_KEYS.AGENDA_BOOK, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOC_FOLDERS, { type: 'json' }),
     getEffectivePermissions(wsStore, unitId),
     user.role === 'admin' ? ensureInitialUsers(wsStore, env) : Promise.resolve(null),
     getDriveConfigSafe(wsStore, env),
@@ -519,7 +535,8 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.KOP_GALLERY, { type: 'json' }) : Promise.resolve(null),
     shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.LETTER_VAULT, { type: 'json' }) : Promise.resolve(null),
     shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.OUTGOING_LIST, { type: 'json' }) : Promise.resolve(null),
-    shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.INCOMING_LIST, { type: 'json' }) : Promise.resolve(null)
+    shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.INCOMING_LIST, { type: 'json' }) : Promise.resolve(null),
+    shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }) : Promise.resolve(null)
   ]);
 
   let schoolProfile = storedSchoolProfile || defaults.schoolProfile;
@@ -583,9 +600,16 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
         (Array.isArray(legacySmpIncoming) ? legacySmpIncoming : []).map(i => ({ ...i, unitId: i?.unitId || 'smp' }))
       )
     : (Array.isArray(incomingList) ? incomingList : []);
+  const rawGeneralDocs = shouldMergeLegacySmp
+    ? mergeCollectionById(
+        Array.isArray(generalDocsList) ? generalDocsList : [],
+        (Array.isArray(legacySmpGeneralDocs) ? legacySmpGeneralDocs : []).map(d => ({ ...d, unitId: d?.unitId || 'smp' }))
+      )
+    : (Array.isArray(generalDocsList) ? generalDocsList : []);
 
   const sortedOutgoing = sortOutgoingList(rawOutgoing).map(compactOutgoingEntryForList);
   const sortedIncoming = sortIncomingLetters(rawIncoming, 'newest');
+  const sortedGeneralDocs = filterAndSortGeneralDocs(rawGeneralDocs, { sortBy: 'newest' });
   const pendingAccCount = sortedOutgoing.filter(i => i?.verificationStatus === 'pending_acc' || i?.accStatus === 'pending').length;
   const compactVault = Array.isArray(mergedVault)
     ? mergedVault.map(v => compactVaultEntryForIndex(v, v?.unitId || unitId).summary)
@@ -617,7 +641,9 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
       apiVault: apiVault?.items ? apiVault : null,
       agendaBook: Array.isArray(agendaBook) ? agendaBook : null,
       outgoingLetters: sortedOutgoing,
-      incomingLetters: sortedIncoming
+      incomingLetters: sortedIncoming,
+      generalDocuments: sortedGeneralDocs,
+      generalDocFolders: Array.isArray(generalDocFoldersList) ? generalDocFoldersList : []
     },
     syncedAt: new Date().toISOString()
   }, 200);
@@ -672,15 +698,36 @@ async function handleSaveState(user, unitId, body, wsStore, env, fetchImpl) {
       ? cleanIncoming.filter(v => !deletedSet.has(v.id))
       : mergeCollectionById(existing, cleanIncoming, body.deletedIds || []);
 
+    const isUnifiedAdmin = normalizeUserUnitScope(user.unitId, user.role) === 'all';
+    const otherUnit = unitId === 'smp' ? 'smk' : 'smp';
+    const legacyOtherVault = isUnifiedAdmin
+      ? ((await getUnitBlob(wsStore, otherUnit, BLOB_KEYS.LETTER_VAULT, { type: 'json' })) || [])
+      : [];
+    const legacyOtherById = new Map(legacyOtherVault.filter(v => v?.id).map(v => [v.id, v]));
+
     const compactedVault = [];
     const detailWrites = [];
     for (const entry of mergedVault) {
       if (!entry || !entry.id) continue;
       // Jika klien mengirim item ringkas (hasExternalDetail tanpa isi dokumen), pertahankan isi dari blob/existing
       if (entry.hasExternalDetail && !entry.document && !entry.smartPagesSnapshot?.pages?.length && !entry.uploadedDocx?.paragraphs?.length) {
-        const prevFull = existingById.get(entry.id);
+        let prevFull = existingById.get(entry.id) || legacyOtherById.get(entry.id) || null;
+        if (!prevFull || (!prevFull.document && !prevFull.smartPagesSnapshot?.pages?.length)) {
+          const extPrimary = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.VAULT_DETAIL_PREFIX}${entry.id}`, { type: 'json' });
+          const extOther = (!extPrimary && isUnifiedAdmin)
+            ? await getUnitBlob(wsStore, otherUnit, `${BLOB_KEYS.VAULT_DETAIL_PREFIX}${entry.id}`, { type: 'json' })
+            : null;
+          if (extPrimary || extOther) prevFull = { ...(prevFull || {}), ...(extPrimary || extOther) };
+        }
         if (prevFull && (prevFull.document || prevFull.smartPagesSnapshot?.pages?.length)) {
-          const { summary, detail } = compactVaultEntryForIndex({ ...prevFull, ...entry, document: prevFull.document, smartPagesSnapshot: prevFull.smartPagesSnapshot, versionHistory: prevFull.versionHistory, uploadedDocx: prevFull.uploadedDocx }, entry.unitId || unitId);
+          const { summary, detail } = compactVaultEntryForIndex({
+            ...prevFull,
+            ...entry,
+            document: prevFull.document,
+            smartPagesSnapshot: prevFull.smartPagesSnapshot,
+            versionHistory: prevFull.versionHistory,
+            uploadedDocx: prevFull.uploadedDocx
+          }, entry.unitId || unitId);
           compactedVault.push(summary);
           if (detail) detailWrites.push(setUnitBlob(wsStore, unitId, `${BLOB_KEYS.VAULT_DETAIL_PREFIX}${entry.id}`, detail));
         } else {
@@ -953,27 +1000,25 @@ async function handleGetVaultDetail(user, unitId, url, wsStore) {
   if (!itemId) {
     return jsonResponse({ ok: false, error: 'ID dokumen Gudang Surat tidak ditemukan.' }, 400);
   }
-  const canUnifiedSmp = unitId === 'smk' && normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
-  let detail = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.VAULT_DETAIL_PREFIX}${itemId}`, { type: 'json' });
-  let resolvedUnit = unitId;
-  if (!detail && canUnifiedSmp) {
-    detail = await getUnitBlob(wsStore, 'smp', `${BLOB_KEYS.VAULT_DETAIL_PREFIX}${itemId}`, { type: 'json' });
-    if (detail) resolvedUnit = 'smp';
+  const canUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  const unitsToCheck = canUnified
+    ? [unitId, unitId === 'smp' ? 'smk' : 'smp']
+    : [unitId];
+
+  for (const uCheck of unitsToCheck) {
+    const detail = await getUnitBlob(wsStore, uCheck, `${BLOB_KEYS.VAULT_DETAIL_PREFIX}${itemId}`, { type: 'json' });
+    if (detail && typeof detail === 'object') {
+      return jsonResponse({ ok: true, unitId: uCheck, item: detail }, 200);
+    }
   }
-  if (detail && typeof detail === 'object') {
-    return jsonResponse({ ok: true, unitId: resolvedUnit, item: detail }, 200);
+  for (const uCheck of unitsToCheck) {
+    const list = (await getUnitBlob(wsStore, uCheck, BLOB_KEYS.LETTER_VAULT, { type: 'json' })) || [];
+    const match = list.find(v => v?.id === itemId) || null;
+    if (match) {
+      return jsonResponse({ ok: true, unitId: uCheck, item: match }, 200);
+    }
   }
-  const primaryList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.LETTER_VAULT, { type: 'json' })) || [];
-  let match = primaryList.find(v => v?.id === itemId) || null;
-  if (!match && canUnifiedSmp) {
-    const smpList = (await getUnitBlob(wsStore, 'smp', BLOB_KEYS.LETTER_VAULT, { type: 'json' })) || [];
-    match = smpList.find(v => v?.id === itemId) || null;
-    if (match) resolvedUnit = 'smp';
-  }
-  if (!match) {
-    return jsonResponse({ ok: false, error: 'Dokumen Gudang Surat tidak ditemukan.' }, 404);
-  }
-  return jsonResponse({ ok: true, unitId: resolvedUnit, item: match }, 200);
+  return jsonResponse({ ok: false, error: 'Dokumen Gudang Surat tidak ditemukan.' }, 404);
 }
 
 async function handleRecordOutgoing(user, unitId, body, wsStore, verifyStore, env, fetchImpl) {
@@ -1227,8 +1272,7 @@ async function handleAuthorizeOutgoing(user, unitId, body, wsStore, verifyStore,
     return jsonResponse({ ok: false, error: roleCheck.reason }, 403);
   }
 
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' })) || [];
-  const target = existingList.find(i => i.id === itemId);
+  const { target, targetUnitId, list: existingList } = await findOutgoingItemWithUnit(wsStore, user, unitId, itemId);
   if (!target) {
     return jsonResponse({ ok: false, error: 'Catatan Surat Keluar tidak ditemukan.' }, 404);
   }
@@ -1241,10 +1285,10 @@ async function handleAuthorizeOutgoing(user, unitId, body, wsStore, verifyStore,
     entry: target,
     payload,
     schoolProfile: body.schoolProfile,
-    fallbackUnitId: unitId
+    fallbackUnitId: targetUnitId
   });
-  const storedSchool = await getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' });
-  const effectiveUnitSchool = await resolveEffectiveUnitSchool(wsStore, unitId, letterUnitId, storedSchool, body.schoolProfile, defaults);
+  const storedSchool = await getUnitBlob(wsStore, targetUnitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' });
+  const effectiveUnitSchool = await resolveEffectiveUnitSchool(wsStore, targetUnitId, letterUnitId, storedSchool, body.schoolProfile, defaults);
 
   payload.unitId = letterUnitId;
   if (!payload.schoolName) payload.schoolName = effectiveUnitSchool.schoolName;
@@ -1256,6 +1300,12 @@ async function handleAuthorizeOutgoing(user, unitId, body, wsStore, verifyStore,
 
   const pubRec = buildPublicVerificationRecord(payload, user, roleCheck.delegated);
   pubRec.unitId = letterUnitId;
+  try {
+    const hmacSecret = await resolveServerHmacSecret(wsStore, env);
+    const seal = computeVerificationSeal(pubRec, hmacSecret);
+    pubRec.docFingerprint = seal.docFingerprint;
+    if (seal.signatureMac) pubRec.signatureMac = seal.signatureMac;
+  } catch {}
   await verifyStore.setJSON(pubRec.verificationId, pubRec);
 
   const updatedItem = {
@@ -1286,11 +1336,11 @@ async function handleAuthorizeOutgoing(user, unitId, body, wsStore, verifyStore,
   };
 
   const nextList = sortOutgoingList(existingList.map(i => (i.id === itemId ? updatedItem : i)));
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, nextList);
-  const syncMeta = await bumpSyncMeta(wsStore, 'outgoing_authorized', nextList, unitId);
+  await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'outgoing_authorized', nextList, targetUnitId);
 
   const gasRes = await callGasBridge(wsStore, env, 'update_outgoing_status', {
-    unitId,
+    unitId: targetUnitId,
     schoolName: defaults.schoolProfile.schoolName,
     item: updatedItem,
     statusAction: 'SAH_QR',
@@ -1300,7 +1350,7 @@ async function handleAuthorizeOutgoing(user, unitId, body, wsStore, verifyStore,
 
   return jsonResponse({
     ok: true,
-    unitId,
+    unitId: targetUnitId,
     item: updatedItem,
     verification: stripVerificationSecrets(pubRec),
     syncRev: syncMeta.rev,
@@ -1479,11 +1529,23 @@ async function handleSaveOutgoingPdf(user, unitId, body, wsStore, env, fetchImpl
 
   let resolvedPdfB64 = '';
   try {
-    resolvedPdfB64 = await resolveIncomingBase64FromBodyOrChunks(targetUnitId, {
-      fileBase64: body.pdfBase64,
-      uploadId: body.pdfUploadId,
-      totalChunks: body.pdfTotalChunks
-    }, wsStore);
+    try {
+      resolvedPdfB64 = await resolveIncomingBase64FromBodyOrChunks(unitId, {
+        fileBase64: body.pdfBase64,
+        uploadId: body.pdfUploadId,
+        totalChunks: body.pdfTotalChunks
+      }, wsStore);
+    } catch (firstErr) {
+      if (targetUnitId !== unitId && body.pdfUploadId) {
+        resolvedPdfB64 = await resolveIncomingBase64FromBodyOrChunks(targetUnitId, {
+          fileBase64: body.pdfBase64,
+          uploadId: body.pdfUploadId,
+          totalChunks: body.pdfTotalChunks
+        }, wsStore);
+      } else {
+        throw firstErr;
+      }
+    }
   } catch (pdfErr) {
     return jsonResponse({ ok: false, error: `Gagal memproses arsip PDF: ${pdfErr?.message || 'corrupt pdf'}` }, 400);
   }
@@ -1918,9 +1980,10 @@ async function handleConfigureDrive(user, body, wsStore, env, fetchImpl) {
 
 async function handleSyncDrive(user, unitId, body, wsStore, env, fetchImpl) {
   const defaults = getUnitDefaultsSnapshot(unitId);
-  const [outgoingList, incomingList, letterVault, kopGallery, schoolProfile, apiVault] = await Promise.all([
+  const [outgoingList, incomingList, generalDocsList, letterVault, kopGallery, schoolProfile, apiVault] = await Promise.all([
     getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.LETTER_VAULT, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.KOP_GALLERY, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' }),
@@ -1965,6 +2028,7 @@ async function handleSyncDrive(user, unitId, body, wsStore, env, fetchImpl) {
     schoolProfile: schoolProfile || defaults.schoolProfile,
     outgoingLetters: (Array.isArray(outgoingList) ? outgoingList : []).map(({ manageToken, qrDataUrl, ...rest }) => rest),
     incomingLetters: (Array.isArray(incomingList) ? incomingList : []).map(({ previewThumbDataUrl, ...rest }) => rest),
+    generalDocuments: Array.isArray(generalDocsList) ? generalDocsList : [],
     letterVault: Array.isArray(letterVault) ? letterVault : [],
     kopGalleryCount: Array.isArray(kopGallery) ? kopGallery.length : 0,
     apiVaultCount: Array.isArray(apiVault?.items) ? apiVault.items.length : 0
@@ -2055,6 +2119,8 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
     permissions,
     sortedOutgoing,
     incomingList,
+    generalDocsList,
+    generalDocFoldersList,
     driveCfg,
     schoolProfile,
     kopGallery,
@@ -2064,6 +2130,8 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
     getEffectivePermissions(wsStore, unitId),
     loadPollOutgoingLetters(wsStore, user, unitId),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOC_FOLDERS, { type: 'json' }),
     getDriveConfigSafe(wsStore, env),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.KOP_GALLERY, { type: 'json' }),
@@ -2072,6 +2140,7 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
   ]);
 
   const sortedIncoming = Array.isArray(incomingList) ? sortIncomingLetters(incomingList, 'newest') : [];
+  const sortedGeneralDocs = Array.isArray(generalDocsList) ? filterAndSortGeneralDocs(generalDocsList, { sortBy: 'newest' }) : [];
   const pendingAccCount = sortedOutgoing.filter(
     i => i?.verificationStatus === 'pending_acc' || i?.accStatus === 'pending'
   ).length;
@@ -2092,7 +2161,9 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
       letterVault: Array.isArray(letterVault) ? letterVault : null,
       apiVault: apiVault?.items ? apiVault : null,
       outgoingLetters: sortedOutgoing,
-      incomingLetters: sortedIncoming
+      incomingLetters: sortedIncoming,
+      generalDocuments: sortedGeneralDocs,
+      generalDocFolders: Array.isArray(generalDocFoldersList) ? generalDocFoldersList : []
     },
     syncedAt: new Date().toISOString()
   }, 200);
@@ -2107,16 +2178,12 @@ async function handleRequestAcc(user, unitId, body, wsStore, env, fetchImpl) {
   const requestNote = String(body.requestNote || '').trim().slice(0, 240);
   const defaults = getUnitDefaultsSnapshot(unitId);
 
-  const [existingList, storedSchoolProfile] = await Promise.all([
-    getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' }),
-    getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' })
-  ]);
-  const schoolProfile = storedSchoolProfile || defaults.schoolProfile;
-  const list = Array.isArray(existingList) ? existingList : [];
-  const target = list.find(i => i.id === itemId);
+  const { target, targetUnitId, list } = await findOutgoingItemWithUnit(wsStore, user, unitId, itemId);
   if (!target) {
     return jsonResponse({ ok: false, error: 'Catatan Surat Keluar tidak ditemukan.' }, 404);
   }
+  const storedSchoolProfile = await getUnitBlob(wsStore, targetUnitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' });
+  const schoolProfile = storedSchoolProfile || getUnitDefaultsSnapshot(targetUnitId).schoolProfile;
   if (target.verificationStatus === 'sah') {
     return jsonResponse({ ok: false, error: 'Surat ini sudah berstatus SAH dan memiliki QR verifikasi.' }, 400);
   }
@@ -2135,7 +2202,7 @@ async function handleRequestAcc(user, unitId, body, wsStore, env, fetchImpl) {
 
   const updatedItem = {
     ...target,
-    unitId,
+    unitId: targetUnitId,
     title: nextTitle,
     nomorSurat: nextNomor,
     recipientName: nextRecipient,
@@ -2163,11 +2230,11 @@ async function handleRequestAcc(user, unitId, body, wsStore, env, fetchImpl) {
   };
 
   const nextList = sortOutgoingList(list.map(i => (i.id === itemId ? updatedItem : i)));
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, nextList);
-  const syncMeta = await bumpSyncMeta(wsStore, 'acc_requested', nextList, unitId);
+  await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'acc_requested', nextList, targetUnitId);
 
   const gasRes = await callGasBridge(wsStore, env, 'update_outgoing_status', {
-    unitId,
+    unitId: targetUnitId,
     schoolName: schoolProfile.schoolName,
     item: updatedItem,
     statusAction: 'MINTA_ACC',
@@ -2177,7 +2244,7 @@ async function handleRequestAcc(user, unitId, body, wsStore, env, fetchImpl) {
 
   return jsonResponse({
     ok: true,
-    unitId,
+    unitId: targetUnitId,
     item: updatedItem,
     syncRev: syncMeta.rev,
     driveSync: gasRes
@@ -2192,25 +2259,21 @@ async function handleApproveAcc(user, unitId, body, wsStore, verifyStore, env, f
     return jsonResponse({ ok: false, error: 'Hanya Kepala Sekolah atau Administrator yang dapat meng-ACC dan menerbitkan Barcode QR.' }, 403);
   }
 
-  const defaults = getUnitDefaultsSnapshot(unitId);
   const itemId = String(body.outgoingId || '').trim();
-  const [existingList, storedSchool] = await Promise.all([
-    getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' }),
-    getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' })
-  ]);
-  const list = Array.isArray(existingList) ? existingList : [];
-  const target = list.find(i => i.id === itemId);
+  const { target, targetUnitId, list } = await findOutgoingItemWithUnit(wsStore, user, unitId, itemId);
   if (!target) {
     return jsonResponse({ ok: false, error: 'Surat antrean ACC tidak ditemukan.' }, 404);
   }
+  const defaults = getUnitDefaultsSnapshot(targetUnitId);
+  const storedSchool = await getUnitBlob(wsStore, targetUnitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' });
 
   const letterUnitId = resolveOutgoingLetterUnit({
     entry: target,
     payload: body.verificationPayload || null,
     schoolProfile: body.schoolProfile,
-    fallbackUnitId: unitId
+    fallbackUnitId: targetUnitId
   });
-  const school = await resolveEffectiveUnitSchool(wsStore, unitId, letterUnitId, storedSchool, body.schoolProfile, defaults);
+  const school = await resolveEffectiveUnitSchool(wsStore, targetUnitId, letterUnitId, storedSchool, body.schoolProfile, defaults);
   const finalSignerRole = String(body.signerRole || target.signerRole || 'kepala_sekolah').trim();
 
   const payload = body.verificationPayload?.verificationId
@@ -2274,7 +2337,7 @@ async function handleApproveAcc(user, unitId, body, wsStore, verifyStore, env, f
   const nowIso = new Date().toISOString();
   const updatedItem = {
     ...target,
-    unitId,
+    unitId: letterUnitId,
     signerRole: payload.signerRole || finalSignerRole,
     signerTitle: payload.signerTitle || target.signerTitle,
     signerName: payload.signerName || target.signerName,
@@ -2304,40 +2367,43 @@ async function handleApproveAcc(user, unitId, body, wsStore, verifyStore, env, f
     cloudSynced: true
   };
 
+  let nextList = sortOutgoingList(list.map(i => (i.id === itemId ? updatedItem : i)));
+  await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
+  let syncMeta = await bumpSyncMeta(wsStore, 'acc_approved', nextList, targetUnitId);
+
   let gasRes;
   if (docxBase64) {
     gasRes = await callGasBridge(wsStore, env, 'archive_outgoing', {
-      unitId,
+      unitId: letterUnitId,
       schoolName: school.schoolName || defaults.schoolProfile.schoolName,
       item: updatedItem,
       docxBase64,
       actorUsername: user.username
-    }, fetchImpl);
+    }, fetchImpl, { timeoutMs: 6000 });
     if (gasRes.ok && gasRes.data) {
       updatedItem.driveSynced = true;
       updatedItem.driveDocxFileId = gasRes.data.driveDocxFileId || updatedItem.driveDocxFileId || '';
       updatedItem.driveDocxUrl = gasRes.data.driveDocxUrl || updatedItem.driveDocxUrl || '';
       updatedItem.driveJsonFileId = gasRes.data.driveJsonFileId || updatedItem.driveJsonFileId || '';
       updatedItem.driveJsonUrl = gasRes.data.driveJsonUrl || updatedItem.driveJsonUrl || '';
+      nextList = sortOutgoingList(list.map(i => (i.id === itemId ? updatedItem : i)));
+      await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
+      syncMeta = await bumpSyncMeta(wsStore, 'acc_approved', nextList, targetUnitId);
     }
   } else {
     gasRes = await callGasBridge(wsStore, env, 'update_outgoing_status', {
-      unitId,
+      unitId: letterUnitId,
       schoolName: school.schoolName || defaults.schoolProfile.schoolName,
       item: updatedItem,
       statusAction: 'ACC_KEPSEK_SAH',
       actorUsername: user.username,
       note: `Di-ACC resmi oleh ${user.displayName || user.username}`
-    }, fetchImpl);
+    }, fetchImpl, { timeoutMs: 6000 });
   }
-
-  const nextList = sortOutgoingList(list.map(i => (i.id === itemId ? updatedItem : i)));
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, nextList);
-  const syncMeta = await bumpSyncMeta(wsStore, 'acc_approved', nextList, unitId);
 
   return jsonResponse({
     ok: true,
-    unitId,
+    unitId: targetUnitId,
     item: updatedItem,
     verification: stripVerificationSecrets(pubRec),
     syncRev: syncMeta.rev,
@@ -2353,14 +2419,13 @@ async function handleRejectAcc(user, unitId, body, wsStore, env, fetchImpl) {
     return jsonResponse({ ok: false, error: 'Hanya Kepala Sekolah atau Administrator yang dapat menolak pengajuan ACC.' }, 403);
   }
 
-  const defaults = getUnitDefaultsSnapshot(unitId);
   const itemId = String(body.outgoingId || '').trim();
   const reason = String(body.reason || '').trim().slice(0, 300) || 'Perlu revisi oleh TU sebelum pengesahan Kepala Sekolah.';
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' })) || [];
-  const target = existingList.find(i => i.id === itemId);
+  const { target, targetUnitId, list: existingList } = await findOutgoingItemWithUnit(wsStore, user, unitId, itemId);
   if (!target) {
     return jsonResponse({ ok: false, error: 'Surat antrean ACC tidak ditemukan.' }, 404);
   }
+  const defaults = getUnitDefaultsSnapshot(targetUnitId);
 
   const nowIso = new Date().toISOString();
   const updatedItem = {
@@ -2377,11 +2442,11 @@ async function handleRejectAcc(user, unitId, body, wsStore, env, fetchImpl) {
   };
 
   const nextList = sortOutgoingList(existingList.map(i => (i.id === itemId ? updatedItem : i)));
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, nextList);
-  const syncMeta = await bumpSyncMeta(wsStore, 'acc_rejected', nextList, unitId);
+  await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'acc_rejected', nextList, targetUnitId);
 
   const gasRes = await callGasBridge(wsStore, env, 'update_outgoing_status', {
-    unitId,
+    unitId: targetUnitId,
     schoolName: defaults.schoolProfile.schoolName,
     item: updatedItem,
     statusAction: 'TOLAK_ACC',
@@ -2391,7 +2456,7 @@ async function handleRejectAcc(user, unitId, body, wsStore, env, fetchImpl) {
 
   return jsonResponse({
     ok: true,
-    unitId,
+    unitId: targetUnitId,
     item: updatedItem,
     syncRev: syncMeta.rev,
     driveSync: gasRes
@@ -2403,8 +2468,7 @@ async function handleRejectAcc(user, unitId, body, wsStore, env, fetchImpl) {
  */
 async function handleCancelAcc(user, unitId, body, wsStore) {
   const itemId = String(body.outgoingId || '').trim();
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' })) || [];
-  const target = existingList.find(i => i.id === itemId);
+  const { target, targetUnitId, list: existingList } = await findOutgoingItemWithUnit(wsStore, user, unitId, itemId);
   if (!target) {
     return jsonResponse({ ok: false, error: 'Catatan Surat Keluar tidak ditemukan.' }, 404);
   }
@@ -2428,10 +2492,10 @@ async function handleCancelAcc(user, unitId, body, wsStore) {
   };
 
   const nextList = sortOutgoingList(existingList.map(i => (i.id === itemId ? updatedItem : i)));
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, nextList);
-  const syncMeta = await bumpSyncMeta(wsStore, 'acc_cancelled', nextList, unitId);
+  await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'acc_cancelled', nextList, targetUnitId);
 
-  return jsonResponse({ ok: true, unitId, item: updatedItem, syncRev: syncMeta.rev }, 200);
+  return jsonResponse({ ok: true, unitId: targetUnitId, item: updatedItem, syncRev: syncMeta.rev }, 200);
 }
 
 function detectGasDriveErrorFlags(gasRes) {
@@ -2439,6 +2503,7 @@ function detectGasDriveErrorFlags(gasRes) {
   const driveFileId = String(gasRes?.data?.driveFileId || gasRes?.data?.fileId || '').trim();
   const driveUrl = String(gasRes?.data?.driveUrl || gasRes?.data?.fileUrl || gasRes?.data?.webViewLink || gasRes?.data?.url || '').trim();
   const driveDownloadUrl = String(gasRes?.data?.driveDownloadUrl || gasRes?.data?.downloadUrl || '').trim();
+  const driveFolderUrl = String(gasRes?.data?.driveFolderUrl || gasRes?.driveFolderUrl || '').trim();
   const needGasUpdate = /aksi tidak dikenali|unknown action|not recognized|unsupported action/i.test(errStr)
     || (Boolean(gasRes?.ok) && !driveFileId && !driveUrl);
   const driveQuotaExceeded = Boolean(gasRes?.quotaExceeded || gasRes?.data?.quotaExceeded)
@@ -2447,13 +2512,16 @@ function detectGasDriveErrorFlags(gasRes) {
     driveFileId,
     driveUrl,
     driveDownloadUrl,
+    driveFolderUrl,
     needGasUpdate,
     driveQuotaExceeded,
     errStr
   };
 }
 
-const SERVER_MAX_INCOMING_BASE64_LEN = 14_500_000; // ~10.4 MB biner (batas maksimal 10 MB)
+const SERVER_MAX_INCOMING_BASE64_LEN = 14_500_000; // ~10.4 MB biner (batas Surat Masuk)
+const SERVER_MAX_UPLOAD_CHUNKS = 200;             // Mendukung unggah chunked Gudang Dokumen hingga ~400 MB base64
+const SERVER_GAS_MAX_SAFE_BASE64_LEN = 45_000_000; // ~33 MB biner aman sebelum batas HTTP doPost Apps Script Google
 const SERVER_INCOMING_CHUNK_LIMIT = 3_800_000;    // Batas aman satu respons JSON Netlify (< 6 MB)
 const SERVER_INCOMING_CHUNK_SIZE = 2_800_000;
 
@@ -2463,7 +2531,7 @@ async function handleUploadIncomingChunk(user, unitId, body, wsStore) {
   const totalChunks = Number(body.totalChunks);
   const chunkData = String(body.chunkData || '');
 
-  if (!uploadId || !Number.isInteger(chunkIndex) || chunkIndex < 0 || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 12) {
+  if (!uploadId || !Number.isInteger(chunkIndex) || chunkIndex < 0 || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > SERVER_MAX_UPLOAD_CHUNKS) {
     return jsonResponse({ ok: false, error: 'Parameter upload chunk tidak valid.' }, 400);
   }
   if (!chunkData || chunkData.length > 4_500_000) {
@@ -2486,7 +2554,7 @@ async function resolveIncomingBase64FromBodyOrChunks(unitId, body, wsStore) {
 
   const uploadId = String(body.uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const totalChunks = Number(body.totalChunks) || 0;
-  if (!uploadId || totalChunks < 1 || totalChunks > 12) return '';
+  if (!uploadId || totalChunks < 1 || totalChunks > SERVER_MAX_UPLOAD_CHUNKS) return '';
 
   const parts = [];
   for (let i = 0; i < totalChunks; i++) {
@@ -2608,6 +2676,7 @@ async function handleRecordIncoming(user, unitId, body, wsStore, env, fetchImpl)
     driveFileId,
     driveUrl,
     driveDownloadUrl,
+    driveFolderUrl,
     needGasUpdate,
     driveQuotaExceeded,
     errStr
@@ -2645,6 +2714,7 @@ async function handleRecordIncoming(user, unitId, body, wsStore, env, fetchImpl)
       needGasUpdate,
       driveQuotaExceeded,
       url: finalItem.driveUrl,
+      folderUrl: finalItem.driveFolderUrl || '',
       error: finalItem.driveError
     }
   }, 201);
@@ -2764,6 +2834,7 @@ async function handleSyncIncomingDrive(user, unitId, body, wsStore, env, fetchIm
     driveFileId,
     driveUrl,
     driveDownloadUrl,
+    driveFolderUrl,
     needGasUpdate,
     driveQuotaExceeded,
     errStr
@@ -2792,6 +2863,7 @@ async function handleSyncIncomingDrive(user, unitId, body, wsStore, env, fetchIm
     driveFileId,
     driveUrl: driveUrl || `https://drive.google.com/file/d/${driveFileId}/view`,
     driveDownloadUrl: driveDownloadUrl || (driveFileId ? `https://drive.google.com/uc?export=download&id=${driveFileId}` : ''),
+    ...(driveFolderUrl ? { driveFolderUrl } : {}),
     driveError: ''
   };
   const nextList = sortIncomingLetters(list.map(i => (i.id === id ? updatedItem : i)), 'newest');
@@ -2838,6 +2910,530 @@ async function handleDeleteIncoming(user, unitId, body, wsStore, env, fetchImpl)
 
   const syncMeta = await bumpSyncMeta(wsStore, 'incoming_deleted', null, unitId);
   return jsonResponse({ ok: true, unitId, remaining: nextList.length, incomingLetters: nextList, syncRev: syncMeta.rev }, 200);
+}
+
+function sanitizeGeneralDocThumbDataUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 95_000) return '';
+  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) {
+    return '';
+  }
+  return s;
+}
+
+/**
+ * Mencatat dokumen non-persuratan massal (PDF, Word, Excel), menyimpan biner di blob terpisah,
+ * serta mengarsipkan otomatis ke Google Drive (`archive_general_doc`).
+ */
+async function handleRecordGeneralDoc(user, unitId, body, wsStore, env, fetchImpl) {
+  const defaults = getUnitDefaultsSnapshot(unitId);
+  const rawEntry = body.entry || {};
+  const judul = String(rawEntry.judul || rawEntry.title || '').trim().slice(0, 200);
+  if (!judul) {
+    return jsonResponse({ ok: false, error: 'Judul dokumen wajib diisi.' }, 400);
+  }
+
+  let fileBase64 = '';
+  try {
+    fileBase64 = await resolveIncomingBase64FromBodyOrChunks(unitId, body, wsStore);
+  } catch (chunkErr) {
+    return jsonResponse({ ok: false, error: chunkErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+  }
+  if (!fileBase64) {
+    return jsonResponse({ ok: false, error: 'Berkas dokumen wajib dilampirkan.' }, 400);
+  }
+
+  const fileName = String(rawEntry.fileName || '').trim().slice(0, 180) || 'dokumen.pdf';
+  const rawMime = String(rawEntry.mimeType || '').trim().slice(0, 140);
+  if (!isAllowedGeneralDocFile(fileName, rawMime)) {
+    return jsonResponse({
+      ok: false,
+      error: `Format "${fileName}" diblokir demi keamanan sistem (file eksekusi/skrip tidak diizinkan).`
+    }, 400);
+  }
+
+  const fileKind = detectGeneralDocFileKind(fileName, rawMime);
+  const mimeType = getGeneralDocMimeFromName(fileName, rawMime);
+  const typeGroup = detectGeneralDocTypeGroup(fileName, mimeType, fileKind);
+  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+  const list = Array.isArray(existingList) ? existingList : [];
+  const nowDate = new Date();
+  const year = String(rawEntry.year || nowDate.getFullYear()).slice(0, 10);
+  const nextSeq = getNextGeneralDocSequence(list, year);
+  const kodeDokumen = String(rawEntry.kodeDokumen || '').trim().slice(0, 80)
+    || formatGeneralDocCode({ sequenceNumber: nextSeq, date: nowDate });
+  const id = String(rawEntry.id || `doc-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`);
+  const nowIso = nowDate.toISOString();
+
+  const finalItem = {
+    id,
+    unitId,
+    sequenceNumber: nextSeq,
+    year,
+    kodeDokumen,
+    judul,
+    kategori: String(rawEntry.kategori || 'Umum / Lainnya').trim().slice(0, 80),
+    folder: String(rawEntry.folder || '').trim().slice(0, 80),
+    tags: normalizeGeneralDocTags(rawEntry.tags),
+    catatan: String(rawEntry.catatan || '').trim().slice(0, 400),
+    fileKind,
+    typeGroup,
+    fileName,
+    mimeType,
+    fileSizeBytes: Number(rawEntry.fileSizeBytes) || Math.round((fileBase64.length * 3) / 4),
+    thumbDataUrl: fileKind === 'image' ? sanitizeGeneralDocThumbDataUrl(rawEntry.thumbDataUrl) : '',
+    hasCloudFile: true,
+    driveSynced: false,
+    driveFileId: '',
+    driveUrl: '',
+    driveDownloadUrl: '',
+    driveFolderUrl: '',
+    driveError: '',
+    createdBy: user.username,
+    createdByName: user.displayName || user.username,
+    createdByRole: user.role,
+    uploadedAt: rawEntry.uploadedAt || nowIso,
+    updatedAt: nowIso
+  };
+
+  await setUnitBlob(wsStore, unitId, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, {
+    id,
+    unitId,
+    fileName,
+    mimeType,
+    fileKind,
+    fileBase64,
+    uploadedAt: nowIso,
+    uploadedBy: user.username
+  });
+
+  let needGasUpdate = false;
+  let driveQuotaExceeded = false;
+
+  if (fileBase64.length > SERVER_GAS_MAX_SAFE_BASE64_LEN) {
+    finalItem.driveSynced = false;
+    finalItem.driveError = 'Berkas berhasil disimpan penuh di Server Cloud, namun ukurannya melebihi batas kirim langsung Google Apps Script (~33 MB). Gunakan fitur Kompres jika ingin menyinkronkan ke Google Drive.';
+  } else {
+    const gasRes = await callGasBridge(wsStore, env, 'archive_general_doc', {
+      unitId,
+      schoolName: defaults.schoolProfile.schoolName,
+      item: finalItem,
+      fileBase64,
+      fileName,
+      mimeType,
+      actorUsername: user.username
+    }, fetchImpl);
+
+    const flags = detectGasDriveErrorFlags(gasRes);
+    needGasUpdate = flags.needGasUpdate;
+    driveQuotaExceeded = flags.driveQuotaExceeded;
+
+    if (gasRes.ok && (flags.driveFileId || flags.driveUrl)) {
+      finalItem.driveSynced = true;
+      finalItem.driveFileId = flags.driveFileId;
+      finalItem.driveUrl = flags.driveUrl || `https://drive.google.com/file/d/${flags.driveFileId}/view`;
+      finalItem.driveDownloadUrl = flags.driveDownloadUrl || (flags.driveFileId ? `https://drive.google.com/uc?export=download&id=${flags.driveFileId}` : '');
+      finalItem.driveFolderUrl = flags.driveFolderUrl;
+      finalItem.driveError = '';
+    } else {
+      finalItem.driveSynced = false;
+      finalItem.driveError = needGasUpdate
+        ? 'Google Apps Script (Code.gs) belum memiliki handler archive_general_doc. Perbarui script Apps Script lalu Deploy Versi Baru.'
+        : driveQuotaExceeded
+        ? `Kuota Google Drive Apps Script sedang penuh sementara (${flags.errStr || 'Limit Exceeded: Drive'}). Berkas tetap aman tersimpan di Server Cloud.`
+        : (gasRes.error || 'Bridge Google Drive belum merespons.');
+    }
+  }
+
+  const nextList = filterAndSortGeneralDocs([finalItem, ...list.filter(d => d.id !== id)], { sortBy: 'newest' });
+  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_recorded', null, unitId);
+  const { publicStatus } = await getDriveConfigSafe(wsStore, env);
+
+  return jsonResponse({
+    ok: true,
+    unitId,
+    item: finalItem,
+    generalDocuments: nextList,
+    syncRev: syncMeta.rev,
+    driveStatus: publicStatus,
+    driveSync: {
+      ok: finalItem.driveSynced,
+      needGasUpdate,
+      driveQuotaExceeded,
+      url: finalItem.driveUrl,
+      folderUrl: finalItem.driveFolderUrl || '',
+      error: finalItem.driveError
+    }
+  }, 201);
+}
+
+/**
+ * Mengambil berkas biner dokumen non-persuratan (PDF/Word/Excel) dari cloud blob (mendukung chunked GET).
+ */
+async function handleGetGeneralDocFile(unitId, url, wsStore) {
+  const id = String(url.searchParams.get('id') || '').trim();
+  if (!id) {
+    return jsonResponse({ ok: false, error: 'Parameter id dokumen wajib diisi.' }, 400);
+  }
+  const fileRecord = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, { type: 'json' });
+  if (!fileRecord || !fileRecord.fileBase64) {
+    return jsonResponse({ ok: false, error: 'Berkas dokumen tidak ditemukan di penyimpanan cloud.' }, 404);
+  }
+
+  const chunkIdxParam = url.searchParams.get('chunkIndex');
+  const chunkSizeParam = Number(url.searchParams.get('chunkSize')) || SERVER_INCOMING_CHUNK_SIZE;
+  const fullB64 = String(fileRecord.fileBase64);
+  const safeChunkSize = Math.min(3_500_000, Math.max(500_000, chunkSizeParam));
+
+  if (chunkIdxParam !== null) {
+    const chunkIndex = Math.max(0, parseInt(chunkIdxParam, 10) || 0);
+    const totalChunks = Math.ceil(fullB64.length / safeChunkSize);
+    if (chunkIndex >= totalChunks) {
+      return jsonResponse({ ok: false, error: 'Indeks potongan berkas di luar jangkauan.' }, 400);
+    }
+    return jsonResponse({
+      ok: true,
+      unitId,
+      id: fileRecord.id,
+      chunkIndex,
+      totalChunks,
+      chunkData: fullB64.slice(chunkIndex * safeChunkSize, (chunkIndex + 1) * safeChunkSize)
+    }, 200);
+  }
+
+  if (fullB64.length > SERVER_INCOMING_CHUNK_LIMIT) {
+    return jsonResponse({
+      ok: true,
+      unitId,
+      id: fileRecord.id,
+      fileName: fileRecord.fileName,
+      mimeType: fileRecord.mimeType,
+      fileKind: fileRecord.fileKind,
+      chunked: true,
+      chunkSize: safeChunkSize,
+      totalChunks: Math.ceil(fullB64.length / safeChunkSize),
+      totalSizeChars: fullB64.length
+    }, 200);
+  }
+
+  return jsonResponse({
+    ok: true,
+    unitId,
+    id: fileRecord.id,
+    fileName: fileRecord.fileName,
+    mimeType: fileRecord.mimeType,
+    fileKind: fileRecord.fileKind,
+    fileBase64: fileRecord.fileBase64
+  }, 200);
+}
+
+/**
+ * Memperbarui metadata dokumen (judul, kategori, folder, tahun, tags, catatan) tunggal maupun massal (`docIds`).
+ */
+async function handleUpdateGeneralDoc(user, unitId, body, wsStore) {
+  const targetIds = Array.isArray(body.docIds) && body.docIds.length > 0
+    ? body.docIds.map(x => String(x || '').trim()).filter(Boolean)
+    : [String(body.docId || body.id || '').trim()].filter(Boolean);
+  if (targetIds.length === 0) {
+    return jsonResponse({ ok: false, error: 'ID dokumen wajib diisi.' }, 400);
+  }
+  const targetSet = new Set(targetIds);
+  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+  const list = Array.isArray(existingList) ? existingList : [];
+  if (!list.some(d => targetSet.has(d?.id))) {
+    return jsonResponse({ ok: false, error: 'Dokumen tidak ditemukan di Gudang Dokumen.' }, 404);
+  }
+
+  const patch = (body.patch && typeof body.patch === 'object') ? body.patch : body;
+  const nowIso = new Date().toISOString();
+  const isSingle = targetSet.size === 1;
+
+  const updatedList = list.map((item) => {
+    if (!targetSet.has(item?.id)) return item;
+    const nextItem = { ...item, updatedAt: nowIso, updatedBy: user.username };
+    if (isSingle && patch.judul !== undefined) {
+      const nextTitle = String(patch.judul || '').trim().slice(0, 200);
+      if (nextTitle) nextItem.judul = nextTitle;
+    }
+    if (patch.kategori !== undefined) {
+      nextItem.kategori = String(patch.kategori || 'Umum / Lainnya').trim().slice(0, 80);
+    }
+    if (patch.folder !== undefined) {
+      nextItem.folder = String(patch.folder || '').trim().slice(0, 80);
+    }
+    if (patch.year !== undefined) {
+      const y = String(patch.year || '').trim().slice(0, 10);
+      if (y) nextItem.year = y;
+    }
+    if (patch.tags !== undefined) {
+      nextItem.tags = normalizeGeneralDocTags(patch.tags);
+    }
+    if (isSingle && patch.catatan !== undefined) {
+      nextItem.catatan = String(patch.catatan || '').trim().slice(0, 400);
+    }
+    if (isSingle && patch.thumbDataUrl !== undefined && nextItem.fileKind === 'image') {
+      nextItem.thumbDataUrl = sanitizeGeneralDocThumbDataUrl(patch.thumbDataUrl);
+    }
+    return nextItem;
+  });
+
+  const sorted = filterAndSortGeneralDocs(updatedList, { sortBy: 'newest' });
+  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, sorted);
+  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_updated', null, unitId);
+
+  return jsonResponse({
+    ok: true,
+    unitId,
+    updatedCount: targetSet.size,
+    item: isSingle ? sorted.find(d => targetSet.has(d.id)) || null : null,
+    generalDocuments: sorted,
+    syncRev: syncMeta.rev
+  }, 200);
+}
+
+/**
+ * Mengunggah ulang berkas Gudang Dokumen ke Google Drive melalui Bridge Apps Script.
+ */
+async function handleSyncGeneralDocDrive(user, unitId, body, wsStore, env, fetchImpl) {
+  const defaults = getUnitDefaultsSnapshot(unitId);
+  const id = String(body.docId || body.id || '').trim();
+  if (!id) {
+    return jsonResponse({ ok: false, error: 'ID dokumen wajib diisi.' }, 400);
+  }
+  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+  const list = Array.isArray(existingList) ? existingList : [];
+  const target = list.find(d => d.id === id);
+  if (!target) {
+    return jsonResponse({ ok: false, error: 'Dokumen tidak ditemukan.' }, 404);
+  }
+
+  let fileBase64 = '';
+  try {
+    fileBase64 = await resolveIncomingBase64FromBodyOrChunks(unitId, body, wsStore);
+  } catch (chunkErr) {
+    return jsonResponse({ ok: false, error: chunkErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+  }
+  let fileName = target.fileName;
+  let mimeType = target.mimeType;
+
+  if (!fileBase64) {
+    const fileRec = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, { type: 'json' });
+    if (fileRec?.fileBase64) {
+      fileBase64 = fileRec.fileBase64;
+      fileName = fileRec.fileName || fileName;
+      mimeType = fileRec.mimeType || mimeType;
+    }
+  }
+  if (!fileBase64) {
+    return jsonResponse({ ok: false, error: 'Berkas biner dokumen tidak tersedia untuk diunggah ke Drive.' }, 404);
+  }
+  if (fileBase64.length > SERVER_GAS_MAX_SAFE_BASE64_LEN) {
+    const errMsg = 'Ukuran berkas melebihi batas kirim langsung Google Apps Script (~33 MB). Berkas tetap aman di Server Cloud; kompres berkas terlebih dahulu bila ingin mengirim ke Google Drive.';
+    const updatedErrList = list.map(d => (d.id === id ? { ...d, driveSynced: false, driveError: errMsg } : d));
+    await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, updatedErrList);
+    return jsonResponse({
+      ok: false,
+      error: errMsg,
+      item: updatedErrList.find(d => d.id === id)
+    }, 400);
+  }
+
+  const gasRes = await callGasBridge(wsStore, env, 'archive_general_doc', {
+    unitId,
+    schoolName: defaults.schoolProfile.schoolName,
+    item: target,
+    fileBase64,
+    fileName,
+    mimeType,
+    actorUsername: user.username
+  }, fetchImpl);
+
+  const {
+    driveFileId,
+    driveUrl,
+    driveDownloadUrl,
+    driveFolderUrl,
+    needGasUpdate,
+    driveQuotaExceeded,
+    errStr
+  } = detectGasDriveErrorFlags(gasRes);
+
+  if (!gasRes.ok || (!driveFileId && !driveUrl)) {
+    const errMsg = needGasUpdate
+      ? 'Google Apps Script (Code.gs) belum mendukung archive_general_doc. Perbarui script Apps Script lalu Deploy Versi Baru.'
+      : driveQuotaExceeded
+      ? `Kuota Google Drive Apps Script sedang penuh sementara (${errStr || 'Limit Exceeded: Drive'}). File tetap aman di Server Cloud.`
+      : (gasRes.error || 'Google Drive Bridge belum mengembalikan ID file untuk archive_general_doc.');
+    const updatedErrList = list.map(d => (d.id === id ? { ...d, driveSynced: false, driveError: errMsg } : d));
+    await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, updatedErrList);
+    return jsonResponse({
+      ok: false,
+      needGasUpdate,
+      driveQuotaExceeded,
+      error: errMsg,
+      item: updatedErrList.find(d => d.id === id)
+    }, driveQuotaExceeded ? 429 : 502);
+  }
+
+  const updatedItem = {
+    ...target,
+    driveSynced: true,
+    driveFileId,
+    driveUrl: driveUrl || `https://drive.google.com/file/d/${driveFileId}/view`,
+    driveDownloadUrl: driveDownloadUrl || (driveFileId ? `https://drive.google.com/uc?export=download&id=${driveFileId}` : ''),
+    ...(driveFolderUrl ? { driveFolderUrl } : {}),
+    driveError: ''
+  };
+  const nextList = filterAndSortGeneralDocs(list.map(d => (d.id === id ? updatedItem : d)), { sortBy: 'newest' });
+  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_drive_synced', null, unitId);
+  const { publicStatus } = await getDriveConfigSafe(wsStore, env);
+
+  return jsonResponse({
+    ok: true,
+    unitId,
+    item: updatedItem,
+    generalDocuments: nextList,
+    syncRev: syncMeta.rev,
+    driveStatus: publicStatus
+  }, 200);
+}
+
+/**
+ * Menghapus satu atau banyak dokumen Gudang Dokumen sekaligus beserta berkas blob-nya.
+ */
+async function handleDeleteGeneralDoc(user, unitId, body, wsStore, env, fetchImpl) {
+  const permissions = await getEffectivePermissions(wsStore, unitId);
+  const canDel = user.role === 'admin' || user.role === 'kepsek' || (user.role === 'tu' && permissions.allowTuDeleteIncoming !== false);
+  if (!canDel) {
+    return jsonResponse({ ok: false, error: 'Anda tidak memiliki izin menghapus arsip Gudang Dokumen.' }, 403);
+  }
+
+  const targetIds = Array.isArray(body.docIds) && body.docIds.length > 0
+    ? body.docIds.map(x => String(x || '').trim()).filter(Boolean)
+    : [String(body.docId || body.id || '').trim()].filter(Boolean);
+  if (targetIds.length === 0) {
+    return jsonResponse({ ok: false, error: 'ID dokumen wajib diisi.' }, 400);
+  }
+
+  const targetSet = new Set(targetIds);
+  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+  const list = Array.isArray(existingList) ? existingList : [];
+  const removedItems = list.filter(d => targetSet.has(d?.id));
+  const nextList = list.filter(d => !targetSet.has(d?.id));
+
+  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, nextList);
+
+  for (const id of targetSet) {
+    await deleteUnitBlob(wsStore, unitId, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`);
+  }
+
+  for (const target of removedItems) {
+    if (target?.driveFileId) {
+      try {
+        await callGasBridge(wsStore, env, 'delete_general_doc', {
+          unitId,
+          docId: target.id,
+          driveFileId: target.driveFileId,
+          actorUsername: user.username
+        }, fetchImpl);
+      } catch {}
+    }
+  }
+
+  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_deleted', null, unitId);
+  return jsonResponse({
+    ok: true,
+    unitId,
+    deletedCount: removedItems.length,
+    remaining: nextList.length,
+    generalDocuments: nextList,
+    syncRev: syncMeta.rev
+  }, 200);
+}
+
+/**
+ * Mengambil kuota & pemakaian penyimpanan asli langsung dari akun Google Drive tertaut melalui Code.gs.
+ */
+async function handleGetDriveStorageQuota(url, wsStore, env, fetchImpl) {
+  const force = url?.searchParams?.get('force') === '1';
+  const { publicStatus } = await getDriveConfigSafe(wsStore, env);
+  const cachedQuota = publicStatus.storageQuota;
+  if (!force && cachedQuota?.limitBytes > 0 && cachedQuota.fetchedAt) {
+    const ageMs = Date.now() - new Date(cachedQuota.fetchedAt).getTime();
+    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 5 * 60 * 1000) {
+      return jsonResponse({
+        ok: true,
+        cached: true,
+        storageQuota: cachedQuota,
+        driveStatus: publicStatus
+      }, 200);
+    }
+  }
+
+  const gasRes = await callGasBridge(wsStore, env, 'get_storage_quota', {}, fetchImpl, { timeoutMs: 14000 });
+  const { publicStatus: afterStatus } = await getDriveConfigSafe(wsStore, env);
+  if (!gasRes.ok) {
+    const errMsg = String(gasRes.error || '');
+    const needGasUpdate = /tidak dikenali|unknown action/i.test(errMsg);
+    return jsonResponse({
+      ok: false,
+      unconfigured: Boolean(gasRes.unconfigured),
+      needGasUpdate,
+      error: needGasUpdate
+        ? 'Script Google Drive (code.gs) belum memiliki handler get_storage_quota. Perbarui code.gs di script.google.com lalu Deploy Versi Baru agar kuota asli Google Drive terbaca otomatis.'
+        : (errMsg || 'Gagal memeriksa kuota Google Drive.'),
+      storageQuota: afterStatus.storageQuota || null,
+      driveStatus: afterStatus
+    }, 200);
+  }
+
+  const finalQuota = afterStatus.storageQuota || gasRes.data?.storageQuota || null;
+  return jsonResponse({
+    ok: Boolean(finalQuota?.limitBytes > 0),
+    cached: false,
+    storageQuota: finalQuota,
+    driveStatus: afterStatus,
+    ...(finalQuota?.limitBytes > 0 ? {} : { error: 'Google Apps Script belum mengembalikan batas kapasitas akun Drive.' })
+  }, 200);
+}
+
+/**
+ * Menyimpan daftar definisi folder kustom Gudang File & Dokumen (nama, kelompok jenis, kategori, deskripsi, link Drive).
+ */
+async function handleSaveGeneralDocFolders(user, unitId, body, wsStore) {
+  const rawList = Array.isArray(body?.folders) ? body.folders : [];
+  const seen = new Set();
+  const cleanFolders = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const cleanName = sanitizeDriveCompatibleFolderName(item.name || item.nama || '', '');
+    if (!cleanName) continue;
+    const key = cleanName.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleanFolders.push({
+      id: String(item.id || `fld-${key.replace(/[^a-z0-9]+/g, '-')}`).slice(0, 64),
+      name: cleanName,
+      group: ['documents', 'images', 'media', 'archives'].includes(item.group) ? item.group : 'documents',
+      kategori: String(item.kategori || 'Umum / Lainnya').trim().slice(0, 80),
+      description: String(item.description || '').trim().slice(0, 240),
+      color: String(item.color || '').trim().slice(0, 32),
+      driveFolderUrl: String(item.driveFolderUrl || '').trim().slice(0, 240),
+      createdAt: String(item.createdAt || new Date().toISOString()),
+      updatedBy: user.username
+    });
+  }
+  cleanFolders.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOC_FOLDERS, cleanFolders);
+  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_folders_saved', null, unitId);
+  return jsonResponse({
+    ok: true,
+    unitId,
+    generalDocFolders: cleanFolders,
+    syncRev: syncMeta.rev
+  }, 200);
 }
 
 /**
@@ -2889,6 +3485,7 @@ async function handleExportCloudBackup(user, wsStore) {
   const users = (await wsStore.get(BLOB_KEYS.USERS, { type: 'json' })) || [];
   const driveConfig = await wsStore.get(BLOB_KEYS.DRIVE_CONFIG, { type: 'json' });
   const simdikConfig = await wsStore.get(BLOB_KEYS.SIMDIK_CONFIG, { type: 'json' });
+  const globalApiVault = await wsStore.get(BLOB_KEYS.API_VAULT, { type: 'json' });
 
   const units = {};
   let totalVault = 0;
@@ -2908,6 +3505,7 @@ async function handleExportCloudBackup(user, wsStore) {
       letterVaultRaw,
       outgoingListRaw,
       incomingListRaw,
+      generalDocsListRaw,
       syncMeta
     ] = await Promise.all([
       getUnitBlob(wsStore, uId, BLOB_KEYS.PERMISSIONS, { type: 'json' }),
@@ -2919,12 +3517,14 @@ async function handleExportCloudBackup(user, wsStore) {
       getUnitBlob(wsStore, uId, BLOB_KEYS.LETTER_VAULT, { type: 'json' }),
       getUnitBlob(wsStore, uId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' }),
       getUnitBlob(wsStore, uId, BLOB_KEYS.INCOMING_LIST, { type: 'json' }),
+      getUnitBlob(wsStore, uId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }),
       getUnitBlob(wsStore, uId, BLOB_KEYS.SYNC_META, { type: 'json' })
     ]);
 
     const letterVault = Array.isArray(letterVaultRaw) ? letterVaultRaw : [];
     const outgoingList = Array.isArray(outgoingListRaw) ? outgoingListRaw : [];
     const incomingList = Array.isArray(incomingListRaw) ? incomingListRaw : [];
+    const generalDocsList = Array.isArray(generalDocsListRaw) ? generalDocsListRaw : [];
     totalVault += letterVault.length;
     totalOutgoing += outgoingList.length;
     totalIncoming += incomingList.length;
@@ -2978,6 +3578,7 @@ async function handleExportCloudBackup(user, wsStore) {
       outgoingSnapshots,
       incomingList,
       incomingFiles,
+      generalDocsList,
       privateWorkspaces,
       syncMeta: syncMeta || null
     };
@@ -2990,7 +3591,8 @@ async function handleExportCloudBackup(user, wsStore) {
     global: {
       users: Array.isArray(users) ? users : [],
       driveConfig: driveConfig || null,
-      simdikConfig: simdikConfig || null
+      simdikConfig: simdikConfig || null,
+      apiVault: globalApiVault || null
     },
     units
   };
@@ -3067,6 +3669,10 @@ async function handleRestoreCloudBackup(user, unitId, body, wsStore) {
   if (g.simdikConfig && typeof g.simdikConfig === 'object') {
     await wsStore.setJSON(BLOB_KEYS.SIMDIK_CONFIG, g.simdikConfig);
   }
+  const restoredGlobalApiVault = g.apiVault || backup.units?.smk?.apiVault || backup.units?.smp?.apiVault || null;
+  if (restoredGlobalApiVault) {
+    await wsStore.setJSON(BLOB_KEYS.API_VAULT, restoredGlobalApiVault);
+  }
 
   const stats = { unitsRestored: 0, vaultCount: 0, outgoingCount: 0, incomingCount: 0 };
   for (const uId of ['smk', 'smp']) {
@@ -3105,6 +3711,9 @@ async function handleRestoreCloudBackup(user, unitId, body, wsStore) {
       await setUnitBlob(wsStore, uId, BLOB_KEYS.INCOMING_LIST, unitData.incomingList);
       stats.incomingCount += unitData.incomingList.length;
     }
+    if (Array.isArray(unitData.generalDocsList)) {
+      await setUnitBlob(wsStore, uId, BLOB_KEYS.GENERAL_DOCS_LIST, unitData.generalDocsList);
+    }
     if (unitData.incomingFiles && typeof unitData.incomingFiles === 'object') {
       for (const [id, fileObj] of Object.entries(unitData.incomingFiles)) {
         if (fileObj) await setUnitBlob(wsStore, uId, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`, fileObj);
@@ -3117,7 +3726,7 @@ async function handleRestoreCloudBackup(user, unitId, body, wsStore) {
       }
     }
 
-    await bumpSyncMeta(wsStore, uId, `restore:${user.username}`);
+    await bumpSyncMeta(wsStore, `restore:${user.username}`, Array.isArray(unitData.outgoingList) ? unitData.outgoingList : null, uId);
   }
 
   return jsonResponse({
@@ -3338,6 +3947,9 @@ export async function handleWorkspaceRequest(req, options = {}) {
     if (action === 'get_incoming_file') {
       return handleGetIncomingFile(unitId, url, wsStore);
     }
+    if (action === 'get_general_doc_file') {
+      return handleGetGeneralDocFile(unitId, url, wsStore);
+    }
     if (action === 'get_outgoing_detail') {
       return handleGetOutgoingDetail(user, unitId, url, wsStore);
     }
@@ -3355,6 +3967,9 @@ export async function handleWorkspaceRequest(req, options = {}) {
     }
     if (action === 'simdik_rombels') {
       return handleSimdikRombels(url, wsStore, env, fetchImpl);
+    }
+    if (action === 'drive_storage_quota') {
+      return handleGetDriveStorageQuota(url, wsStore, env, fetchImpl);
     }
     return jsonResponse({ ok: false, error: `Aksi GET tidak dikenali: ${action}` }, 400);
   }
@@ -3423,6 +4038,16 @@ export async function handleWorkspaceRequest(req, options = {}) {
         return handleSyncIncomingDrive(user, unitId, body, wsStore, env, fetchImpl);
       case 'delete_incoming':
         return handleDeleteIncoming(user, unitId, body, wsStore, env, fetchImpl);
+      case 'record_general_doc':
+        return handleRecordGeneralDoc(user, unitId, body, wsStore, env, fetchImpl);
+      case 'update_general_doc':
+        return handleUpdateGeneralDoc(user, unitId, body, wsStore);
+      case 'sync_general_doc_drive':
+        return handleSyncGeneralDocDrive(user, unitId, body, wsStore, env, fetchImpl);
+      case 'delete_general_doc':
+        return handleDeleteGeneralDoc(user, unitId, body, wsStore, env, fetchImpl);
+      case 'save_general_doc_folders':
+        return handleSaveGeneralDocFolders(user, unitId, body, wsStore);
       default:
         return jsonResponse({ ok: false, error: `Aksi POST tidak dikenali: ${action}` }, 400);
     }

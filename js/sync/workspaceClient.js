@@ -645,6 +645,109 @@ export function deleteIncomingCloud(incomingId) {
   return requestWorkspace('delete_incoming', { method: 'POST', body: { incomingId }, timeoutMs: 20000 });
 }
 
+// --- GUDANG DOKUMEN MASSAL NON-PERSURATAN (PDF, WORD, EXCEL) ---
+export async function recordGeneralDocCloud(payload = {}, options = {}) {
+  const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
+  const rawB64 = String(payload.fileBase64 || '').trim();
+  if (rawB64.length > INCOMING_DIRECT_B64_LIMIT) {
+    const chunked = await uploadIncomingBase64InChunks(rawB64, onProgress);
+    if (chunked.ok === false) return chunked;
+    return requestWorkspace('record_general_doc', {
+      method: 'POST',
+      body: {
+        entry: payload.entry,
+        uploadId: chunked.uploadId,
+        totalChunks: chunked.totalChunks
+      },
+      timeoutMs: 60000
+    });
+  }
+  return requestWorkspace('record_general_doc', { method: 'POST', body: payload, timeoutMs: 45000 });
+}
+
+export async function fetchGeneralDocFileCloud(docId) {
+  const firstRes = await requestWorkspace('get_general_doc_file', {
+    method: 'GET',
+    query: { id: docId },
+    timeoutMs: 35000
+  });
+  if (!firstRes.ok || !firstRes.chunked || !firstRes.totalChunks) {
+    return firstRes;
+  }
+  const totalChunks = Number(firstRes.totalChunks) || 0;
+  const chunkSize = Number(firstRes.chunkSize) || INCOMING_CHUNK_B64_SIZE;
+  const pieces = [];
+  for (let i = 0; i < totalChunks; i++) {
+    const cRes = await requestWorkspace('get_general_doc_file', {
+      method: 'GET',
+      query: { id: docId, chunkIndex: i, chunkSize },
+      timeoutMs: 35000
+    });
+    if (!cRes.ok || typeof cRes.chunkData !== 'string') {
+      return { ok: false, error: cRes.error || `Gagal mengambil bagian berkas ${i + 1}/${totalChunks}.` };
+    }
+    pieces.push(cRes.chunkData);
+  }
+  return {
+    ...firstRes,
+    fileBase64: pieces.join('')
+  };
+}
+
+export function updateGeneralDocCloud(payload = {}) {
+  return requestWorkspace('update_general_doc', { method: 'POST', body: payload, timeoutMs: 25000 });
+}
+
+export async function syncGeneralDocDriveCloud(docId, fileBase64 = '', options = {}) {
+  const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
+  const rawB64 = String(fileBase64 || '').trim();
+  if (rawB64.length > INCOMING_DIRECT_B64_LIMIT) {
+    const directRes = await requestWorkspace('sync_general_doc_drive', {
+      method: 'POST',
+      body: { docId },
+      timeoutMs: 50000
+    });
+    if (directRes.ok || directRes.status !== 404) {
+      return directRes;
+    }
+    const chunked = await uploadIncomingBase64InChunks(rawB64, onProgress);
+    if (chunked.ok === false) return chunked;
+    return requestWorkspace('sync_general_doc_drive', {
+      method: 'POST',
+      body: { docId, uploadId: chunked.uploadId, totalChunks: chunked.totalChunks },
+      timeoutMs: 60000
+    });
+  }
+  return requestWorkspace('sync_general_doc_drive', {
+    method: 'POST',
+    body: { docId, ...(rawB64 ? { fileBase64: rawB64 } : {}) },
+    timeoutMs: 45000
+  });
+}
+
+export function deleteGeneralDocCloud(docIdOrIds) {
+  const body = Array.isArray(docIdOrIds)
+    ? { docIds: docIdOrIds }
+    : { docId: docIdOrIds };
+  return requestWorkspace('delete_general_doc', { method: 'POST', body, timeoutMs: 30000 });
+}
+
+export function saveGeneralDocFoldersCloud(folders = []) {
+  return requestWorkspace('save_general_doc_folders', {
+    method: 'POST',
+    body: { folders: Array.isArray(folders) ? folders : [] },
+    timeoutMs: 20000
+  });
+}
+
+export function fetchDriveStorageQuotaCloud({ force = false } = {}) {
+  return requestWorkspace('drive_storage_quota', {
+    method: 'GET',
+    query: force ? { force: '1' } : {},
+    timeoutMs: 18000
+  });
+}
+
 // --- JEMBATAN DATA SEKOLAH LIVE (SIMDIK CORE API AL-HAWARI) ---
 let cachedSimdikRombels = null;
 let cachedSimdikRombelsAt = 0;
@@ -858,6 +961,7 @@ export async function restoreCloudBackupFile(file, { passphrase = '', onProgress
   let body;
   if (gzipB64) {
     const chunked = await uploadIncomingBase64InChunks(gzipB64, onProgress);
+    if (chunked.ok === false) return chunked;
     body = chunked.uploadId
       ? {
           backupUploadId: chunked.uploadId,

@@ -15,7 +15,7 @@ import {
   LATEST_OPENAI_DEFAULT_MODEL
 } from '../ai/client.js';
 import { canManageApiVault } from '../auth/permissions.js';
-import { exportCloudBackupData, restoreCloudBackupFile } from '../sync/workspaceClient.js';
+import { exportCloudBackupData, restoreCloudBackupFile, fetchWorkspaceBootstrap } from '../sync/workspaceClient.js';
 import { forcePollNow } from '../sync/liveSync.js';
 import { downloadFile } from '../utils/download.js';
 import { showToast } from './notification.js';
@@ -496,7 +496,8 @@ function bindSettingsEvents(container) {
     };
   });
 
-  container.addEventListener('click', (e) => {
+  const shellEl = container.querySelector('.settings-view-container') || container;
+  shellEl.addEventListener('click', (e) => {
     if (!e.target.closest('.api-kebab-wrap')) {
       closeAllKebabs();
     }
@@ -531,16 +532,21 @@ function bindSettingsEvents(container) {
       try {
         let activeModelLabel = entry.model;
 
+        const stNow = store.getState();
+        const canEditVault = canManageApiVault(stNow.authUser, stNow.authPermissions);
+
         // Untuk Gemini: Otomatis deteksi model aktif terlebih dahulu
         if (entry.provider === 'gemini' && entry.apiKey) {
           const detected = await detectActiveGeminiModel(entry.apiKey, entry.baseUrl);
           if (detected) {
             activeModelLabel = detected;
             entry.model = detected;
-            store.updateApiVaultEntry(entry.id, {
-              model: detected,
-              label: `Google Gemini (${detected})`
-            });
+            if (canEditVault) {
+              store.updateApiVaultEntry(entry.id, {
+                model: detected,
+                label: `Google Gemini (${detected})`
+              });
+            }
           }
         }
 
@@ -550,10 +556,12 @@ function bindSettingsEvents(container) {
           if (detected) {
             activeModelLabel = detected;
             entry.model = detected;
-            store.updateApiVaultEntry(entry.id, {
-              model: detected,
-              label: `Groq (${detected.split('/')[1] || detected})`
-            });
+            if (canEditVault) {
+              store.updateApiVaultEntry(entry.id, {
+                model: detected,
+                label: `Groq (${detected.split('/')[1] || detected})`
+              });
+            }
           }
         } else if (entry.provider === 'openai' && entry.apiKey && (entry.baseUrl || '').includes('openai.com')) {
           const detected = await detectActiveOpenAiModel(entry.apiKey, entry.baseUrl);
@@ -644,7 +652,12 @@ function bindSettingsEvents(container) {
         const okMsg = `✓ Data dipulihkan (${st.vaultCount || 0} gudang, ${st.outgoingCount || 0} keluar, ${st.incomingCount || 0} masuk). Menyegarkan workspace...`;
         if (backupStatusEl) backupStatusEl.textContent = okMsg;
         showToast(okMsg, 'success');
-        await forcePollNow().catch(() => {});
+        const boot = await fetchWorkspaceBootstrap().catch(() => null);
+        if (boot?.ok) {
+          store.applyRemoteBootstrap(boot);
+        } else {
+          await forcePollNow().catch(() => {});
+        }
         renderSettingsView(container);
       } catch (err) {
         showToast(err?.message || 'Gagal memulihkan berkas cadangan.', 'error');

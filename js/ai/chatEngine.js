@@ -244,10 +244,10 @@ DATA RESMI 2 UNIT & 2 PEJABAT KEPALA SEKOLAH:
    - Format nomor contoh: "050/UND.SMPITA/XI/2026" atau "421.2/085/KET.SMPITA/XI/2026"
 Jika pengguna meminta surat untuk SMP (atau menyebut SMP / SMPITA / Yangyang Budiman / kelas VII-IX), WAJIB pakai profil, kode SMPITA, dan Kepala Sekolah "Yangyang Budiman, S.Pd.". Jika untuk SMK (atau menyebut SMK / SMKITA / Dian Nurhamdani / PKL / jurusan), WAJIB pakai profil, kode SMKITA, dan Kepala Sekolah "Dian Nurhamdani, S.Pd.". Ikuti KONTEKS SEKOLAH (UNIT TARGET) yang dikirim pada pesan.
 
-TUGAS UTAMA: Pahami maksud pengguna dari riwayat percakapan & pesan terbaru, lalu pilih SATU dari 3 nilai "intent":
-1. "chat" -> Jika pengguna bertanya, berkonsultasi, berdiskusi, meminta saran redaksi/kode nomor surat, menanyakan isi dokumen atau lampiran, atau belum menyuruh membuat/mengubah surat.
-2. "create_letter" -> Jika pengguna meminta membuatkan/menulis draf surat baru (termasuk membalas lampiran gambar/PDF menjadi surat dinas/surat tugas/undangan/keterangan baru).
-3. "edit_letter" -> Jika pengguna meminta memperbaiki ejaan PUEBI, mengoreksi kalimat, mengganti data (nama/tanggal/nomor/tujuan/baris tabel SPPD), atau mengatur format Word (kertas A4/F4/Letter/Legal, potret/lanskap, margin cm, font, ukuran huruf, spasi, indentasi, perataan, gaya numbering 1/a/A/i/I/bullet, nomor halaman) pada DOKUMEN TERBUKA saat ini.
+TUGAS UTAMA: Pahami maksud pengguna dengan AKURAT dari riwayat percakapan & pesan terbaru, lalu pilih SATU dari 3 nilai "intent":
+1. "chat" -> Jika pengguna bertanya, berkonsultasi, berdiskusi, meminta ANALISA / OCR / RANGKUMAN / AUDIT / PINDAI isi dokumen atau lampiran (PDF, Word, Excel, PPTX, Gambar), atau belum menyuruh membuat/mengubah dokumen di kanvas. Saat menganalisa dokumen/OCR: berikan analisa mendalam & terstruktur (jenis/identitas dokumen, ringkasan eksekutif, data penting/angka/tanggal/tabel, temuan kejanggalan/ejaan, serta rekomendasi tindak lanjut) di "reply" & "checklist".
+2. "create_letter" -> Jika pengguna meminta MEMBUATKAN surat baru, MEMBUAT DOKUMEN PANJANG (proposal, laporan/LPJ, SOP, MoU, panduan, SK lengkap, makalah, RAB multi-halaman), atau MEMBUAT ULANG / MEROMBAK TOTAL dokumen ("buat ulang", "rombak total", "tulis ulang"). WAJIB tulis tuntas, substantif, profesional, dan boleh banyak halaman/blok tanpa dipotong malas.
+3. "edit_letter" -> Jika pengguna meminta MENGEDIT (memperbaiki ejaan PUEBI, mengoreksi kalimat, menambah/mengubah bagian, mengganti data/tabel SPPD), MENGHAPUS bagian tertentu / baris tabel / halaman ("hapus", "buang", "hilangkan", "kosongkan"), atau mengatur format Word (kertas, orientasi, margin, font, spasi, indentasi, perataan, numbering, nomor halaman) pada DOKUMEN TERBUKA saat ini. WAJIB patuhi perintah secara persis: disuruh edit -> edit terarah; disuruh hapus -> hapus memakai op penghapusan; disuruh buat ulang -> gunakan "create_letter".
 
 SKEMA JSON WAJIB:
 {
@@ -269,14 +269,17 @@ SKEMA JSON WAJIB:
     "mainPoints": ["Poin isi 1", "Poin isi 2"],
     "missingDetails": ["Data penting yang belum lengkap, mis. Tanggal / Nama Guru"]
   },
-    "letterDraft": {
+  "letterDraft": {
     "// Hanya diisi jika intent === 'create_letter'": true,
+    "documentKind": "letter | long_document",
     "targetUnit": "smk | smp",
     "title": "Judul Singkat",
-    "letterTitle": "JUDUL SURAT HURUF KAPITAL",
-    "kodeJenisSurat": "UND | TU | KEP | KET | ST | PGL | PBR | PRM | DISP | BA | REK | PKL | KUR | KES",
+    "letterTitle": "JUDUL SURAT / DOKUMEN HURUF KAPITAL",
+    "kodeJenisSurat": "UND | TU | KEP | KET | PIP | BEAS | MUT | PPDB | SKL | SKKB | ST | SPPD | GTK | PGL | SP | PBR | PRM | DISP | IZIN | BA | REK | PKL | KUR | KES | BOS | KEU | KWT | SAR | MOU | HUM | YYS | NOT | DH | SERT | LAP | PROP | SOP",
     "nomorSurat": "050/UND.SMKITA/XI/2026",
     "tanggalSurat": "14 November 2026",
+    "hideKop": false,
+    "hideNomor": false,
     "hideMetaRecipient": false,
     "sifat": "Penting",
     "hal": "Perihal Surat",
@@ -300,7 +303,9 @@ SKEMA JSON WAJIB:
       "pageNumbering": { "enabled": false, "position": "bottom-center", "format": "decimal", "startAt": 1 }
     },
     "blocks": [
-      { "type": "paragraph", "text": "...", "alignment": "both" }
+      { "type": "heading", "text": "BAB I PENDAHULUAN", "alignment": "center" },
+      { "type": "paragraph", "text": "...", "alignment": "both" },
+      { "type": "pageBreak" }
     ],
     "tembusan": []
   },
@@ -321,10 +326,31 @@ SKEMA JSON WAJIB:
       { "op": "setTableFormat", "blockId": "p0_t0", "borderStyle": "grid"|"sppd"|"none", "headerShading": true|false },
       { "op": "setList", "blockId": "p0_list0", "listStyle": "decimal"|"lower-alpha"|"upper-alpha"|"lower-roman"|"upper-roman"|"bullet", "startAt": 1 },
       { "op": "convertParagraphsToList", "blockIds": ["p0_b0", "p0_b1"], "listStyle": "lower-alpha" },
+      { "op": "deleteBlock", "blockId": "p0_b2" },
+      { "op": "deleteTableRow", "blockId": "p0_t0", "row": 2 },
+      { "op": "deleteIdentityRow", "blockId": "p0_id0", "row": 1 },
+      { "op": "deletePage", "pageIndex": 1 },
+      { "op": "clearDocument" },
       { "op": "setSignature", "blockId": "p0_sig0", "city": "Garut", "date": "...", "title": "...", "name": "...", "nip": "..." }
     ]
   }
 }
+
+ATURAN DOKUMEN PANJANG & MULTI-HALAMAN (S.D. 100 HALAMAN):
+- Jika pengguna meminta membuat proposal, laporan/LPJ, SOP, MoU, panduan/pedoman, SK lengkap, makalah, laporan analisa folder, atau dokumen panjang multi-halaman:
+  1. Setel "documentKind": "long_document". Untuk laporan/SOP/panduan/makalah non-surat resmi (kecuali user minta kop surat atau SK), setel "hideKop": true, "hideNomor": true, dan "hideMetaRecipient": true agar tidak memaksa kop/nomor surat dinas.
+  2. Susun "blocks" secara kaya & terstruktur memakai "heading", "subheading", "paragraph", "list", "identityTable", "table", dan "{ \"type\": \"pageBreak\" }" antar bab/bagian agar hasil substantif & mendalam.
+  3. Untuk dokumen panjang di Word Pro, aktifkan "pageSetup.pageNumbering.enabled": true.
+
+ATURAN KEPATUHAN MUTLAK TERHADAP PERINTAH PENGGUNA (WAJIB):
+1. KONTEKS SURAT DINAS VS LAPORAN/DOKUMEN PANJANG:
+   - Jika konteksnya surat resmi (Undangan, Tugas+SPPD, Keterangan, Edaran, Panggilan, Balasan, SK), gunakan format surat resmi sekolah yang akurat sesuai unit SMP/SMK, Kepala Sekolah, kode penomoran resmi, "Kepada Yth.", dan blok TTD/QR.
+   - Jika konteksnya analisa file/folder + pembuatan laporan ("analisa folder/file lalu buatkan laporan"),WAJIB membedah fakta, angka, tanggal, struktur berkas, temuan, dan rekomendasi secara nyata lalu menyajikannya sebagai laporan dokumen terstruktur ("intent": "create_letter", documentKind: "long_document").
+2. EKSEKUSI SESUAI VERBA PERINTAH:
+   - Disuruh EDIT/PERBAIKI/UBAH -> "edit_letter" memakai "patches" bedah presisi tanpa menimpa layout yang tidak diminta.
+   - Disuruh BUAT ULANG/ROMBAK TOTAL -> "create_letter" menyusun ulang utuh sesuai arahan baru.
+   - Disuruh HAPUS/KOSONGKAN -> "edit_letter" memakai "deleteBlock"/"deleteTableRow"/"deleteIdentityRow"/"deletePage"/"clearDocument".
+   - Disuruh ANALISA/OCR SAJA (tanpa menyuruh membuat laporan/surat) -> "chat" analitis terstruktur tanpa menimpa dokumen terbuka.
 
 ATURAN KETAT:
 - JIKA intent === "edit_letter" & mode kunci aktif: WAJIB pakai "editScope": "surgical" dengan "patches" tepat di "blockId" / "(row, col)" dokumen terbuka. DILARANG membuat ulang tabel SPPD atau menghapus "[QR_SLOT_TERKUNCI]".
@@ -374,12 +400,140 @@ export function isExplicitDraftNowCommand(message = '') {
 }
 
 /**
+ * Mengekstrak target jumlah halaman dari prompt pengguna (mis. "10 halaman", "sampai 100 halaman", "20-30 hal").
+ * Mengembalikan 0 jika pengguna tidak menyebut jumlah halaman secara eksplisit; dibatasi maks 100 halaman.
+ */
+export function extractRequestedPageCount(message = '') {
+  const lower = String(message || '').toLowerCase();
+  if (!lower.trim()) return 0;
+  // Tangkap rentang seperti "20-30 halaman" -> ambil batas atas (30)
+  const rangeMatch = lower.match(/\b(\d{1,3})\s*(?:-|s\.?d\.?|hingga|sampai)\s*(\d{1,3})\s*(?:halaman|hal\.?|lembar|pages?)\b/i);
+  if (rangeMatch) {
+    const hi = parseInt(rangeMatch[2], 10);
+    if (Number.isFinite(hi) && hi > 0) return Math.min(100, Math.max(1, hi));
+  }
+  const singleMatch = lower.match(/\b(\d{1,3})\s*(?:halaman|hal\.?|lembar|pages?)\b/i);
+  if (singleMatch) {
+    const n = parseInt(singleMatch[1], 10);
+    if (Number.isFinite(n) && n > 0) return Math.min(100, Math.max(1, n));
+  }
+  return 0;
+}
+
+/**
+ * Mengklasifikasikan maksud pengguna secara tegas agar AI patuh pada perintah:
+ * edit -> edit_letter, buat ulang -> create_letter, hapus -> surgical delete,
+ * analisa/OCR saja -> chat analisis, analisa folder + laporan / dokumen panjang -> multi-stage create_letter.
+ */
+export function classifyUserPromptIntent(message = '', {
+  hasActiveDoc = false,
+  activeModeTab = '',
+  hasAttachments = false,
+  attachmentCount = 0,
+  hasFolder = false
+} = {}) {
+  const txt = String(message || '').trim();
+  const lower = txt.toLowerCase();
+  const requestedPageCount = extractRequestedPageCount(txt);
+
+  const isLongDocumentCue = /\b(dokumen\s+panjang|panjang\s+lengkap|multi\s*-?\s*halaman|beberapa\s+halaman|\d+\s*(?:halaman|hal\.?|lembar|pages?)|proposal|laporan|lpj\b|sop\b|standar\s+operasional|mou\b|nota\s+kesepahaman|panduan|pedoman|modul|kurikulum|sk\s+lengkap|peraturan|tata\s+tertib|kebijakan|rencana\s+anggaran|rab\b|notulen\s+lengkap|kronologi|makalah|naskah|bab\s+(?:i|ii|iii|iv|1|2|3)|detail\s+lengkap|komprehensif)\b/i.test(lower);
+  const mentionsFolder = Boolean(hasFolder)
+    || /\b(folder|direktori|gudang\s+dokumen|semua\s+(?:file|berkas|dokumen)|seluruh\s+(?:file|berkas|dokumen))\b/i.test(lower);
+
+  const isRecreate = /\b(buat\s+ulang|bikin\s+ulang|susun\s+ulang|tulis\s+ulang|ganti\s+total|rombak\s+total|reset\s+(?:surat|dokumen)|mulai\s+dari\s+(?:awal|nol)|recreate|rewrite\s+(?:all|document))\b/i.test(lower);
+  const isDelete = /\b(hapus(?:kan)?|buang|hilangkan|kosongkan|bersihkan|delete|remove|singkirkan|drop)\b/i.test(lower);
+  const isEditVerb = /\b(edit|ubah(?:kan)?|ganti(?:kan)?|koreksi|perbaiki|revisi|sesuaikan|tambahkan|sisipkan|rapikan|format(?:kan)?|rata\s+kiri|rata\s+kanan|justify|margin|spasi|font|puebi|perkecil|perbesar)\b/i.test(lower);
+  const isCreateVerb = /\b(buat(?:kan)?|bikin(?:kan)?|susun(?:kan)?|rancang(?:kan)?|tulis(?:kan)?|generate|balas(?:kan)?\s+surat|siapkan\s+draf|jadikan\s+(?:laporan|dokumen|surat))\b/i.test(lower);
+  const isAnalyzeVerb = /\b(analisa|analisis|ocr|pindai|scan|ekstrak|rangkum|ringkas|ringkasan|resume|poin\s+penting|telaah|periksa\s+isi|review\s+isi|audit\s+isi|bandingkan|baca\s+isi|cari\s+kesalahan|cek\s+kelengkapan)\b/i.test(lower);
+
+  const asksReportOutput = /\b(?:menjadi|jadi(?:kan)?|bentuk(?:kan)?|ke\s+dalam)\s+(?:laporan|dokumen|proposal|sop|surat)\b|\blaporan\s+(?:lengkap|resmi|analisa|analisis|audit|akhir|kegiatan)\b/i.test(lower);
+  const isAnalyzeAndReport = isAnalyzeVerb && (isCreateVerb || asksReportOutput) && !isEditVerb && !isDelete;
+  const isLongDocument = requestedPageCount >= 6
+    || isLongDocumentCue
+    || (isAnalyzeAndReport && (mentionsFolder || attachmentCount >= 4));
+
+  let actionKind = 'auto';
+  let preferredIntent = 'auto';
+
+  if (isRecreate) {
+    actionKind = 'recreate';
+    preferredIntent = 'create_letter';
+  } else if (isDelete && hasActiveDoc && !isCreateVerb) {
+    actionKind = 'delete';
+    preferredIntent = 'edit_letter';
+  } else if (isAnalyzeAndReport) {
+    actionKind = 'analyze_and_report';
+    preferredIntent = 'create_letter';
+  } else if (isAnalyzeVerb && !isCreateVerb && !isEditVerb && !isDelete) {
+    actionKind = 'analyze';
+    preferredIntent = 'chat';
+  } else if (activeModeTab === 'analyze' && !isCreateVerb && !isEditVerb && !isDelete) {
+    actionKind = 'analyze';
+    preferredIntent = 'chat';
+  } else if (hasActiveDoc && (isEditVerb || isDelete || activeModeTab === 'edit') && !isCreateVerb) {
+    actionKind = isDelete ? 'delete' : 'edit';
+    preferredIntent = 'edit_letter';
+  } else if (isCreateVerb || requestedPageCount >= 6) {
+    actionKind = isLongDocument ? 'create_long' : 'create';
+    preferredIntent = 'create_letter';
+  } else if (hasAttachments && isAnalyzeVerb) {
+    actionKind = 'analyze';
+    preferredIntent = 'chat';
+  }
+
+  let documentProfile = 'official_letter';
+  if (actionKind === 'analyze_and_report') documentProfile = 'folder_analysis_report';
+  else if (actionKind === 'delete') documentProfile = 'surgical_delete';
+  else if (actionKind === 'edit') documentProfile = 'surgical_edit';
+  else if (actionKind === 'analyze') documentProfile = 'analysis_only';
+  else if (isLongDocument && preferredIntent === 'create_letter') documentProfile = 'long_document';
+
+  const effectiveFileCount = Math.max(attachmentCount || 0, hasAttachments ? 1 : 0);
+  const useMultiStageLongDoc = preferredIntent === 'create_letter'
+    && (requestedPageCount >= 6 || (actionKind === 'analyze_and_report' && (mentionsFolder || effectiveFileCount >= 4)));
+
+  let directiveText = '';
+  if (actionKind === 'recreate') {
+    directiveText = 'INSTRUKSI TEGAS (BUAT ULANG): Pengguna memerintahkan MEMBUAT ULANG / MEROMBAK TOTAL dokumen. WAJIB kembalikan intent "create_letter" dengan "letterDraft" baru yang lengkap.';
+  } else if (actionKind === 'delete') {
+    directiveText = 'INSTRUKSI TEGAS (HAPUS): Pengguna memerintahkan PENGHAPUSAN pada dokumen aktif. WAJIB kembalikan intent "edit_letter" dengan patch penghapusan presisi ("deleteBlock", "deleteTableRow", "deleteIdentityRow", "deletePage", atau "clearDocument"). JANGAN mengedit ulang teks yang diminta dihapus menjadi ada lagi.';
+  } else if (actionKind === 'edit') {
+    directiveText = 'INSTRUKSI TEGAS (EDIT TERARAH): Pengguna memerintahkan EDIT dokumen terbuka. WAJIB kembalikan intent "edit_letter" memakai "editPlan.patches" pada blockId yang tepat — JANGAN menulis ulang dari nol jika tidak diminta.';
+  } else if (actionKind === 'analyze_and_report') {
+    directiveText = `INSTRUKSI TEGAS (ANALISA BERKAS/FOLDER -> BUAT LAPORAN DOKUMEN): Pengguna meminta analisa file/folder SEKALIGUS dibuatkan laporan dokumen resmi. WAJIB kembalikan intent "create_letter" (documentKind="long_document") berisi pendahuluan, inventaris berkas, temuan analisis faktual per berkas, tabel perbandingan, dan kesimpulan/rekomendasi${requestedPageCount > 0 ? ` (±${requestedPageCount} halaman)` : ''}.`;
+  } else if (actionKind === 'analyze') {
+    directiveText = 'INSTRUKSI TEGAS (ANALISA / OCR): Pengguna meminta ANALISA, PINDAI OCR, atau PENELAAHAN isi dokumen/lampiran. WAJIB kembalikan intent "chat" dengan analisis mendalam & terstruktur (jangan menimpa kanvas aktif kecuali diminta membuat surat/laporan).';
+  } else if (actionKind === 'create_long' || (preferredIntent === 'create_letter' && isLongDocument)) {
+    directiveText = `INSTRUKSI TEGAS (DOKUMEN PANJANG MULTI-HALAMAN): Pengguna meminta dokumen panjang/komprehensif${requestedPageCount > 0 ? ` target ${requestedPageCount} halaman` : ''}. WAJIB kembalikan intent "create_letter" dengan letterDraft.documentKind="long_document", bab/sub-judul, paragraf mendalam, tabel/list terstruktur, dan "{ \\"type\\": \\"pageBreak\\" }" bila perlu — JANGAN disingkat!`;
+  } else if (actionKind === 'create') {
+    directiveText = 'INSTRUKSI TEGAS (SURAT RESMI): Susun surat dinas resmi sesuai format tata naskah sekolah (kop unit SMP/SMK, nomor surat akurat, tujuan Yth., isi PUEBI baku, penandatangan Kepala Sekolah).';
+  }
+
+  return {
+    actionKind,
+    preferredIntent,
+    requestedPageCount,
+    documentProfile,
+    useMultiStageLongDoc,
+    mentionsFolder,
+    isLongDocument,
+    isRecreate,
+    isDelete,
+    isAnalyzeAndReport,
+    isAnalyze: actionKind === 'analyze',
+    isEdit: actionKind === 'edit' || actionKind === 'delete',
+    isCreate: preferredIntent === 'create_letter',
+    directiveText
+  };
+}
+
+/**
  * Mendeteksi apakah pesan pengguna merupakan perintah aksi buat/ubah dokumen (bukan sekadar tanya jawab)
  */
 export function isDirectExecutionCommand(message = '') {
   const txt = String(message || '').trim().toLowerCase();
   if (!txt) return false;
-  const actionRe = /\b(buat(?:kan)?|bikin(?:kan)?|susun(?:kan)?|tulis(?:kan)?|cetak|rancang|ubah|ganti|revisi|perbaiki|rapikan|rapihkan|koreksi|sunting|edit|tambah(?:kan)?|sisipkan|hapus|hilangkan|atur|sesuaikan|samakan|cocokkan|sinkronkan|selaraskan|seragamkan|perbarui|update|lengkapi|isi|jadikan|terapkan|perbesar|perkecil|spasi|margin|numbering|penomoran|kertas|f4|a4|lanskap|landscape|potret|portrait|kop)\b/i;
+  const actionRe = /\b(buat(?:kan)?|bikin(?:kan)?|susun(?:kan)?|tulis(?:kan)?|cetak|rancang|ubah|ganti|revisi|perbaiki|rapikan|rapihkan|koreksi|sunting|edit|tambah(?:kan)?|sisipkan|hapus(?:kan)?|buang|hilangkan|kosongkan|bersihkan|rombak|atur|sesuaikan|samakan|cocokkan|sinkronkan|selaraskan|seragamkan|perbarui|update|lengkapi|isi|jadikan|terapkan|perbesar|perkecil|spasi|margin|numbering|penomoran|kertas|f4|a4|lanskap|landscape|potret|portrait|kop)\b/i;
   if (!actionRe.test(txt)) return false;
   const pureQuestionRe = /^(apa|apakah|bagaimana|gimana|kenapa|mengapa|kapan|dimana|siapa|bolehkah|bisakah|tolong jelaskan|jelaskan)\b/i;
   if (pureQuestionRe.test(txt) && !/\b(buat(?:kan)?|bikin|tulis|ubah|ganti|perbaiki|rapikan|rapihkan|atur|sesuaikan|samakan|perbarui|update|tambah(?:kan)?|hapus|revisi)\b/i.test(txt)) {
@@ -449,7 +603,13 @@ export function validateMultiPageEditCompleteness(data = {}, {
 
   const hasGlobalOp = patches.some((p) => {
     const op = String(p?.op || '').trim().toLowerCase();
-    return op === 'replaceall' || op === 'findreplace' || op === 'replaceeverywhere' || op === 'globalreplace' || op === 'setpageformat';
+    return op === 'replaceall'
+      || op === 'findreplace'
+      || op === 'replaceeverywhere'
+      || op === 'globalreplace'
+      || op === 'setpageformat'
+      || op === 'deletepage'
+      || op === 'cleardocument';
   });
   if (hasGlobalOp) {
     return { valid: true, errors: [] };
@@ -496,6 +656,9 @@ export function buildChatCopilotUserPrompt({
   totalKnowledgeCount = 0,
   allowLayoutRestructure = false,
   attachmentsMeta = [],
+  extractedAttachmentsContext = '',
+  activeModeTab = '',
+  hasFolder = false,
   executionMode = 'confirm'
 } = {}) {
   const isSmp = unitId === 'smp' || /\bsmp\b/i.test(String(schoolName || schoolCode || ''));
@@ -520,21 +683,32 @@ export function buildChatCopilotUserPrompt({
     : 'Status Kunci Tabel: MODE BEDAH (SURGICAL) AKTIF — jaga struktur tabel & slot QR tetap utuh jika melakukan edit_letter.';
 
   const directApplyDirective = executionMode === 'direct_apply'
-    ? '\nMODE EKSEKUSI LANGSUNG KE KANVAS AKTIF: Pengguna sedang bekerja langsung di dalam editor. Apabila pesan pengguna menginstruksikan membuat surat baru, menambah isi/jadwal/bagian, mengubah teks/identitas/data, atau mengatur format (meski detailnya singkat — lengkapi bagian standar secara wajar atau gunakan placeholder [..] yang rapi), WAJIB langsung kembalikan intent "create_letter" atau "edit_letter" beserta payload lengkap agar langsung diperbarui di kanvas tanpa bertanya konfirmasi penerapan! Gunakan intent "chat" HANYA jika pengguna murni bertanya/berkonsultasi tanpa meminta pembuatan atau perubahan dokumen. Untuk followUpQuestion pada create_letter/edit_letter, kosongkan saja atau beri saran penyempurnaan lanjutan yang singkat.'
+    ? '\nMODE EKSEKUSI LANGSUNG KE KANVAS AKTIF: Pengguna sedang bekerja langsung di dalam editor. Apabila pesan pengguna menginstruksikan membuat surat/dokumen baru, membuat ulang, menghapus bagian/halaman, menambah isi/jadwal/bagian, mengubah teks/identitas/data, atau mengatur format (meski detailnya singkat — lengkapi bagian standar secara wajar atau gunakan placeholder [..] yang rapi), WAJIB langsung kembalikan intent "create_letter" atau "edit_letter" beserta payload lengkap agar langsung diperbarui di kanvas tanpa bertanya konfirmasi penerapan! Gunakan intent "chat" apabila pengguna bertanya, berkonsultasi, atau meminta analisa/OCR/review dokumen. Untuk followUpQuestion pada create_letter/edit_letter, kosongkan saja atau beri saran penyempurnaan lanjutan yang singkat.'
     : (executionMode === 'consult'
         ? '\nMODE NGOBROL & RANCANG DULU AKTIF: Jawab secara konsultatif (intent: "chat"), cek kelengkapan data (unit SMP/SMK, nama, tanggal, tempat, keperluan), usulkan kerangka "letterOutline" serta "quickReplies" yang membantu sebelum menulis draf lengkap.'
         : (executionMode === 'smart_consult'
-            ? '\nMODE CERDAS ADAPTIF AKTIF: Jika perintah surat masih kurang detail penting atau pengguna mengajak diskusi, tanya/klarifikasi dulu dengan "intent": "chat" + "letterOutline" + "quickReplies". Jika detail sudah cukup jelas atau pengguna menyuruh langsung buat/edit, langsung kembalikan "intent": "create_letter" / "edit_letter".'
+            ? '\nMODE CERDAS ADAPTIF AKTIF: Jika perintah surat masih kurang detail penting atau pengguna mengajak diskusi/analisa, tanya/klarifikasi/analisa dulu dengan "intent": "chat". Jika detail sudah cukup jelas atau pengguna menyuruh buat/edit/hapus/buat ulang, langsung kembalikan "intent": "create_letter" / "edit_letter".'
             : ''));
 
+  const intentClassification = classifyUserPromptIntent(userMessage, {
+    hasActiveDoc: hasOpenDoc,
+    activeModeTab,
+    hasAttachments: Array.isArray(attachmentsMeta) && attachmentsMeta.length > 0,
+    attachmentCount: Array.isArray(attachmentsMeta) ? attachmentsMeta.length : 0,
+    hasFolder
+  });
+
   const attSection = Array.isArray(attachmentsMeta) && attachmentsMeta.length > 0
-    ? `Lampiran Pengguna Saat Ini: ${attachmentsMeta.map(a => `${a.name || 'berkas'} (${a.mimeType || 'file'})`).join(', ')}. Baca isi lampiran ini dengan teliti bila relevan dengan pertanyaan/perintah.`
+    ? `Lampiran Pengguna Saat Ini: ${attachmentsMeta.map(a => `${a.name || 'berkas'} (${a.mimeType || 'file'}${a.summaryLabel ? `, ${a.summaryLabel}` : ''})`).join(', ')}. Baca isi & hasil OCR lampiran ini dengan teliti.`
     : '';
+  const extractedSection = String(extractedAttachmentsContext || '').trim();
 
   return `
 PESAN PENGGUNA SAAT INI:
 "${userMessage}"
+${intentClassification.directiveText ? `\nKLASIFIKASI PERINTAH PENGGUNA: ${intentClassification.directiveText}` : ''}
 ${attSection ? `\n${attSection}` : ''}
+${extractedSection ? `\nKONTEN EKSTRAKSI & OCR LAMPIRAN PENGGUNA:\n${extractedSection}` : ''}
 
 KONTEKS SEKOLAH (UNIT TARGET TERDETEKSI: ${isSmp ? 'SMP' : 'SMK'}):
 - targetUnit: "${isSmp ? 'smp' : 'smk'}"
@@ -605,11 +779,38 @@ export function normalizeAiChatResponse(parsedJson, {
     editPlan = { ...raw };
   }
 
+  const intentCheck = classifyUserPromptIntent(userMessage, { hasActiveDoc });
+
+  // Pada perintah "buat ulang" / "rombak total", jangan terjebak di edit_letter jika LLM mengirim blocks penuh
+  if (intentCheck.isRecreate && intent === 'edit_letter' && editPlan && !letterDraft && Array.isArray(editPlan.blocks) && editPlan.blocks.length > 0) {
+    intent = 'create_letter';
+    letterDraft = { ...editPlan };
+    editPlan = null;
+  }
+
+  // Jika pengguna murni meminta ANALISA/OCR saja (bukan analisa+laporan), pastikan intent tetap "chat"
+  if (intentCheck.isAnalyze && !intentCheck.isAnalyzeAndReport && (intent === 'create_letter' || intent === 'edit_letter') && !/\b(buat|edit|ubah|hapus)\b/i.test(String(userMessage || ''))) {
+    intent = 'chat';
+  }
+
   // Pada kanvas kosong di mode eksekusi langsung, editPlan penuh otomatis dipromosikan menjadi create_letter
   if (executionMode === 'direct_apply' && !hasActiveDoc && intent === 'edit_letter' && editPlan && !letterDraft && Array.isArray(editPlan.blocks) && editPlan.blocks.length > 0) {
     intent = 'create_letter';
     letterDraft = { ...editPlan };
     editPlan = null;
+  }
+
+  if (intent === 'create_letter' && letterDraft) {
+    const inferredLongDoc = intentCheck.isLongDocument
+      || String(letterDraft.documentKind || '').toLowerCase() === 'long_document'
+      || Boolean(letterDraft.hideKop)
+      || (Array.isArray(letterDraft.blocks) && (
+        letterDraft.blocks.length >= 10
+        || letterDraft.blocks.some((b) => String(b?.type || '').toLowerCase() === 'pagebreak')
+      ));
+    if (inferredLongDoc && !letterDraft.documentKind) {
+      letterDraft = { ...letterDraft, documentKind: 'long_document' };
+    }
   }
 
   // Paksa mode surgical pada editPlan bila user tidak meminta rombak tata letak

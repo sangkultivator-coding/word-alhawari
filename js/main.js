@@ -12,6 +12,7 @@ import {
 } from './ui/smartWordCanvas.js';
 import { renderOutgoingLettersView } from './ui/outgoingLettersView.js';
 import { renderIncomingLettersView } from './ui/incomingLettersView.js';
+import { renderGeneralDocsView } from './ui/generalDocsView.js';
 import { renderVaultView } from './ui/vaultView.js';
 import { renderSchoolProfileView } from './ui/schoolProfileView.js';
 import { renderSettingsView } from './ui/settingsView.js';
@@ -19,6 +20,7 @@ import { renderAccessControlView } from './ui/accessControlView.js';
 import { renderAccApprovalView } from './ui/accApprovalView.js';
 import { renderAiChatWorkspace } from './ui/aiChatWorkspace.js';
 import { renderMailMergeView } from './ui/mailMergeView.js';
+import { renderMobileHomeView } from './ui/mobileHomeView.js';
 import {
   renderLiveAccTray,
   recordCompletedAccForTray,
@@ -142,6 +144,7 @@ async function initApp() {
   const bottomAccBadgeEl = document.getElementById('bottom-acc-badge');
   const mobileFabBtn = document.getElementById('btn-mobile-fab');
   const mobileFabSheet = document.getElementById('mobile-fab-sheet');
+  const mobileNavSheet = document.getElementById('mobile-nav-sheet');
   let lastMobileLockState = isCanvasLockedForUser(store.getState().authUser);
 
   // Adaptive Desktop Module Navigation Overflow Controller
@@ -238,6 +241,10 @@ async function initApp() {
 
   brandHomeEl?.addEventListener('click', () => {
     const isKepsek = store.getState().authUser?.role === 'kepsek';
+    if (typeof window !== 'undefined' && window.innerWidth <= 860) {
+      activateNavTab('mobile-home');
+      return;
+    }
     activateNavTab(isKepsek ? 'acc-queue' : 'smart-canvas');
   });
 
@@ -246,9 +253,11 @@ async function initApp() {
     if (!docTitleInputEl || document.activeElement === docTitleInputEl) return;
     const st = store.getState();
     let title = '';
-    if (currentTab === 'smart-canvas' || currentTab === 'canvas') {
+    if (currentTab === 'mobile-home') {
+      title = 'Beranda';
+    } else if (currentTab === 'smart-canvas' || currentTab === 'canvas') {
       const activeEntry = store.getActiveVaultEntry('smart');
-      title = activeEntry?.name || st.activeUploadedDocx?.fileName || st.smartDocument?.meta?.title || 'Dokumen Word Pro';
+      title = activeEntry?.title || activeEntry?.name || st.activeUploadedDocx?.fileName || st.smartDocument?.meta?.title || 'Dokumen Word Pro';
     } else {
       const activeTabEl = document.querySelector(`.nav-tab[data-tab="${CSS.escape(currentTab)}"] span`);
       title = activeTabEl?.textContent?.trim() || 'AI DocBuilder';
@@ -288,8 +297,8 @@ async function initApp() {
       };
       store.setState({ smartDocument: nextSmart }, false);
       const activeEntry = store.getActiveVaultEntry('smart');
-      if (activeEntry?.id && typeof store.updateLetterInVault === 'function') {
-        store.updateLetterInVault(activeEntry.id, { name: raw });
+      if (activeEntry?.id && typeof store.updateLetterVaultEntry === 'function') {
+        store.updateLetterVaultEntry(activeEntry.id, { title: raw });
       }
       showToast(`Nama dokumen diperbarui: ${raw}`, 'success');
     }
@@ -346,7 +355,9 @@ async function initApp() {
     if (currentTab === 'smart-canvas' || currentTab === 'canvas') {
       mainContainer.querySelector('#smart-btn-export-pdf')?.click();
     } else if (currentTab === 'mail-merge') {
-      mainContainer.querySelector('#mm-btn-export-pdf')?.click() || mainContainer.querySelector('#mm-btn-print-all')?.click();
+      const mmPdfBtn = mainContainer.querySelector('#mm-btn-export-pdf');
+      if (mmPdfBtn) mmPdfBtn.click();
+      else mainContainer.querySelector('#mm-btn-print-all')?.click();
     } else {
       document.getElementById('header-btn-print')?.click();
     }
@@ -402,6 +413,99 @@ async function initApp() {
     mobileFabSheet.innerHTML = '';
   }
 
+  function closeMobileNavSheet() {
+    if (!mobileNavSheet) return;
+    mobileNavSheet.classList.add('hidden');
+    mobileNavSheet.setAttribute('aria-hidden', 'true');
+    mobileNavSheet.innerHTML = '';
+    if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'false');
+    if (mobileMoreTabsBtn) mobileMoreTabsBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function openMobileNavSheet() {
+    if (!mobileNavSheet) return;
+    closeMobileFabSheet();
+    setMobileMenuOpen(false);
+    const stNow = store.getState();
+    const user = stNow.authUser;
+    const pendingCount = getPendingAccLetters(stNow.outgoingLetters || []).length;
+    const syncLabel = syncDotEl?.textContent || 'Cloud';
+    const installBtnEl = document.getElementById('header-btn-install');
+    const canInstall = installBtnEl && !installBtnEl.classList.contains('hidden');
+
+    const moduleTiles = [
+      `
+        <button type="button" class="mobile-nav-sheet-tile ${currentTab === 'mobile-home' ? 'is-active' : ''}" data-mobile-nav-tab="mobile-home">
+          <span class="mobile-nav-tile-icon">${uiIcon('layoutGrid', 15)}</span>
+          <span class="mobile-nav-tile-label">Beranda</span>
+        </button>
+      `,
+      ...[...navTabs].map(tab => {
+        const key = tab.dataset.tab;
+        const iconHtml = tab.querySelector('svg')?.outerHTML || '';
+        const labelText = tab.querySelector('span')?.textContent?.trim() || key;
+        const isActive = currentTab === key || (currentTab === 'canvas' && key === 'smart-canvas');
+        const badgeHtml = key === 'acc-queue' && pendingCount > 0
+          ? `<span class="mobile-nav-tile-badge">${pendingCount}</span>`
+          : '';
+        return `
+          <button type="button" class="mobile-nav-sheet-tile ${isActive ? 'is-active' : ''}" data-mobile-nav-tab="${key}">
+            <span class="mobile-nav-tile-icon">${iconHtml}${badgeHtml}</span>
+            <span class="mobile-nav-tile-label">${labelText}</span>
+          </button>
+        `;
+      })
+    ].join('');
+
+    mobileNavSheet.innerHTML = `
+      <div class="mobile-nav-sheet-card" role="dialog" aria-label="Menu Modul &amp; Akun">
+        <div class="mobile-fab-sheet-handle"></div>
+        <div class="mobile-nav-sheet-head">
+          <div class="mobile-nav-sheet-user">
+            <span class="mobile-nav-avatar">${uiIcon('user', 18)}</span>
+            <div style="min-width:0;">
+              <strong>${user ? (user.displayName || user.username) : 'Pengguna'}</strong>
+              <small>${user ? `${getRoleLabel(user.role)} • SMP &amp; SMK IT Al-Hawari • ${syncLabel}` : ''}</small>
+            </div>
+          </div>
+          <button type="button" id="btn-close-mobile-nav-sheet" class="btn btn-sm btn-secondary" aria-label="Tutup Menu">${uiIcon('x', 14)}</button>
+        </div>
+        <div class="mobile-nav-sheet-grid">
+          ${moduleTiles}
+        </div>
+        <div class="mobile-nav-sheet-foot">
+          ${canInstall ? `<button type="button" id="btn-mobile-sheet-install" class="btn btn-sm btn-secondary">${uiIcon('download', 14)}<span>Pasang App</span></button>` : ''}
+          <button type="button" id="btn-mobile-sheet-logout" class="btn btn-sm mobile-nav-logout-btn">${uiIcon('logOut', 14)}<span>Keluar Akun</span></button>
+        </div>
+      </div>
+    `;
+
+    mobileNavSheet.classList.remove('hidden');
+    mobileNavSheet.setAttribute('aria-hidden', 'false');
+    if (mobileMenuBtn) mobileMenuBtn.setAttribute('aria-expanded', 'true');
+    if (mobileMoreTabsBtn) mobileMoreTabsBtn.setAttribute('aria-expanded', 'true');
+
+    mobileNavSheet.querySelector('#btn-close-mobile-nav-sheet')?.addEventListener('click', closeMobileNavSheet);
+    mobileNavSheet.onclick = (e) => {
+      if (e.target === mobileNavSheet) closeMobileNavSheet();
+    };
+    mobileNavSheet.querySelectorAll('[data-mobile-nav-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.mobileNavTab;
+        closeMobileNavSheet();
+        if (target) activateNavTab(target);
+      });
+    });
+    mobileNavSheet.querySelector('#btn-mobile-sheet-install')?.addEventListener('click', () => {
+      closeMobileNavSheet();
+      installBtnEl?.click();
+    });
+    mobileNavSheet.querySelector('#btn-mobile-sheet-logout')?.addEventListener('click', () => {
+      closeMobileNavSheet();
+      logoutBtn?.click();
+    });
+  }
+
   function openMobileFabSheet() {
     if (!mobileFabSheet) return;
     const stNow = store.getState();
@@ -446,6 +550,13 @@ async function initApp() {
             title: 'Daftar Surat Masuk (Drive)',
             sub: 'Lihat dokumen Gambar / PDF / Foto yang diarsipkan ke Drive',
             onClick: () => activateNavTab('incoming')
+          },
+          {
+            id: 'sheet-doc-vault',
+            icon: uiIcon('vault', 18),
+            title: 'Gudang Dokumen Massal (Semua Format)',
+            sub: 'Arsip berkas PDF, Word, Excel, PPT & semua dokumen (ZIP)',
+            onClick: () => activateNavTab('doc-vault')
           },
           {
             id: 'sheet-school',
@@ -498,6 +609,13 @@ async function initApp() {
             title: 'Buka Gudang Template Surat',
             sub: 'Gunakan ulang template surat sekolah siap pakai',
             onClick: () => activateNavTab('vault')
+          },
+          {
+            id: 'sheet-doc-vault',
+            icon: uiIcon('vault', 18),
+            title: 'Gudang Dokumen Massal (Semua Format)',
+            sub: 'Simpan & kelola banyak file PDF, Word, Excel, PPT & dokumen lain',
+            onClick: () => activateNavTab('doc-vault')
           }
         ];
 
@@ -543,11 +661,13 @@ async function initApp() {
   mobileNotifBtn?.addEventListener('click', () => {
     setMobileMenuOpen(false);
     closeMobileFabSheet();
+    closeMobileNavSheet();
     activateNavTab('acc-queue');
   });
 
   mobileFabBtn?.addEventListener('click', () => {
     setMobileMenuOpen(false);
+    closeMobileNavSheet();
     if (mobileFabSheet && !mobileFabSheet.classList.contains('hidden')) {
       closeMobileFabSheet();
     } else {
@@ -561,8 +681,23 @@ async function initApp() {
       const slot = btn.dataset.bottomSlot;
       const stNow = store.getState();
       const isKepsek = stNow.authUser?.role === 'kepsek';
+      if (slot === 'menu') {
+        if (mobileNavSheet && !mobileNavSheet.classList.contains('hidden')) {
+          closeMobileNavSheet();
+        } else {
+          openMobileNavSheet();
+        }
+        return;
+      }
+      closeMobileNavSheet();
       if (slot === 'home') {
-        activateNavTab(isKepsek ? 'acc-queue' : 'smart-canvas');
+        if (typeof window !== 'undefined' && window.innerWidth <= 860) {
+          activateNavTab('mobile-home');
+        } else {
+          activateNavTab(isKepsek ? 'acc-queue' : 'smart-canvas');
+        }
+      } else if (slot === 'doc-vault') {
+        activateNavTab('doc-vault');
       } else if (slot === 'acc') {
         activateNavTab('acc-queue');
       } else if (slot === 'ai-chat') {
@@ -578,21 +713,27 @@ async function initApp() {
   mobileMenuBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     closeMobileFabSheet();
-    const isOpen = appHeaderEl?.classList.contains('is-mobile-menu-open');
-    setMobileMenuOpen(!isOpen);
+    if (mobileNavSheet && !mobileNavSheet.classList.contains('hidden')) {
+      closeMobileNavSheet();
+    } else {
+      openMobileNavSheet();
+    }
   });
 
   mobileMoreTabsBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     closeMobileFabSheet();
-    const isOpen = appHeaderEl?.classList.contains('is-mobile-menu-open');
-    setMobileMenuOpen(!isOpen);
+    if (mobileNavSheet && !mobileNavSheet.classList.contains('hidden')) {
+      closeMobileNavSheet();
+    } else {
+      openMobileNavSheet();
+    }
   });
 
   mobileUserChipEl?.addEventListener('click', () => {
     setMobileMenuOpen(false);
     closeMobileFabSheet();
-    activateNavTab('access');
+    openMobileNavSheet();
   });
 
   mainContainer?.addEventListener('click', () => {
@@ -643,6 +784,7 @@ async function initApp() {
   }
 
   function updateBottomNavActiveState(tabName) {
+    const isKepsek = store.getState().authUser?.role === 'kepsek';
     if (mobileMoreTabsBtn) {
       const isTu = store.getState().authUser?.role === 'tu';
       const primaryTopTabs = isTu ? ['smart-canvas', 'acc-queue', 'outgoing'] : ['acc-queue', 'outgoing', 'vault'];
@@ -653,13 +795,16 @@ async function initApp() {
       const slot = btn.dataset.bottomSlot;
       let isActive = false;
       if (slot === 'home') {
-        isActive = tabName === 'canvas' || tabName === 'smart-canvas' || tabName === 'mail-merge';
+        isActive = tabName === 'mobile-home' || (typeof window !== 'undefined' && window.innerWidth > 860 && (tabName === 'canvas' || tabName === 'smart-canvas'));
+      } else if (slot === 'doc-vault') {
+        isActive = tabName === 'doc-vault';
       } else if (slot === 'acc') {
         isActive = tabName === 'acc-queue';
       } else if (slot === 'ai-chat') {
         isActive = tabName === 'ai-chat';
-      } else if (slot === 'outgoing') {
-        isActive = tabName === 'outgoing';
+      } else if (slot === 'menu') {
+        const primaryBottom = ['mobile-home', 'doc-vault', 'ai-chat'];
+        isActive = !primaryBottom.includes(tabName);
       } else if (slot === 'settings') {
         isActive = tabName === 'access' || tabName === 'settings' || tabName === 'school' || tabName === 'vault' || tabName === 'incoming';
       }
@@ -674,8 +819,10 @@ async function initApp() {
     }
     currentTab = tabName;
     if (document.body) document.body.dataset.activeTab = tabName;
+    if (typeof store.setState === 'function') store.setState({ activeTab: tabName }, false);
     setMobileMenuOpen(false);
     closeMobileFabSheet();
+    closeMobileNavSheet();
     let activeTabBtn = null;
     navTabs.forEach(t => {
       t.classList.remove('active', 'btn-primary', 'btn-secondary');
@@ -709,6 +856,12 @@ async function initApp() {
     container.innerHTML = '';
     const canvasLocked = isCanvasLockedForUser(store.getState().authUser);
     switch (tabName) {
+      case 'mobile-home':
+        renderMobileHomeView(container, {
+          onNavigateTab: activateNavTab,
+          onOpenMenuSheet: openMobileNavSheet
+        });
+        break;
       case 'canvas':
       case 'smart-canvas':
         if (canvasLocked) {
@@ -734,6 +887,9 @@ async function initApp() {
         break;
       case 'vault':
         renderVaultView(container);
+        break;
+      case 'doc-vault':
+        renderGeneralDocsView(container);
         break;
       case 'school':
         renderSchoolProfileView(container);
@@ -772,10 +928,10 @@ async function initApp() {
     document.body.classList.toggle('is-logged-in', Boolean(user));
 
     if (bottomHomeLabelEl) {
-      bottomHomeLabelEl.textContent = isKepsek ? 'Beranda' : 'Kanvas';
+      bottomHomeLabelEl.textContent = 'Beranda';
     }
     if (bottomFabLabelEl) {
-      bottomFabLabelEl.textContent = isKepsek ? 'Aksi Cepat' : 'Buat Surat';
+      bottomFabLabelEl.textContent = isKepsek ? 'Menu Cepat' : 'Buat Surat';
     }
     updateBottomNavActiveState(currentTab);
 
@@ -1036,6 +1192,10 @@ async function initApp() {
   window.addEventListener('resize', () => {
     layoutDesktopModuleNav();
     const user = store.getState().authUser;
+    if (window.innerWidth > 860 && currentTab === 'mobile-home') {
+      activateNavTab(user?.role === 'kepsek' ? 'acc-queue' : 'smart-canvas');
+      return;
+    }
     const lockedNow = isCanvasLockedForUser(user);
     if (lockedNow !== lastMobileLockState) {
       lastMobileLockState = lockedNow;
@@ -1116,8 +1276,11 @@ async function initApp() {
     const requestedRaw = new URLSearchParams(window.location.search).get('tab');
     const requestedTab = requestedRaw === 'canvas' ? 'smart-canvas' : requestedRaw;
     const isKepsek = stNow.authUser?.role === 'kepsek';
-    const target = requestedTab && document.querySelector(`.nav-tab[data-tab="${CSS.escape(requestedTab)}"]`)
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 860;
+    const target = requestedTab && (requestedTab === 'mobile-home' || document.querySelector(`.nav-tab[data-tab="${CSS.escape(requestedTab)}"]`))
       ? requestedTab
+      : isMobileViewport
+      ? 'mobile-home'
       : isKepsek
       ? 'acc-queue'
       : 'smart-canvas';

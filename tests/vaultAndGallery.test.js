@@ -4,6 +4,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { 
   normalizeGeminiModel, 
   normalizeGroqModel,
@@ -359,4 +361,10 @@ test('Gudang Surat Persistensi: buildVaultVersionSnapshot pangkas media besar, u
       globalThis.localStorage = prevLocal;
     }
   }
+});
+
+test('Gudang Surat Upload DOCX: tidak ada ReferenceError selectedIds dan validasi ekstensi case-insensitive', async () => {
+  const vaultViewSrc = await fs.readFile(path.resolve('js/ui/vaultView.js'), 'utf8');
+  assert.doesNotMatch(vaultViewSrc, /\bselectedIds\b/, 'js/ui/vaultView.js tidak boleh mereferensikan selectedIds yang tidak terdeklarasi');
+  assert.match(vaultViewSrc, /\/\\\.docx\$\/i\.test/, 'Validasi ekstensi .docx wajib case-insensitive');
 });

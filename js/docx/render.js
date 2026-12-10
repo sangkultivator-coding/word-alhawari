@@ -634,7 +634,10 @@ export function renderRichTableXml(block, profile, { hasQrImage = false } = {}) 
     : (widthPctFactor < 1 ? 'left' : 'center');
 
   // Hitung jumlah kolom maksimal dengan memperhitungkan colspan & rowspan
-  let numCols = Array.isArray(block.colWidthsPct) && block.colWidthsPct.length > 0 ? block.colWidthsPct.length : 0;
+  const tblColWidths = Array.isArray(block.colWidthsPct) && block.colWidthsPct.length > 0
+    ? block.colWidthsPct
+    : (Array.isArray(block.colWidths) && block.colWidths.length > 0 ? block.colWidths : null);
+  let numCols = tblColWidths ? tblColWidths.length : 0;
   {
     const simTracker = [];
     for (const r of rawRows) {
@@ -656,8 +659,8 @@ export function renderRichTableXml(block, profile, { hasQrImage = false } = {}) 
   }
   numCols = Math.max(1, numCols);
 
-  const rawPcts = Array.isArray(block.colWidthsPct) && block.colWidthsPct.length === numCols
-    ? block.colWidthsPct.map(n => Math.max(1, Number(n) || 1))
+  const rawPcts = tblColWidths && tblColWidths.length === numCols
+    ? tblColWidths.map(n => Math.max(1, Number(n) || 1))
     : inferSmartTableColWidthsPct(rawRows, numCols, borderStyle);
   const pctSum = rawPcts.reduce((a, b) => a + b, 0) || 100;
   const colWidthsTwips = rawPcts.map(p => Math.round((p / pctSum) * printableTwips));
@@ -909,7 +912,7 @@ export function renderDocumentBody(doc, profile, hasKopImage = false, hasQrImage
               <w:pStyle w:val="Normal"/>
               ${indAttrs ? `<w:ind ${indAttrs}/>` : ''}
               <w:spacing w:before="${spacingBefore}" w:line="${lineSpacing}" w:lineRule="auto" w:after="${spacingAfter}"/>
-              <w:jc w:val="${block.alignment || profile.typography?.alignment || 'both'}"/>
+              <w:jc w:val="${((block.alignment || profile.typography?.alignment || 'both') === 'justify' ? 'both' : (block.alignment || profile.typography?.alignment || 'both'))}"/>
             </w:pPr>
             ${renderRuns(runs)}
           </w:p>
@@ -1045,7 +1048,7 @@ export function renderDocumentBody(doc, profile, hasKopImage = false, hasQrImage
               </w:pBdr>
               <w:shd w:val="clear" w:color="auto" w:fill="${fillHex}"/>
               <w:spacing w:before="100" w:line="276" w:lineRule="auto" w:after="140"/>
-              <w:jc w:val="${block.alignment || 'left'}"/>
+              <w:jc w:val="${(block.alignment || 'left') === 'justify' ? 'both' : (block.alignment || 'left')}"/>
             </w:pPr>
             ${renderRuns(cRuns)}
           </w:p>
@@ -1141,14 +1144,16 @@ export function renderDocumentBody(doc, profile, hasKopImage = false, hasQrImage
       }
 
       case 'citation': {
-        bodyXmlParts.push(`<w:r><w:t>[${escapeXml(block.refId)}]</w:t></w:r>`);
+        bodyXmlParts.push(`<w:p><w:r><w:t>[${escapeXml(block.refId)}]</w:t></w:r></w:p>`);
         break;
       }
 
       case 'crossRef': {
         bodyXmlParts.push(`
-          <w:r><w:t>${escapeXml(block.prefix || '')} </w:t></w:r>
-          ${buildRefField(block.targetId, '1')}
+          <w:p>
+            <w:r><w:t>${escapeXml(block.prefix || '')} </w:t></w:r>
+            ${buildRefField(block.targetId, '1')}
+          </w:p>
         `);
         break;
       }
@@ -1218,7 +1223,7 @@ export function buildRootRelsXml() {
 </Relationships>`.trim();
 }
 
-export function buildDocRelsXml(hasKopImage = false, hasQrImage = false, dynamicImages = []) {
+export function buildDocRelsXml(hasKopImage = false, hasQrImage = false, dynamicImages = [], hasFallbackKopFile = false) {
   const dynRels = (Array.isArray(dynamicImages) ? dynamicImages : [])
     .map(img => `<Relationship Id="${escapeXml(img.relId)}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${escapeXml(img.fileName)}"/>`)
     .join('');
@@ -1231,6 +1236,7 @@ export function buildDocRelsXml(hasKopImage = false, hasQrImage = false, dynamic
   <Relationship Id="rIdFooter1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
   <Relationship Id="rIdFooter2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>
   ${hasKopImage ? '<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>' : ''}
+  ${hasFallbackKopFile ? '<Relationship Id="rIdKop" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/kop.png"/>' : ''}
   ${hasQrImage ? '<Relationship Id="rIdQr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/qr.png"/>' : ''}
   ${dynRels}
 </Relationships>`.trim();
@@ -1326,6 +1332,7 @@ export function buildFooter2Xml(headerFooter = null, includePageNum = true) {
  */
 export async function renderDocx(docModel, outputType = 'blob') {
   let profile = { ...getProfile(docModel.profile) };
+  profile.page = { ...(profile.page || {}) };
   profile.fonts = { ...(profile.fonts || {}) };
   profile.typography = { ...(profile.typography || {}) };
   const setup = docModel.pageSetup || docModel.letterData?.options || {};
@@ -1349,13 +1356,17 @@ export async function renderDocx(docModel, outputType = 'blob') {
   // 3. Terapkan margin kustom
   const customM = docModel.customMargins || setup.margins;
   if (customM) {
-    const toTwips = (val) => (typeof val === 'number' && val <= 25 ? Math.round(val * 567) : val);
+    const toTwips = (val) => {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < 0) return undefined;
+      return n <= 25 ? Math.round(n * 567) : Math.round(n);
+    };
     profile.margins = {
       ...profile.margins,
-      top: customM.top !== undefined ? toTwips(customM.top) : profile.margins.top,
-      bottom: customM.bottom !== undefined ? toTwips(customM.bottom) : profile.margins.bottom,
-      left: customM.left !== undefined ? toTwips(customM.left) : profile.margins.left,
-      right: customM.right !== undefined ? toTwips(customM.right) : profile.margins.right
+      ...(customM.top !== undefined && toTwips(customM.top) !== undefined ? { top: toTwips(customM.top) } : {}),
+      ...(customM.bottom !== undefined && toTwips(customM.bottom) !== undefined ? { bottom: toTwips(customM.bottom) } : {}),
+      ...(customM.left !== undefined && toTwips(customM.left) !== undefined ? { left: toTwips(customM.left) } : {}),
+      ...(customM.right !== undefined && toTwips(customM.right) !== undefined ? { right: toTwips(customM.right) } : {})
     };
   }
 
@@ -1427,16 +1438,19 @@ export async function renderDocx(docModel, outputType = 'blob') {
   const docxWatermark = docModel.watermark || setup.watermark || null;
   const docxPn = normalizePageNumbering(rawPn, profile.pageNumbering);
 
+  const hasFallbackKopFile = hasKopLogo && kopMedia.mediaFiles.length === 0;
+  const includeFooterPn = Boolean(docxPn.enabled && docxPn.position !== 'top-right');
+
   const files = {
     '[Content_Types].xml': buildContentTypesXml(hasKopLogo, hasQrImage, dynamicImages),
     '_rels/.rels': buildRootRelsXml(),
-    'word/_rels/document.xml.rels': buildDocRelsXml(hasKopLogo, hasQrImage, dynamicImages),
+    'word/_rels/document.xml.rels': buildDocRelsXml(hasKopLogo, hasQrImage, dynamicImages, hasFallbackKopFile),
     'word/settings.xml': buildSettingsXml(),
     'word/styles.xml': buildStylesXml(profile),
     'word/numbering.xml': buildNumberingXml(customNumberingOverrides),
     'word/header1.xml': buildHeader1Xml(docxHeaderFooter, Boolean(docxPn.enabled && docxPn.position === 'top-right'), docxWatermark),
-    'word/footer1.xml': buildFooter1Xml(docxHeaderFooter, Boolean(docxPn.enabled)),
-    'word/footer2.xml': buildFooter2Xml(docxHeaderFooter, Boolean(docxPn.enabled)),
+    'word/footer1.xml': buildFooter1Xml(docxHeaderFooter, includeFooterPn),
+    'word/footer2.xml': buildFooter2Xml(docxHeaderFooter, includeFooterPn),
     'word/document.xml': buildDocumentXml(docModel, profile, hasKopLogo, hasQrImage, customListStartMap, dynamicImages)
   };
 

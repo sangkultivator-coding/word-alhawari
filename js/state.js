@@ -29,6 +29,7 @@ import { selectRelevantAiReferences } from './ai/knowledgeBase.js';
 import { DEFAULT_KOP_GALLERY, DEFAULT_KOP_DATA_URL, getDefaultKopGalleryForUnit, getUnifiedKopGallery, sanitizeSvgKopDataUrl } from './letters/defaultKop.js';
 import { detectLetterTypeCode, formatSequenceNumber, toRomanMonth, buildOrderedNomorSurat, normalizeLegacySuratTugasNomor, LETTER_TYPE_CODES } from './letters/numbering.js';
 import { formatIncomingCode, getNextIncomingSequence, sortIncomingLetters } from './letters/incoming.js';
+import { filterAndSortGeneralDocs, formatGeneralDocCode, getNextGeneralDocSequence, sanitizeDriveCompatibleFolderName } from './letters/generalDocs.js';
 import { PAGE_NUMBERING_DEFAULT, HEADER_FOOTER_DEFAULT, WATERMARK_DEFAULT, normalizePageSetupOptions, clampMarginCm } from './letters/wordFormat.js';
 import {
   createChatSession,
@@ -48,7 +49,7 @@ import {
 } from './sync/workspaceClient.js';
 
 const DB_NAME = 'ai_school_doc_builder_db';
-const DB_VERSION = 7;
+const DB_VERSION = 8;
 const STORE_PROJECTS = 'projects';
 const STORE_SCHOOL = 'school_profile';
 const STORE_AGENDA = 'agenda_book';
@@ -58,6 +59,8 @@ const STORE_LETTER_VAULT = 'letter_vault';
 const STORE_OUTGOING_LETTERS = 'outgoing_letters';
 const STORE_INCOMING_LETTERS = 'incoming_letters';
 const STORE_INCOMING_FILES = 'incoming_files';
+const STORE_GENERAL_DOCS = 'general_docs';
+const STORE_GENERAL_DOC_FILES = 'general_doc_files';
 const STORE_CHAT_SESSIONS = 'chat_sessions';
 const CHAT_SESSIONS_LS_KEY = 'ai_chat_sessions_v1';
 const ACTIVE_CHAT_LS_KEY = 'ai_active_chat_id_v1';
@@ -298,13 +301,13 @@ export const DEFAULT_LETTER_VAULT = [
 ];
 
 function extractNormalizedSetupPatchFromDoc(docModel, baseOptions = {}, snapOpts = null) {
+  const cleanSnap = snapOpts && typeof snapOpts === 'object' ? snapOpts : null;
   if (!docModel || typeof docModel !== 'object') {
-    return snapOpts && typeof snapOpts === 'object' ? normalizePageSetupOptions(snapOpts, baseOptions) : null;
+    return cleanSnap ? normalizePageSetupOptions(cleanSnap, baseOptions) : null;
   }
   const raw = {
     ...(docModel.letterData?.options || {}),
     ...(docModel.pageSetup || {}),
-    ...(snapOpts || {}),
     ...(docModel.paperSize ? { paperSize: docModel.paperSize } : {}),
     ...(docModel.orientation ? { orientation: docModel.orientation } : {}),
     ...(docModel.fontFamily ? { fontFamily: docModel.fontFamily } : {}),
@@ -313,9 +316,10 @@ function extractNormalizedSetupPatchFromDoc(docModel, baseOptions = {}, snapOpts
     ...(docModel.paragraphSpacing !== undefined ? { paragraphSpacing: docModel.paragraphSpacing } : {}),
     ...(docModel.pageNumbering !== undefined ? { pageNumbering: docModel.pageNumbering } : {}),
     ...(docModel.headerFooter !== undefined ? { headerFooter: docModel.headerFooter } : {}),
-    ...(docModel.watermark !== undefined ? { watermark: docModel.watermark } : {})
+    ...(docModel.watermark !== undefined ? { watermark: docModel.watermark } : {}),
+    ...(cleanSnap || {})
   };
-  const rawM = snapOpts?.margins || docModel.pageSetup?.margins || docModel.letterData?.options?.margins || docModel.customMargins;
+  const rawM = cleanSnap?.margins || docModel.pageSetup?.margins || docModel.letterData?.options?.margins || docModel.customMargins;
   if (rawM && typeof rawM === 'object') {
     raw.margins = {
       top: clampMarginCm(rawM.top, baseOptions?.margins?.top ?? 2.0),
@@ -780,6 +784,8 @@ class StateStore {
       activeSmartVaultId: null,
       outgoingLetters: [],
       incomingLetters: [],
+      generalDocuments: [],
+      generalDocFolders: [],
       chatSessions: savedChatSessions,
       activeChatId: savedActiveChatId,
       chatAutoApply: savedChatAutoApply,
@@ -952,7 +958,9 @@ class StateStore {
 
     const prevSchool = this.state.schoolProfile || getDefaultSchoolProfileForUnit(this.getActiveUnitId());
     const rootUnit = normalizeUnitId(prevSchool.unitId || 'smk');
-    const editingSmpSubProfile = Boolean(requestedEditUnit && normalizeUnitId(requestedEditUnit) === 'smp' && rootUnit !== 'smp');
+    const normalizedRequestedUnit = requestedEditUnit ? normalizeUnitId(requestedEditUnit) : '';
+    const editingSmpSubProfile = Boolean(normalizedRequestedUnit === 'smp' && rootUnit !== 'smp');
+    const editingSmkSubProfile = Boolean(normalizedRequestedUnit === 'smk' && rootUnit !== 'smk');
 
     let cleanUpdated;
     if (editingSmpSubProfile) {
@@ -973,6 +981,23 @@ class StateStore {
         smpProfile: nextSmpRaw,
         ...(nextSmpRaw.principalSignatureImage !== undefined ? { smpPrincipalSignatureImage: nextSmpRaw.principalSignatureImage } : {}),
         ...(nextSmpRaw.signatureUpdatedAt !== undefined ? { smpSignatureUpdatedAt: nextSmpRaw.signatureUpdatedAt } : {})
+      });
+    } else if (editingSmkSubProfile) {
+      const prevSmk = (prevSchool.smkProfile && typeof prevSchool.smkProfile === 'object')
+        ? prevSchool.smkProfile
+        : getDefaultSchoolProfileForUnit('smk');
+      const nextSmkRaw = {
+        ...getDefaultSchoolProfileForUnit('smk'),
+        ...prevSmk,
+        ...rawIncoming,
+        unitId: 'smk',
+        schoolCode: rawIncoming.schoolCode || prevSmk.schoolCode || 'SMKITA'
+      };
+      delete nextSmkRaw.smpProfile;
+      delete nextSmkRaw.smkProfile;
+      cleanUpdated = normalizeSchoolProfileNaming({
+        ...prevSchool,
+        smkProfile: nextSmkRaw
       });
     } else {
       cleanUpdated = normalizeSchoolProfileNaming({
@@ -1121,6 +1146,8 @@ class StateStore {
         activeSmartVaultId: null,
         outgoingLetters: [],
         incomingLetters: [],
+        generalDocuments: [],
+        generalDocFolders: [],
         pendingKepsekRevision: null,
         document: createEmptyDocumentModel(defaultSchool, this.getLetterOptions())
       }, false);
@@ -1288,6 +1315,8 @@ class StateStore {
         agendaBook: Array.isArray(ws.agendaBook) ? ws.agendaBook : [],
         outgoingLetters: mergedOutgoing,
         incomingLetters: Array.isArray(ws.incomingLetters) ? ws.incomingLetters : [],
+        generalDocuments: Array.isArray(ws.generalDocuments) ? filterAndSortGeneralDocs(ws.generalDocuments, { sortBy: 'newest' }) : [],
+        generalDocFolders: Array.isArray(ws.generalDocFolders) ? ws.generalDocFolders : [],
         letterOptions: finalOpts,
         document: nextDoc,
         smartDocument: priv?.smartDocument ? upgradeDraftDocStNomor(priv.smartDocument, unitId) : null,
@@ -1311,6 +1340,8 @@ class StateStore {
       this.setState(nextPatch, false);
       this.saveOutgoingLetters(nextPatch.outgoingLetters);
       this.saveIncomingLetters(nextPatch.incomingLetters);
+      this.saveGeneralDocuments(nextPatch.generalDocuments);
+      this.saveGeneralDocFolders(nextPatch.generalDocFolders);
       this.saveLetterVault(nextPatch.letterVault);
       this._persistChatSessions(nextPatch.chatSessions, nextPatch.activeChatId);
       if (typeof localStorage !== 'undefined' && resolvedUser?.id) {
@@ -1359,11 +1390,23 @@ class StateStore {
       if (Array.isArray(ws.incomingLetters)) {
         nextPatch.incomingLetters = ws.incomingLetters;
       }
+      if (Array.isArray(ws.generalDocuments)) {
+        nextPatch.generalDocuments = filterAndSortGeneralDocs(ws.generalDocuments, { sortBy: 'newest' });
+      }
+      if (Array.isArray(ws.generalDocFolders)) {
+        nextPatch.generalDocFolders = ws.generalDocFolders;
+      }
 
       this.setState(nextPatch, false);
 
       if (nextPatch.incomingLetters) {
         this.saveIncomingLetters(nextPatch.incomingLetters);
+      }
+      if (nextPatch.generalDocuments) {
+        this.saveGeneralDocuments(nextPatch.generalDocuments);
+      }
+      if (nextPatch.generalDocFolders) {
+        this.saveGeneralDocFolders(nextPatch.generalDocFolders);
       }
 
       if (nextPatch.outgoingLetters) {
@@ -1432,12 +1475,34 @@ class StateStore {
     const remoteArr = Array.isArray(remoteList) ? remoteList : [];
     const localArr = Array.isArray(localList) ? localList : [];
     const deletedSet = new Set(Array.isArray(this.pendingVaultDeletedIds) ? this.pendingVaultDeletedIds : []);
+    const localById = new Map(localArr.filter(x => x?.id).map(x => [x.id, x]));
     const byId = new Map();
 
     for (const r of remoteArr) {
-      if (r?.id && !deletedSet.has(r.id)) {
-        byId.set(r.id, r);
+      if (!r?.id || deletedSet.has(r.id)) continue;
+      let next = r;
+      const localMatch = localById.get(r.id);
+      if (localMatch && r.hasExternalDetail && !r.document && !r.smartPagesSnapshot?.pages?.length) {
+        const locTs = Date.parse(localMatch.updatedAt || localMatch.createdAt || '') || 0;
+        const remTs = Date.parse(r.updatedAt || r.createdAt || '') || 0;
+        if (locTs >= remTs || !remTs) {
+          const hasLocalBody = Boolean(
+            localMatch.document ||
+            localMatch.smartPagesSnapshot?.pages?.length ||
+            localMatch.uploadedDocx?.paragraphs?.length
+          );
+          if (hasLocalBody) {
+            next = {
+              ...r,
+              ...(localMatch.document ? { document: localMatch.document } : {}),
+              ...(localMatch.smartPagesSnapshot?.pages?.length ? { smartPagesSnapshot: localMatch.smartPagesSnapshot } : {}),
+              ...(Array.isArray(localMatch.versionHistory) && localMatch.versionHistory.length > 0 ? { versionHistory: localMatch.versionHistory } : {}),
+              ...(localMatch.uploadedDocx ? { uploadedDocx: localMatch.uploadedDocx } : {})
+            };
+          }
+        }
       }
+      byId.set(r.id, next);
     }
     for (const loc of localArr) {
       if (!loc?.id || deletedSet.has(loc.id)) continue;
@@ -1983,6 +2048,18 @@ class StateStore {
         docClone = null;
       }
     }
+    let smartSnapClone = null;
+    if (entryLike.smartPagesSnapshot && typeof entryLike.smartPagesSnapshot === 'object') {
+      try {
+        smartSnapClone = JSON.parse(JSON.stringify(entryLike.smartPagesSnapshot));
+        if (typeof smartSnapClone.kopImage === 'string' && smartSnapClone.kopImage.length > 120000) {
+          const existsInGallery = (this.state.kopGallery || []).some(k => k?.dataUrl === smartSnapClone.kopImage);
+          if (existsInGallery) smartSnapClone.kopImage = '';
+        }
+      } catch {
+        smartSnapClone = null;
+      }
+    }
     return {
       versionId: `ver-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       savedAt: new Date().toISOString(),
@@ -1991,7 +2068,8 @@ class StateStore {
       title: entryLike.title || 'Surat Dinas',
       nomorSurat: entryLike.nomorSurat || '-',
       perihal: entryLike.perihal || '-',
-      document: docClone
+      document: docClone,
+      ...(smartSnapClone ? { smartPagesSnapshot: smartSnapClone } : {})
     };
   }
 
@@ -2118,6 +2196,9 @@ class StateStore {
     if (!targetVer || !targetVer.document) return null;
 
     const restoredDoc = JSON.parse(JSON.stringify(targetVer.document));
+    const restoredSmartSnap = targetVer.smartPagesSnapshot
+      ? JSON.parse(JSON.stringify(targetVer.smartPagesSnapshot))
+      : null;
     const timeLabel = targetVer.savedAt
       ? new Date(targetVer.savedAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
       : '';
@@ -2127,7 +2208,8 @@ class StateStore {
         title: targetVer.title || entry.title,
         nomorSurat: targetVer.nomorSurat || entry.nomorSurat,
         perihal: targetVer.perihal || entry.perihal,
-        document: restoredDoc
+        document: restoredDoc,
+        smartPagesSnapshot: restoredSmartSnap
       },
       {
         versionNote: `Pulihkan versi (${timeLabel || targetVer.note})`,
@@ -2170,7 +2252,7 @@ class StateStore {
     this.setState(patch, false);
     this.saveLetterVault(vault);
     if (refsChanged) {
-      this.saveToIndexedDb(STORE_PROJECTS, 'active_vault_refs', {
+      this.saveToIndexedDb(STORE_PROJECTS, this._projectKey('active_vault_refs'), {
         activeVaultId: this.state.activeVaultId || null,
         activeSmartVaultId: this.state.activeSmartVaultId || null
       });
@@ -2256,11 +2338,11 @@ class StateStore {
     const vault = this.getLetterVault();
     const target = vault.find(v => v.id === id);
     if (!target) return null;
-    const alreadyHasBody = Boolean(
-      target.document ||
-      (Array.isArray(target.smartPagesSnapshot?.pages) && target.smartPagesSnapshot.pages.length > 0) ||
-      (Array.isArray(target.uploadedDocx?.paragraphs) && target.uploadedDocx.paragraphs.length > 0)
-    );
+    const hasDocBody = Boolean(target.document);
+    const hasSmartBody = Boolean(Array.isArray(target.smartPagesSnapshot?.pages) && target.smartPagesSnapshot.pages.length > 0);
+    const hasUploadBody = Boolean(Array.isArray(target.uploadedDocx?.paragraphs) && target.uploadedDocx.paragraphs.length > 0);
+    const needsSmartBody = Boolean(target.preferSmartCanvas) && !hasSmartBody;
+    const alreadyHasBody = (hasDocBody || hasSmartBody || hasUploadBody) && !needsSmartBody;
     if (!target.hasExternalDetail && alreadyHasBody) return target;
     if (alreadyHasBody && Array.isArray(target.versionHistory) && target.versionHistory.some(vh => vh?.document)) {
       return target;
@@ -2273,6 +2355,9 @@ class StateStore {
       const hydrated = {
         ...target,
         ...res.item,
+        ...(res.item.document ? {} : (target.document ? { document: target.document } : {})),
+        ...(res.item.smartPagesSnapshot?.pages?.length ? {} : (target.smartPagesSnapshot?.pages?.length ? { smartPagesSnapshot: target.smartPagesSnapshot } : {})),
+        ...(res.item.uploadedDocx ? {} : (target.uploadedDocx ? { uploadedDocx: target.uploadedDocx } : {})),
         hasExternalDetail: Boolean(target.hasExternalDetail)
       };
       const updated = this.getLetterVault().map(v => (v.id === target.id ? hydrated : v));
@@ -2289,14 +2374,25 @@ class StateStore {
     }
   }
 
-  loadLetterToCanvas(id, { targetUnitId = '', targetEditor = 'auto', fallbackDocModel = null } = {}) {
+  loadLetterToCanvas(id, { targetUnitId = '', targetEditor = 'auto', fallbackDocModel = null, preserveExact = false } = {}) {
     const vault = this.getLetterVault();
     const target = vault.find(v => v.id === id);
     if (!target) return false;
 
     const effectiveUnit = targetUnitId ? normalizeUnitId(targetUnitId) : this.getActiveUnitId();
-    const targetSchool = resolveSchoolProfileForUnit(effectiveUnit, this.state.schoolProfile, this.state.kopGallery || []);
+    const sourceUnit = normalizeUnitId(
+      target.unitId || target.smartPagesSnapshot?.schoolProfile?.unitId || target.document?.targetUnitId || effectiveUnit
+    );
+    const isBuiltInRef = String(target.id || '').startsWith('vault-ref-');
+    const isSameUnit = !targetUnitId || normalizeUnitId(targetUnitId) === sourceUnit;
     const hasSmartSnap = Boolean(Array.isArray(target.smartPagesSnapshot?.pages) && target.smartPagesSnapshot.pages.length > 0);
+    const isExact1to1 = hasSmartSnap && (preserveExact || (isSameUnit && !isBuiltInRef));
+
+    let targetSchool = resolveSchoolProfileForUnit(effectiveUnit, this.state.schoolProfile, this.state.kopGallery || []);
+    const savedCustomKop = target.smartPagesSnapshot?.kopImage || target.document?.letterData?.kopImage || '';
+    if (isExact1to1 && savedCustomKop) {
+      targetSchool = { ...targetSchool, kopImage: savedCustomKop };
+    }
     const desiredEditor = (targetEditor === 'canvas' || targetEditor === 'smart')
       ? targetEditor
       : 'smart';
@@ -2310,7 +2406,7 @@ class StateStore {
       } catch {}
     };
 
-    if (target.uploadedDocx) {
+    if (target.uploadedDocx && !isExact1to1) {
       const clonedUpload = normalizeUploadedDocxPayload(target.uploadedDocx);
       if (targetUnitId) {
         if (clonedUpload.parsedMeta) {
@@ -2403,7 +2499,44 @@ class StateStore {
     }
 
     const baseSourceDoc = target.document || fallbackDocModel;
-    if (baseSourceDoc) {
+    if (baseSourceDoc || isExact1to1) {
+      if (isExact1to1) {
+        const clonedExactDoc = baseSourceDoc ? JSON.parse(JSON.stringify(baseSourceDoc)) : buildFallbackDocModelFromVaultEntry(target, targetSchool, {
+          nomorSurat: target.nomorSurat || '',
+          options: this.getLetterOptions()
+        });
+        clonedExactDoc.targetUnitId = effectiveUnit;
+        const syncedOpts = extractNormalizedSetupPatchFromDoc(clonedExactDoc, this.getLetterOptions(), target.smartPagesSnapshot?.letterOptions);
+        const exactNomor = target.nomorSurat && target.nomorSurat !== '-'
+          ? target.nomorSurat
+          : (clonedExactDoc?.letterData?.formData?.nomorSurat || '');
+        const smartDocExact = {
+          pages: cleanSmartPagesForClone(target.smartPagesSnapshot.pages, '', ''),
+          targetUnitId: effectiveUnit,
+          schoolProfile: targetSchool,
+          meta: {
+            title: clonedExactDoc.meta?.title || target.title || 'Dokumen Word Pro',
+            nomorSurat: exactNomor
+          }
+        };
+        if (desiredEditor === 'smart') {
+          this.setState({
+            activeUploadedDocx: target.uploadedDocx ? normalizeUploadedDocxPayload(target.uploadedDocx) : null,
+            activeVaultId: null,
+            activeSmartVaultId: id,
+            docxViewMode: 'canvas',
+            ...(syncedOpts ? { letterOptions: syncedOpts } : {}),
+            document: clonedExactDoc,
+            smartDocument: smartDocExact
+          }, true);
+          persistOpts(syncedOpts);
+          this.saveToIndexedDb(STORE_PROJECTS, this._projectKey('active_vault_refs'), {
+            activeVaultId: null,
+            activeSmartVaultId: id
+          });
+          return true;
+        }
+      }
       const titleRaw = (baseSourceDoc.blocks || []).find(b => b.type === 'letterTitle');
       const nextInfo = titleRaw
         ? this.getNextFormattedOutgoingNomor({
@@ -3058,6 +3191,169 @@ class StateStore {
     });
   }
 
+  // --- GUDANG DOKUMEN MASSAL (PDF, WORD, EXCEL NON-PERSURATAN) ---
+  getGeneralDocuments() {
+    return Array.isArray(this.state.generalDocuments) ? this.state.generalDocuments : [];
+  }
+
+  getNextGeneralDocCodeInfo(date = new Date()) {
+    const list = this.getGeneralDocuments();
+    const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+    const year = String(d.getFullYear());
+    const sequenceNumber = getNextGeneralDocSequence(list, year);
+    return {
+      sequenceNumber,
+      year,
+      kodeDokumen: formatGeneralDocCode({ sequenceNumber, date: d })
+    };
+  }
+
+  saveGeneralDocuments(list) {
+    this.saveToIndexedDb(STORE_GENERAL_DOCS, this._unitKey('general_docs_list'), Array.isArray(list) ? list : []);
+  }
+
+  getGeneralDocFolders() {
+    return Array.isArray(this.state.generalDocFolders) ? this.state.generalDocFolders : [];
+  }
+
+  saveGeneralDocFolders(list) {
+    this.saveToIndexedDb(STORE_GENERAL_DOCS, this._unitKey('general_doc_folders_list'), Array.isArray(list) ? list : []);
+  }
+
+  upsertGeneralDocFolderLocal(folderObj = {}) {
+    const cleanName = sanitizeDriveCompatibleFolderName(folderObj.name || folderObj.nama || '', '');
+    if (!cleanName) return null;
+    const key = cleanName.toLowerCase();
+    const list = this.getGeneralDocFolders();
+    const entry = {
+      id: folderObj.id || `fld-${key.replace(/[^a-z0-9]+/g, '-')}`,
+      name: cleanName,
+      group: ['documents', 'images', 'media', 'archives'].includes(folderObj.group) ? folderObj.group : 'documents',
+      kategori: String(folderObj.kategori || 'Umum / Lainnya').trim(),
+      description: String(folderObj.description || '').trim(),
+      color: String(folderObj.color || '').trim(),
+      driveFolderUrl: String(folderObj.driveFolderUrl || '').trim(),
+      createdAt: folderObj.createdAt || new Date().toISOString()
+    };
+    const exists = list.some(f => String(f?.name || '').toLowerCase() === key);
+    const next = (exists
+      ? list.map(f => (String(f?.name || '').toLowerCase() === key ? { ...f, ...entry } : f))
+      : [...list, entry]
+    ).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'id'));
+    this.setState({ generalDocFolders: next }, false);
+    this.saveGeneralDocFolders(next);
+    return next;
+  }
+
+  renameGeneralDocFolderLocal(oldName = '', newName = '') {
+    const oldKey = String(oldName || '').trim().toLowerCase();
+    const cleanNew = sanitizeDriveCompatibleFolderName(newName, '');
+    if (!oldKey || !cleanNew) return this.getGeneralDocFolders();
+    const list = this.getGeneralDocFolders();
+    const updatedFolders = [];
+    const seen = new Set();
+    let matchedOld = false;
+    for (const f of list) {
+      if (!f) continue;
+      const fKey = String(f.name || '').trim().toLowerCase();
+      const targetName = fKey === oldKey ? cleanNew : f.name;
+      if (fKey === oldKey) matchedOld = true;
+      const tKey = targetName.toLowerCase();
+      if (seen.has(tKey)) continue;
+      seen.add(tKey);
+      updatedFolders.push(fKey === oldKey ? { ...f, name: cleanNew } : f);
+    }
+    if (!matchedOld) {
+      updatedFolders.push({
+        id: `fld-${cleanNew.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        name: cleanNew,
+        group: 'documents',
+        kategori: 'Umum / Lainnya',
+        description: '',
+        createdAt: new Date().toISOString()
+      });
+    }
+    updatedFolders.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'id'));
+    const nextDocs = filterAndSortGeneralDocs(
+      this.getGeneralDocuments().map(d => (String(d?.folder || '').trim().toLowerCase() === oldKey ? { ...d, folder: cleanNew } : d)),
+      { sortBy: 'newest' }
+    );
+    this.setState({ generalDocFolders: updatedFolders, generalDocuments: nextDocs }, false);
+    this.saveGeneralDocFolders(updatedFolders);
+    this.saveGeneralDocuments(nextDocs);
+    return updatedFolders;
+  }
+
+  removeGeneralDocFolderLocal(folderName = '') {
+    const targetKey = String(folderName || '').trim().toLowerCase();
+    if (!targetKey) return this.getGeneralDocFolders();
+    const next = this.getGeneralDocFolders().filter(f => String(f?.name || '').trim().toLowerCase() !== targetKey);
+    this.setState({ generalDocFolders: next }, false);
+    this.saveGeneralDocFolders(next);
+    return next;
+  }
+
+  upsertGeneralDocLocal(entry = {}) {
+    if (!entry?.id) return null;
+    const list = this.getGeneralDocuments();
+    const exists = list.some(d => d.id === entry.id);
+    const next = filterAndSortGeneralDocs(
+      exists ? list.map(d => (d.id === entry.id ? { ...d, ...entry } : d)) : [entry, ...list],
+      { sortBy: 'newest' }
+    );
+    this.setState({ generalDocuments: next }, false);
+    this.saveGeneralDocuments(next);
+    return entry;
+  }
+
+  removeGeneralDocsLocal(idOrIds) {
+    const ids = Array.isArray(idOrIds) ? idOrIds.filter(Boolean) : [idOrIds].filter(Boolean);
+    const idSet = new Set(ids);
+    if (idSet.size === 0) return this.getGeneralDocuments();
+    const next = this.getGeneralDocuments().filter(d => !idSet.has(d.id));
+    this.setState({ generalDocuments: next }, false);
+    this.saveGeneralDocuments(next);
+    if (this.db) {
+      try {
+        const tx = this.db.transaction([STORE_GENERAL_DOC_FILES], 'readwrite');
+        const storeFiles = tx.objectStore(STORE_GENERAL_DOC_FILES);
+        for (const id of idSet) {
+          storeFiles.delete(id);
+        }
+      } catch {}
+    }
+    return next;
+  }
+
+  saveGeneralDocFileLocal(id, filePayload = {}) {
+    if (!id || !filePayload?.fileBase64) return;
+    this.saveToIndexedDb(STORE_GENERAL_DOC_FILES, id, {
+      id,
+      fileName: filePayload.fileName || '',
+      mimeType: filePayload.mimeType || 'application/octet-stream',
+      fileKind: filePayload.fileKind || 'pdf',
+      fileBase64: filePayload.fileBase64,
+      cachedAt: new Date().toISOString()
+    });
+  }
+
+  getGeneralDocFileLocal(id) {
+    return new Promise((resolve) => {
+      if (!this.db || !id) {
+        resolve(null);
+        return;
+      }
+      try {
+        const tx = this.db.transaction([STORE_GENERAL_DOC_FILES], 'readonly');
+        const req = tx.objectStore(STORE_GENERAL_DOC_FILES).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
   // --- PERCAKAPAN AI COPILOT MULTI-TURN (TERISOLASI PER AKUN + UNIT) ---
   _persistChatSessions(sessions = this.state.chatSessions, activeId = this.state.activeChatId) {
     const cleanList = Array.isArray(sessions) ? sessions.slice(0, 60) : [];
@@ -3289,6 +3585,12 @@ class StateStore {
       if (!db.objectStoreNames.contains(STORE_INCOMING_FILES)) {
         db.createObjectStore(STORE_INCOMING_FILES);
       }
+      if (!db.objectStoreNames.contains(STORE_GENERAL_DOCS)) {
+        db.createObjectStore(STORE_GENERAL_DOCS);
+      }
+      if (!db.objectStoreNames.contains(STORE_GENERAL_DOC_FILES)) {
+        db.createObjectStore(STORE_GENERAL_DOC_FILES);
+      }
       if (!db.objectStoreNames.contains(STORE_CHAT_SESSIONS)) {
         db.createObjectStore(STORE_CHAT_SESSIONS);
       }
@@ -3379,8 +3681,8 @@ class StateStore {
 
   restoreFromIndexedDb() {
     if (!this.db) return;
-    // Jangan menimpa sesi akun cloud yang sudah ter-bootstrap
-    if (this.state.authUser?.id) return;
+    // Jangan menimpa sesi akun cloud yang sudah tersinkron penuh dari server
+    const isOfflineOrLocalBoot = () => this.state.cloudSyncState !== 'synced';
 
     const unitId = this.getActiveUnitId();
     const uKey = (base) => `${base}__u_${unitId}`;
@@ -3392,7 +3694,7 @@ class StateStore {
       const storeSchool = txSchool.objectStore(STORE_SCHOOL);
       const reqSchool = storeSchool.get(uKey('profile'));
       reqSchool.onsuccess = () => {
-        if (this.state.authUser?.id) return;
+        if (!isOfflineOrLocalBoot()) return;
         const found = reqSchool.result;
         if (found) {
           const loadedSchool = normalizeSchoolProfileNaming(found);
@@ -3412,7 +3714,7 @@ class StateStore {
       const txAgenda = this.db.transaction([STORE_AGENDA], 'readonly');
       const reqAgenda = txAgenda.objectStore(STORE_AGENDA).get(uKey('agenda_list'));
       reqAgenda.onsuccess = () => {
-        if (!this.state.authUser?.id && Array.isArray(reqAgenda.result)) {
+        if (isOfflineOrLocalBoot() && Array.isArray(reqAgenda.result)) {
           this.setState({ agendaBook: reqAgenda.result }, false);
         }
       };
@@ -3423,7 +3725,7 @@ class StateStore {
       const txVault = this.db.transaction([STORE_API_VAULT], 'readonly');
       const reqVault = txVault.objectStore(STORE_API_VAULT).get('vault_list');
       reqVault.onsuccess = () => {
-        if (this.state.authUser?.id) return;
+        if (!isOfflineOrLocalBoot()) return;
         if (Array.isArray(reqVault.result) && reqVault.result.length > 0) {
           const migratedVault = reqVault.result.map(entry => {
             if (entry.provider === 'gemini') {
@@ -3464,7 +3766,7 @@ class StateStore {
       const txKop = this.db.transaction([STORE_KOP_GALLERY], 'readonly');
       const reqKop = txKop.objectStore(STORE_KOP_GALLERY).get(uKey('gallery_list'));
       reqKop.onsuccess = () => {
-        if (!this.state.authUser?.id && Array.isArray(reqKop.result) && reqKop.result.length > 0) {
+        if (isOfflineOrLocalBoot() && Array.isArray(reqKop.result) && reqKop.result.length > 0) {
           const baseUnified = getUnifiedKopGallery('smk');
           const healedLocal = reqKop.result.map(k => (k && typeof k.dataUrl === 'string' && k.dataUrl.startsWith('data:image/svg+xml')
             ? { ...k, dataUrl: sanitizeSvgKopDataUrl(k.dataUrl) }
@@ -3483,7 +3785,7 @@ class StateStore {
       const reqLetter = txLetter.objectStore(STORE_LETTER_VAULT).get(uKey('vault_list'));
       reqLetter.onsuccess = () => {
         if (!Array.isArray(reqLetter.result)) return;
-        if (!this.state.authUser?.id) {
+        if (isOfflineOrLocalBoot()) {
           this.setState({ letterVault: upgradeVaultStNomor(reqLetter.result, unitId) }, false);
         } else {
           const pendingOnly = reqLetter.result.filter(x => x?.pendingVaultSync);
@@ -3501,7 +3803,7 @@ class StateStore {
       const reqOutgoing = txOutgoing.objectStore(STORE_OUTGOING_LETTERS).get(uKey('outgoing_list'));
       reqOutgoing.onsuccess = () => {
         if (!Array.isArray(reqOutgoing.result)) return;
-        if (!this.state.authUser?.id) {
+        if (isOfflineOrLocalBoot()) {
           this.setState({ outgoingLetters: reqOutgoing.result }, false);
           this.syncActiveDocumentNumberToNextOutgoing(false);
         } else {
@@ -3519,8 +3821,26 @@ class StateStore {
       const txIncoming = this.db.transaction([STORE_INCOMING_LETTERS], 'readonly');
       const reqIncoming = txIncoming.objectStore(STORE_INCOMING_LETTERS).get(uKey('incoming_list'));
       reqIncoming.onsuccess = () => {
-        if (!this.state.authUser?.id && Array.isArray(reqIncoming.result)) {
+        if (isOfflineOrLocalBoot() && Array.isArray(reqIncoming.result)) {
           this.setState({ incomingLetters: sortIncomingLetters(reqIncoming.result, 'newest') }, false);
+        }
+      };
+    } catch (e) {}
+
+    // 6c. Pulihkan Gudang Dokumen Massal & Folder
+    try {
+      const txGeneral = this.db.transaction([STORE_GENERAL_DOCS], 'readonly');
+      const generalStore = txGeneral.objectStore(STORE_GENERAL_DOCS);
+      const reqGeneral = generalStore.get(uKey('general_docs_list'));
+      reqGeneral.onsuccess = () => {
+        if (isOfflineOrLocalBoot() && Array.isArray(reqGeneral.result)) {
+          this.setState({ generalDocuments: filterAndSortGeneralDocs(reqGeneral.result, { sortBy: 'newest' }) }, false);
+        }
+      };
+      const reqFolders = generalStore.get(uKey('general_doc_folders_list'));
+      reqFolders.onsuccess = () => {
+        if (isOfflineOrLocalBoot() && Array.isArray(reqFolders.result)) {
+          this.setState({ generalDocFolders: reqFolders.result }, false);
         }
       };
     } catch (e) {}
@@ -3530,13 +3850,13 @@ class StateStore {
       const storeProjects = txProjects.objectStore(STORE_PROJECTS);
       const reqSmart = storeProjects.get(pKey('active_smart_document'));
       reqSmart.onsuccess = () => {
-        if (!this.state.authUser?.id && reqSmart.result && Array.isArray(reqSmart.result.pages)) {
+        if (isOfflineOrLocalBoot() && reqSmart.result && Array.isArray(reqSmart.result.pages)) {
           this.setState({ smartDocument: upgradeDraftDocStNomor(reqSmart.result, unitId) }, false);
         }
       };
       const reqRefs = storeProjects.get(pKey('active_vault_refs'));
       reqRefs.onsuccess = () => {
-        if (!this.state.authUser?.id && reqRefs.result && typeof reqRefs.result === 'object') {
+        if (isOfflineOrLocalBoot() && reqRefs.result && typeof reqRefs.result === 'object') {
           this.setState({
             activeVaultId: reqRefs.result.activeVaultId || null,
             activeSmartVaultId: reqRefs.result.activeSmartVaultId || null
@@ -3552,12 +3872,12 @@ class StateStore {
       const reqList = storeChat.get(pKey('sessions_list'));
       const reqActive = storeChat.get(pKey('active_chat_id'));
       reqList.onsuccess = () => {
-        if (!this.state.authUser?.id && Array.isArray(reqList.result) && reqList.result.length > 0) {
+        if (isOfflineOrLocalBoot() && Array.isArray(reqList.result) && reqList.result.length > 0) {
           this.setState({ chatSessions: reqList.result }, false);
         }
       };
       reqActive.onsuccess = () => {
-        if (!this.state.authUser?.id && typeof reqActive.result === 'string' && reqActive.result) {
+        if (isOfflineOrLocalBoot() && typeof reqActive.result === 'string' && reqActive.result) {
           this.setState({ activeChatId: reqActive.result }, false);
         }
       };

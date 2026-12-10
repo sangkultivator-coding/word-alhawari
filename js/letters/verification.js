@@ -376,7 +376,11 @@ export function buildQrCaptionLines() {
 
 export function getTypeLabel(typeCode = 'TU') {
   const code = String(typeCode || 'TU').toUpperCase().trim();
-  return LETTER_TYPE_CODES[code] || `Surat Dinas (${code})`;
+  const entry = LETTER_TYPE_CODES[code];
+  if (entry && typeof entry === 'object') {
+    return entry.label || `Surat Dinas (${code})`;
+  }
+  return entry || `Surat Dinas (${code})`;
 }
 
 function summarizeSnapshotText(snapshot) {
@@ -654,6 +658,7 @@ export async function registerBatchVerificationsInCloud(payloads = [], { chunkSi
   const results = [];
   let registeredCount = 0;
   let lastError = '';
+  const registeredIds = [];
   const totalChunks = Math.ceil(list.length / chunkSize);
 
   if (typeof onProgress === 'function') {
@@ -678,7 +683,16 @@ export async function registerBatchVerificationsInCloud(payloads = [], { chunkSi
 
       if (res.ok && json.ok) {
         registeredCount += Number(json.count ?? chunk.length);
-        if (Array.isArray(json.items)) results.push(...json.items);
+        if (Array.isArray(json.items)) {
+          results.push(...json.items);
+          for (const it of json.items) {
+            if (it?.verificationId) registeredIds.push(it.verificationId);
+          }
+        } else {
+          for (const it of chunk) {
+            if (it?.verificationId) registeredIds.push(it.verificationId);
+          }
+        }
       } else {
         lastError = json.error || `HTTP ${res.status}`;
       }
@@ -700,10 +714,11 @@ export async function registerBatchVerificationsInCloud(payloads = [], { chunkSi
   }
 
   return {
-    ok: registeredCount > 0,
+    ok: registeredCount === list.length && list.length > 0,
     registeredCount,
     totalCount: list.length,
-    error: registeredCount === list.length ? '' : lastError,
+    registeredIds,
+    error: registeredCount === list.length ? '' : (lastError || `Sebagian batch gagal (${registeredCount}/${list.length} terdaftar)`),
     results
   };
 }

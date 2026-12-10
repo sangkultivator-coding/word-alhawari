@@ -1901,13 +1901,14 @@ function bindRibbonControls(container) {
         };
         if (sigIdx >= 0) blocks.splice(sigIdx, 0, idBlock);
         else blocks.push(idBlock);
-        store.updateDocument({ ...curDoc, blocks }, true);
+        store.setState({ document: { ...curDoc, blocks } }, true);
         showToast(`✓ Biodata "${stu.name}" disisipkan ke dokumen.`, 'success');
       },
       onApplyTeacherSppd: async (teachers) => {
         const { docModel, unitId, school } = buildSuratTugasSppdFromSimdikTeachers(teachers);
         const { docModelToSmartPages } = await import('./smartWordCanvas.js');
-        const pages = docModelToSmartPages(docModel, school, store.getLetterOptions());
+        const smartConverted = docModelToSmartPages(docModel, school, store.getLetterOptions());
+        const pages = Array.isArray(smartConverted) ? smartConverted : (smartConverted?.pages || []);
         store.setState({
           activeSmartVaultId: null,
           document: docModel,
@@ -1930,7 +1931,7 @@ function bindRibbonControls(container) {
         };
         if (sigIdx >= 0) blocks.splice(sigIdx, 0, tBlock);
         else blocks.push(tBlock);
-        store.updateDocument({ ...curDoc, blocks }, true);
+        store.setState({ document: { ...curDoc, blocks } }, true);
         showToast(`✓ Data guru "${teacher.name}" disisipkan ke dokumen.`, 'success');
       }
     });
@@ -3454,7 +3455,7 @@ function bindCopilotDrawer(container) {
       intervalMs: 30000,
       captureSnapshot: () => {
         if (!container.isConnected) return null;
-        const curDoc = store.getState().currentDocument;
+        const curDoc = store.getState().document;
         if (!curDoc || !Array.isArray(curDoc.blocks)) return null;
         const plain = curDoc.blocks.map(b => b?.text || (b?.runs || []).map(r => r.text).join('') || '').join(' ').trim();
         return {
@@ -3476,7 +3477,7 @@ function bindCopilotDrawer(container) {
         onCaptureNow: () => wordAutoRecoverCtrl.saveNow('manual', true),
         onRestore: (snap) => {
           if (snap?.docModel) {
-            store.setDocument(snap.docModel);
+            store.setState({ document: snap.docModel }, true);
             renderWordCanvas(container);
           }
         }
@@ -3484,14 +3485,14 @@ function bindCopilotDrawer(container) {
     });
 
     container.querySelector('#word-btn-prosemirror')?.addEventListener('click', () => {
-      const curDoc = store.getState().currentDocument;
+      const curDoc = store.getState().document;
       if (!curDoc) return;
       wordAutoRecoverCtrl.saveNow('manual', false).catch(() => {});
       openProseMirrorWorkspaceModal({
         docModel: curDoc,
         title: `Lembar Kerja (ProseMirror) — ${curDoc.meta?.title || 'Dokumen'}`,
         onApplyDocModel: (nextModel) => {
-          store.setDocument(nextModel);
+          store.setState({ document: nextModel }, true);
           renderWordCanvas(container);
         }
       });
@@ -3567,7 +3568,7 @@ function bindCopilotDrawer(container) {
   renderWordNavPanel(container);
   const activeEntryStd = store.getActiveVaultEntry('standard');
   dispatchHeaderDocMeta({
-    title: activeEntryStd?.name || store.getState().activeUploadedDocx?.fileName || store.getState().document?.meta?.title || 'Surat Dinas Sekolah',
+    title: activeEntryStd?.title || activeEntryStd?.name || store.getState().activeUploadedDocx?.fileName || store.getState().document?.meta?.title || 'Surat Dinas Sekolah',
     saveStatus: 'Tersimpan otomatis',
     saveState: 'saved',
     editorKind: 'canvas'
@@ -6325,7 +6326,9 @@ function applyAiResultToCanvas(container, aiResult) {
     contextText: `${letterTitle} ${aiResult.hal || ''} ${aiResult.perihal || ''} ${aiResult.title || ''}`,
     forcedTypeCode: aiResult.kodeJenisSurat || '',
     sequenceNumber: store.getNextOutgoingSequence(),
-    schoolCode: getSchoolCodeFromProfile(targetSchool)
+    schoolCode: getSchoolCodeFromProfile(targetSchool),
+    numberingPattern: targetSchool?.numberingPattern || '',
+    numberingPatternCustomized: Boolean(targetSchool?.numberingPatternCustomized)
   });
 
   if (titleSectionEl) titleSectionEl.classList.remove('hidden');
@@ -6545,8 +6548,22 @@ function applyEditedResultToCanvas(container, edited, prevSnapshot) {
   const nextSeq = store.getNextOutgoingSequence();
   const schoolCode = getSchoolCodeFromProfile(school);
   const smartNomor = edited.kodeJenisSurat
-    ? formatSmartNomorSurat({ rawNomor, forcedTypeCode: edited.kodeJenisSurat, sequenceNumber: nextSeq, schoolCode })
-    : (normalizeLegacySuratTugasNomor(rawNomor.replace(/^Nomor:\s*/i, ''), school?.unitId) || formatSmartNomorSurat({ rawNomor, contextText: finalTitle, sequenceNumber: nextSeq, schoolCode }));
+    ? formatSmartNomorSurat({
+        rawNomor,
+        forcedTypeCode: edited.kodeJenisSurat,
+        sequenceNumber: nextSeq,
+        schoolCode,
+        numberingPattern: school?.numberingPattern || '',
+        numberingPatternCustomized: Boolean(school?.numberingPatternCustomized)
+      })
+    : (normalizeLegacySuratTugasNomor(rawNomor.replace(/^Nomor:\s*/i, ''), school?.unitId) || formatSmartNomorSurat({
+        rawNomor,
+        contextText: finalTitle,
+        sequenceNumber: nextSeq,
+        schoolCode,
+        numberingPattern: school?.numberingPattern || '',
+        numberingPatternCustomized: Boolean(school?.numberingPatternCustomized)
+      }));
 
   const hideMeta = edited.hideMetaRecipient !== undefined ? Boolean(edited.hideMetaRecipient) : Boolean(prevSnapshot.hideMetaRecipient);
   const sifatVal = edited.sifat || prevSnapshot.sifat || 'Penting';
@@ -7780,7 +7797,7 @@ function bindRefreshCanvasModal(container) {
       if (typeof container.__openOutgoingModal === 'function') {
         container.__openOutgoingModal();
       } else {
-        container.querySelector('#btn-record-outgoing')?.click();
+        (container.querySelector('#btn-record-outgoing') || container.querySelector('#btn-quick-record-outgoing'))?.click();
       }
     });
   }

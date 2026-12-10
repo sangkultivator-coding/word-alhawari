@@ -4,7 +4,7 @@
  * di Google Drive (tuancraf1@gmail.com) dengan cache ID folder & eksekusi hemat kuota DriveApp.
  */
 
-var BRIDGE_VERSION = '2026.11.28-quota-safe';
+var BRIDGE_VERSION = '2026.12.10-storage-quota';
 
 var DEFAULT_FOLDER_IDS = {
   ROOT: '19nFdoJ4VOEgFmUe_heAFxoFEt-9U9Crw',
@@ -43,6 +43,11 @@ var SHEET_SPECS = {
     'Nomor Asli', 'Asal / Pengirim', 'Tanggal Surat', 'Kategori',
     'Jenis Berkas', 'Nama File', 'Ukuran (Bytes)', 'Catatan',
     'Dicatat Oleh', 'Waktu Terima', 'Drive File ID', 'Drive Link'
+  ],
+  Gudang_Dokumen: [
+    'ID', 'Tahun', 'No Urut', 'Kode Dokumen', 'Judul Dokumen',
+    'Kategori', 'Folder', 'Jenis Berkas', 'Nama File', 'Ukuran (Bytes)',
+    'Tag', 'Catatan', 'Diunggah Oleh', 'Waktu Unggah', 'Drive File ID', 'Drive Link'
   ]
 };
 
@@ -249,6 +254,7 @@ function ensureDriveStructureAndSheet() {
   var vaultFolder = getSubFolderFast(props, 'DRIVE_VAULT_FOLDER_ID', DEFAULT_FOLDER_IDS.GUDANG_SURAT, '02_Gudang_Surat_Template', true);
   var kopFolder = getSubFolderFast(props, 'DRIVE_KOP_FOLDER_ID', DEFAULT_FOLDER_IDS.KOP_LOGO, '03_Kop_dan_Logo', true);
   var incomingFolder = getSubFolderFast(props, 'DRIVE_INCOMING_FOLDER_ID', '', '04_Surat_Masuk', true);
+  var generalDocsFolder = getSubFolderFast(props, 'DRIVE_GENERAL_DOCS_FOLDER_ID', '', '05_Gudang_Dokumen', true);
 
   var ss = getSpreadsheetFast(props);
   ensureSheetTabs(ss);
@@ -263,6 +269,7 @@ function ensureDriveStructureAndSheet() {
     vaultFolderId: vaultFolder.getId(),
     kopFolderId: kopFolder.getId(),
     incomingFolderId: incomingFolder.getId(),
+    generalDocsFolderId: generalDocsFolder.getId(),
     sheetId: sheetId,
     sheetUrl: ss.getUrl(),
     rootFolder: rootFolder,
@@ -271,6 +278,7 @@ function ensureDriveStructureAndSheet() {
     vaultFolder: vaultFolder,
     kopFolder: kopFolder,
     incomingFolder: incomingFolder,
+    generalDocsFolder: generalDocsFolder,
     spreadsheet: ss
   };
 }
@@ -320,6 +328,63 @@ function sanitizeFileSlug(value, fallback) {
     .replace(/\s+/g, '_')
     .slice(0, 48);
   return cleaned || 'dokumen';
+}
+
+function getDriveStorageQuotaSafe() {
+  var accountEmail = '';
+  try {
+    accountEmail = String(Session.getEffectiveUser().getEmail() || '').trim();
+  } catch (e) {}
+
+  var limitBytes = 0;
+  var usedBytes = 0;
+  var source = 'drive_app';
+
+  try {
+    limitBytes = Number(DriveApp.getStorageLimit()) || 0;
+    usedBytes = Number(DriveApp.getStorageUsed()) || 0;
+  } catch (e) {}
+
+  // Fallback Drive REST v3 untuk akun Google Workspace pooled storage bila DriveApp.getStorageLimit() <= 0
+  if (!(limitBytes > 0)) {
+    try {
+      var token = ScriptApp.getOAuthToken();
+      if (token) {
+        var aboutRes = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=storageQuota,user', {
+          method: 'get',
+          headers: { Authorization: 'Bearer ' + token },
+          muteHttpExceptions: true
+        });
+        if (aboutRes && aboutRes.getResponseCode && aboutRes.getResponseCode() === 200) {
+          var aboutJson = JSON.parse(aboutRes.getContentText() || '{}');
+          var sq = aboutJson && aboutJson.storageQuota ? aboutJson.storageQuota : {};
+          var v3Limit = Number(sq.limit) || 0;
+          var v3Used = Number(sq.usage) || Number(sq.usageInDrive) || 0;
+          if (v3Limit > 0) {
+            limitBytes = v3Limit;
+            usedBytes = v3Used;
+            source = 'drive_v3_about';
+          }
+          if (!accountEmail && aboutJson && aboutJson.user && aboutJson.user.emailAddress) {
+            accountEmail = String(aboutJson.user.emailAddress).trim();
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  var safeLimit = limitBytes > 0 ? limitBytes : 0;
+  var safeUsed = usedBytes > 0 ? usedBytes : 0;
+  var freeBytes = safeLimit > 0 ? Math.max(0, safeLimit - safeUsed) : 0;
+
+  return {
+    limitBytes: safeLimit,
+    usedBytes: safeUsed,
+    freeBytes: freeBytes,
+    accountEmail: accountEmail,
+    source: source,
+    fetchedAt: new Date().toISOString()
+  };
 }
 
 function doGet(e) {
@@ -383,7 +448,18 @@ function doPost(e) {
         rootFolderUrl: ctx.rootFolderUrl,
         sheetId: ctx.sheetId,
         sheetUrl: ctx.sheetUrl,
+        storageQuota: getDriveStorageQuotaSafe(),
         timestamp: new Date().toISOString()
+      });
+    }
+
+    if (action === 'get_storage_quota') {
+      return jsonOut({
+        ok: true,
+        action: 'get_storage_quota',
+        version: BRIDGE_VERSION,
+        storageQuota: getDriveStorageQuotaSafe(),
+        syncedAt: new Date().toISOString()
       });
     }
 
@@ -452,6 +528,18 @@ function doPost(e) {
         );
       }
 
+      var pdfResult = null;
+      if (body.pdfBase64) {
+        var pdfBytes = Utilities.base64Decode(String(body.pdfBase64));
+        pdfResult = upsertDriveFile(
+          outTarget.folder,
+          baseSlug + '.pdf',
+          pdfBytes,
+          'application/pdf',
+          item.drivePdfFileId || ''
+        );
+      }
+
       var snapshotCopy = JSON.parse(JSON.stringify(item));
       delete snapshotCopy.manageToken;
       var jsonResult = upsertDriveFile(
@@ -462,6 +550,7 @@ function doPost(e) {
         item.driveJsonFileId || ''
       );
 
+      var primaryFileRes = pdfResult || docxResult || jsonResult;
       var ssOut = getSpreadsheetFast(props);
       var sheetOut = ensureSingleSheetTab(ssOut, 'Surat_Keluar');
       upsertSheetRow(sheetOut, item.id || baseSlug, [
@@ -480,8 +569,8 @@ function doPost(e) {
         String(item.verificationId || '-'),
         String(item.recordedBy || body.actorUsername || '-'),
         String(item.recordedAt || new Date().toISOString()),
-        docxResult ? docxResult.id : (item.driveDocxFileId || jsonResult.id),
-        docxResult ? docxResult.url : (item.driveDocxUrl || jsonResult.url)
+        primaryFileRes ? primaryFileRes.id : (item.drivePdfFileId || item.driveDocxFileId || ''),
+        primaryFileRes ? primaryFileRes.url : (item.drivePdfUrl || item.driveDocxUrl || '')
       ]);
 
       if (item.verificationId) {
@@ -503,6 +592,8 @@ function doPost(e) {
         ok: true,
         driveDocxFileId: docxResult ? docxResult.id : (item.driveDocxFileId || ''),
         driveDocxUrl: docxResult ? docxResult.url : (item.driveDocxUrl || ''),
+        drivePdfFileId: pdfResult ? pdfResult.id : (item.drivePdfFileId || ''),
+        drivePdfUrl: pdfResult ? pdfResult.url : (item.drivePdfUrl || ''),
         driveJsonFileId: jsonResult.id,
         driveJsonUrl: jsonResult.url,
         driveFolderUrl: outTarget.url,
@@ -658,6 +749,78 @@ function doPost(e) {
         rootFolderUrl: driveFolderUrlFromId(getScriptProp('DRIVE_ROOT_FOLDER_ID', DEFAULT_FOLDER_IDS.ROOT)),
         sheetUrl: ssIn.getUrl(),
         syncedAt: new Date().toISOString()
+      });
+    }
+
+    if (action === 'archive_general_doc') {
+      var docItem = body.item || {};
+      var gdFolder = getSubFolderFast(props, 'DRIVE_GENERAL_DOCS_FOLDER_ID', '', '05_Gudang_Dokumen', false);
+      var subLabel = String(docItem.folder || docItem.kategori || docItem.year || 'Umum').trim();
+      var gdSubSlug = sanitizeFileSlug(subLabel, 'Umum');
+      var gdTargetFolder = resolveCachedFolder(
+        props,
+        'FLD_GD_' + gdSubSlug,
+        '',
+        function () { return gdFolder; },
+        gdSubSlug,
+        false
+      );
+      var gdMime = String(body.mimeType || docItem.mimeType || 'application/octet-stream');
+      var gdCodeSlug = sanitizeFileSlug(docItem.kodeDokumen || 'DOK', 'DOK');
+      var gdTitleSlug = sanitizeFileSlug(docItem.judul || 'Dokumen', 'Dokumen');
+      var gdOrigName = String(body.fileName || docItem.fileName || '');
+      var gdExtMatch = gdOrigName.match(/(\.[a-zA-Z0-9]{2,5})$/);
+      var gdExt = gdExtMatch ? gdExtMatch[1].toLowerCase() : '.pdf';
+      var gdFileName = gdCodeSlug + '_' + gdTitleSlug + gdExt;
+
+      var gdBytes = Utilities.base64Decode(String(body.fileBase64 || ''));
+      var gdRes = upsertDriveFile(gdTargetFolder, gdFileName, gdBytes, gdMime, docItem.driveFileId || '');
+
+      var ssGd = getSpreadsheetFast(props);
+      var sheetGd = ensureSingleSheetTab(ssGd, 'Gudang_Dokumen');
+      var tagText = Array.isArray(docItem.tags) ? docItem.tags.join(', ') : String(docItem.tags || '');
+      upsertSheetRow(sheetGd, docItem.id || gdFileName, [
+        String(docItem.id || ''),
+        String(docItem.year || ''),
+        Number(docItem.sequenceNumber || 0),
+        String(docItem.kodeDokumen || '-'),
+        String(docItem.judul || '-'),
+        String(docItem.kategori || 'Umum / Lainnya'),
+        String(docItem.folder || '-'),
+        String(docItem.fileKind || 'pdf'),
+        gdRes.name,
+        Number(docItem.fileSizeBytes || 0),
+        tagText,
+        String(docItem.catatan || ''),
+        String(docItem.createdByName || docItem.createdBy || body.actorUsername || '-'),
+        String(docItem.uploadedAt || new Date().toISOString()),
+        gdRes.id,
+        gdRes.url
+      ]);
+
+      return jsonOut({
+        ok: true,
+        version: BRIDGE_VERSION,
+        driveFileId: gdRes.id,
+        driveUrl: gdRes.url,
+        driveDownloadUrl: gdRes.downloadUrl,
+        driveFolderUrl: driveFolderUrlFromId(gdTargetFolder.getId()),
+        rootFolderUrl: driveFolderUrlFromId(getScriptProp('DRIVE_ROOT_FOLDER_ID', DEFAULT_FOLDER_IDS.ROOT)),
+        sheetUrl: ssGd.getUrl(),
+        storageQuota: getDriveStorageQuotaSafe(),
+        syncedAt: new Date().toISOString()
+      });
+    }
+
+    if (action === 'delete_general_doc') {
+      var delId = String(body.driveFileId || '').trim();
+      if (delId) {
+        try { DriveApp.getFileById(delId).setTrashed(true); } catch (e) {}
+      }
+      return jsonOut({
+        ok: true,
+        deletedDriveFileId: delId,
+        storageQuota: getDriveStorageQuotaSafe()
       });
     }
 

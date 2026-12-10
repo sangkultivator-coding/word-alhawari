@@ -19,10 +19,14 @@ import { forcePollNow, setLastKnownSyncRev } from '../sync/liveSync.js';
 import { showToast } from './notification.js';
 import {
   downloadOutgoingItem,
+  ensureOutgoingSnapshotLoaded,
   printOutgoingItem,
   promptOutgoingActionWithChoice,
-  renderReadOnlyDocumentHtml
+  renderReadOnlyDocumentHtml,
+  syncFrozenPdfArchiveForApprovedOutgoing,
+  syncOutgoingPreviewContainer
 } from './outgoingLettersView.js';
+import { renderPdfBase64ToCanvasGallery } from './printChoiceModal.js';
 import { docModelToSmartPages } from './smartWordCanvas.js';
 import { uiIcon } from './icons.js';
 
@@ -678,6 +682,7 @@ function bindAccCardActions(container, { onNavigateTab } = {}) {
         if (res?.ok && res?.item) {
           okCount += 1;
           store.upsertOutgoingLetterFromCloud(res.item);
+          await syncFrozenPdfArchiveForApprovedOutgoing(res.item);
           if (res.syncRev) setLastKnownSyncRev(res.syncRev);
           selectedAccIds.delete(item.id);
         } else {
@@ -693,13 +698,27 @@ function bindAccCardActions(container, { onNavigateTab } = {}) {
   }
 
   container.querySelectorAll('.btn-acc-preview').forEach(btn => {
-    btn.onclick = () => {
-      const item = store.getOutgoingLetters().find(x => x.id === btn.dataset.id);
-      if (!item || !previewModal) return;
-      container.querySelector('#modal-acc-preview-title').textContent = `${item.title} (#${String(item.sequenceNumber || 0).padStart(3, '0')})`;
-      container.querySelector('#modal-acc-preview-sub').textContent = `${item.nomorSurat} • ${item.recipientName}`;
-      container.querySelector('#modal-acc-preview-body').innerHTML = renderReadOnlyDocumentHtml(item);
+    btn.onclick = async () => {
+      const baseItem = store.getOutgoingLetters().find(x => x.id === btn.dataset.id);
+      if (!baseItem || !previewModal) return;
+      container.querySelector('#modal-acc-preview-title').textContent = `${baseItem.title} (#${String(baseItem.sequenceNumber || 0).padStart(3, '0')})`;
+      container.querySelector('#modal-acc-preview-sub').textContent = `${baseItem.nomorSurat} • ${baseItem.recipientName}`;
+      const bodyEl = container.querySelector('#modal-acc-preview-body');
+      bodyEl.innerHTML = `<div style="padding:28px;text-align:center;color:#475569;font-size:13px;">Memuat tata letak dokumen...</div>`;
       previewModal.classList.remove('hidden');
+
+      const item = await ensureOutgoingSnapshotLoaded(baseItem);
+      if (!previewModal.isConnected || previewModal.classList.contains('hidden')) return;
+      if (item?.archivedPdfBase64) {
+        bodyEl.innerHTML = `<div id="acc-pdf-gallery" style="display:flex;flex-direction:column;align-items:center;gap:12px;"></div>`;
+        await renderPdfBase64ToCanvasGallery(item.archivedPdfBase64, bodyEl.querySelector('#acc-pdf-gallery')).catch(() => {
+          bodyEl.innerHTML = `<div class="outgoing-preview-stack">${renderReadOnlyDocumentHtml(item)}</div>`;
+          requestAnimationFrame(() => syncOutgoingPreviewContainer(bodyEl, item));
+        });
+      } else {
+        bodyEl.innerHTML = `<div class="outgoing-preview-stack">${renderReadOnlyDocumentHtml(item)}</div>`;
+        requestAnimationFrame(() => syncOutgoingPreviewContainer(bodyEl, item));
+      }
     };
   });
 
@@ -721,6 +740,7 @@ function bindAccCardActions(container, { onNavigateTab } = {}) {
         return;
       }
       store.upsertOutgoingLetterFromCloud(res.item);
+      await syncFrozenPdfArchiveForApprovedOutgoing(res.item);
       if (res.syncRev) setLastKnownSyncRev(res.syncRev);
       showToast(`Surat #${String(item.sequenceNumber || 0).padStart(3, '0')} di-ACC! Barcode QR aktif & tersinkron ke TU.`, 'success');
       renderAccApprovalView(container, { onNavigateTab });
@@ -768,6 +788,7 @@ function bindAccCardActions(container, { onNavigateTab } = {}) {
         return;
       }
       store.upsertOutgoingLetterFromCloud(res.item);
+      await syncFrozenPdfArchiveForApprovedOutgoing(res.item);
       if (res.syncRev) setLastKnownSyncRev(res.syncRev);
       showToast('Pengajuan ACC dibatalkan.', 'info');
       renderAccApprovalView(container, { onNavigateTab });
@@ -795,13 +816,17 @@ function bindAccCardActions(container, { onNavigateTab } = {}) {
     };
   });
 
-  const openRejectedInEditor = (item, { autoRunAi = false } = {}) => {
+  const openRejectedInEditor = async (rawItem, { autoRunAi = false } = {}) => {
+    const item = await ensureOutgoingSnapshotLoaded(rawItem);
     const snap = item?.documentSnapshot;
-    if (!snap) {
+    const snapPages = Array.isArray(item?.smartPagesSnapshot?.pages) && item.smartPagesSnapshot.pages.length > 0
+      ? item.smartPagesSnapshot.pages
+      : null;
+    if (!snap && !snapPages) {
       showToast('Snapshot isi surat tidak tersedia untuk diedit.', 'warning');
       return;
     }
-    const clonedSnap = JSON.parse(JSON.stringify(snap));
+    const clonedSnap = snap ? JSON.parse(JSON.stringify(snap)) : null;
     store.setPendingKepsekRevision({
       outgoingId: item.id,
       nomorSurat: item.nomorSurat || '-',
@@ -814,16 +839,18 @@ function bindAccCardActions(container, { onNavigateTab } = {}) {
     });
 
     const itemSchool = store.getEffectiveSchoolForDocument(clonedSnap || item);
-    const smartPages = Array.isArray(clonedSnap.pages)
-      ? clonedSnap.pages
-      : docModelToSmartPages(clonedSnap, itemSchool).pages;
+    const smartPages = snapPages
+      ? snapPages.map(p => ({ ...p }))
+      : (Array.isArray(clonedSnap?.pages)
+          ? clonedSnap.pages
+          : docModelToSmartPages(clonedSnap, itemSchool).pages);
     store.setState({
-      document: clonedSnap,
+      ...(clonedSnap ? { document: clonedSnap } : {}),
       smartDocument: {
         pages: smartPages,
         targetUnitId: itemSchool.unitId,
         schoolProfile: itemSchool,
-        meta: clonedSnap.meta || { title: item.title, nomorSurat: item.nomorSurat }
+        meta: clonedSnap?.meta || { title: item.title, nomorSurat: item.nomorSurat }
       },
       activeSmartVaultId: null
     }, false);
@@ -862,6 +889,7 @@ function bindAccCardActions(container, { onNavigateTab } = {}) {
         return;
       }
       store.upsertOutgoingLetterFromCloud(res.item);
+      await syncFrozenPdfArchiveForApprovedOutgoing(res.item);
       if (res.syncRev) setLastKnownSyncRev(res.syncRev);
       showToast('Pengajuan ulang dikirim ke antrean ACC Kepala Sekolah!', 'success');
       renderAccApprovalView(container, { onNavigateTab });

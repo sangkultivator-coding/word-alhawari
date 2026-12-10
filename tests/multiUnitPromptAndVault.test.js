@@ -465,3 +465,70 @@ test('Semua template Kop SVG bawaan valid XML tanpa karakter & mentah & legacy S
   const healedXml = decodeURIComponent(healed.slice('data:image/svg+xml;charset=utf-8,'.length));
   assert.ok(healedXml.includes('AKTA NOTARIS &amp; KEMENKUMHAM RI'));
 });
+
+test('Katalog Lengkap Kode Jenis Surat (PIP, Mutasi, PPDB, SKL, BOS, Keuangan, dll) & UI Dinamis', async () => {
+  const {
+    LETTER_TYPE_CODES,
+    LETTER_CLASSIFICATION_CODES,
+    detectLetterTypeCode,
+    getUnitAwarePrefix,
+    getNumberingPatternPresets,
+    generateLetterNumber
+  } = await import('../js/letters/numbering.js');
+
+  const requiredCodes = [
+    'UND', 'TU', 'KEP', 'KET', 'ST', 'PGL', 'PBR', 'PRM', 'DISP', 'BA', 'REK', 'PKL', 'KUR', 'KES',
+    'PIP', 'BEAS', 'MUT', 'PPDB', 'SKL', 'SKKB', 'IZIN', 'SP', 'SPPD', 'GTK', 'BOS', 'KEU', 'KWT',
+    'SAR', 'MOU', 'HUM', 'YYS', 'NOT', 'DH', 'SERT', 'LAP', 'PROP', 'SOP'
+  ];
+  for (const c of requiredCodes) {
+    assert.ok(LETTER_TYPE_CODES[c], `Kode jenis surat ${c} harus tersedia di LETTER_TYPE_CODES`);
+  }
+  assert.ok(Object.keys(LETTER_TYPE_CODES).length >= 37);
+  assert.equal(LETTER_CLASSIFICATION_CODES.surat_pip, '421.3');
+  assert.equal(LETTER_CLASSIFICATION_CODES.surat_bos, '900');
+
+  // Prefix unit-aware untuk PIP & kode kesiswaan (421.2 SMP vs 421.3 SMK) serta kode non-421 tetap baku
+  assert.equal(getUnitAwarePrefix('PIP', 'SMPITA'), '421.2');
+  assert.equal(getUnitAwarePrefix('PIP', 'SMKITA'), '421.3');
+  assert.equal(getUnitAwarePrefix('SKL', 'SMPITA'), '421.2');
+  assert.equal(getUnitAwarePrefix('MUT', 'SMPITA'), '421.2');
+  assert.equal(getUnitAwarePrefix('BOS', 'SMPITA'), '900');
+  assert.equal(getUnitAwarePrefix('SPPD', 'SMPITA'), '090');
+
+  // Deteksi spesifik kode jenis surat (PIP tidak tertimpa KET, ST+SPPD tetap ST)
+  assert.equal(detectLetterTypeCode('KETERANGAN SISWA AKTIF PIP 2025'), 'PIP');
+  assert.equal(detectLetterTypeCode('Surat Keterangan Pencairan KIP Kuliah / PIP'), 'PIP');
+  assert.equal(detectLetterTypeCode('Surat Keterangan Lulus Siswa Kelas XII'), 'SKL');
+  assert.equal(detectLetterTypeCode('Surat Keterangan Kelakuan Baik SKKB'), 'SKKB');
+  assert.equal(detectLetterTypeCode('Surat Mutasi Pindah Sekolah Siswa'), 'MUT');
+  assert.equal(detectLetterTypeCode('Surat Edaran Pendaftaran PPDB / SPMB 2026'), 'PPDB');
+  assert.equal(detectLetterTypeCode('Laporan Penggunaan Dana BOS Triwulan 2'), 'BOS');
+  assert.equal(detectLetterTypeCode('Pemberitahuan Tagihan SPP & Keuangan Sekolah'), 'KEU');
+  assert.equal(detectLetterTypeCode('Surat Tugas dan SPPD Workshop Guru'), 'ST');
+  assert.equal(detectLetterTypeCode('SPPD Perjalanan Dinas Kepala Sekolah'), 'SPPD');
+
+  const refDec = new Date('2026-12-09T12:00:00Z');
+  assert.equal(
+    formatSmartNomorSurat({ contextText: 'Keterangan Siswa Aktif PIP 2025', sequenceNumber: 5, schoolCode: 'SMPITA', date: refDec }),
+    '421.2/005/PIP.SMPITA/XII/2026'
+  );
+  assert.equal(
+    formatSmartNomorSurat({ contextText: 'Keterangan Siswa Aktif PIP 2025', sequenceNumber: 5, schoolCode: 'SMKITA', date: refDec }),
+    '421.3/005/PIP.SMKITA/XII/2026'
+  );
+
+  // Generator pola penomoran & preset
+  const presets = getNumberingPatternPresets('SMKITA');
+  assert.ok(presets.length >= 4);
+  assert.equal(
+    generateLetterNumber({ pattern: presets[0].pattern, counter: 12, typeCode: 'PIP', schoolCode: 'SMKITA', date: refDec }),
+    '421.3/012/PIP.SMKITA/XII/2026'
+  );
+
+  // Pastikan schoolProfileView merender katalog kode secara dinamis dari LETTER_TYPE_CODES (tidak hardcode 13 kode)
+  const spvSrc = fs.readFileSync(path.resolve('js/ui/schoolProfileView.js'), 'utf8');
+  assert.ok(spvSrc.includes('LETTER_TYPE_CODES'));
+  assert.ok(spvSrc.includes('getNumberingPatternPresets'));
+  assert.ok(spvSrc.includes('renderLetterCodeCatalogBodyHtml'));
+});

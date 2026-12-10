@@ -271,7 +271,8 @@ export function shouldAllowLayoutRestructure(instruction = '') {
     /\b(rombak|desain\s+ulang|susun\s+ulang|tata\s+ulang|buat\s+dari\s+(awal|nol)|format\s+ulang\s+total)\b/,
     /\b(pindah|geser|tukar)\w*\s+(posisi\s+)?tabel\b/,
     /\b(buat|bikin|sisipkan|pecah|gabung|ubah)\w*\s+(tabel\s+baru|struktur\s+tabel|kolom\s+tabel|jadi\s+\d+\s+kolom)\b/,
-    /\b(gabung|satukan)\s+(semua\s+)?halaman\b|\bhapus\s+halaman\b/
+    /\b(gabung|satukan)\s+(semua\s+)?halaman\b|\bhapus\s+halaman\b/,
+    /\b(hapus|buang|hilangkan|kosongkan|bersihkan)\s+(halaman|page|dokumen|semua\s+isi|seluruh\s+isi|tabel)\b/
   ];
 
   return explicitLayoutPatterns.some((re) => re.test(txt));
@@ -1468,6 +1469,7 @@ function applyReplaceAllToSmartPages(indexObj, patch, changes) {
 export function applySurgicalPatchesToSmartPages(pages = [], editedJson = {}, options = {}) {
   const schoolProfile = options.schoolProfile || {};
   const allowLayoutRestructure = Boolean(options.allowLayoutRestructure);
+  const allowTableDelete = Boolean(options.allowTableDelete || allowLayoutRestructure);
   const warnings = [];
   const changes = [];
   const indexObj = buildSurgicalIndexFromSmartPages(pages, schoolProfile, options);
@@ -1493,6 +1495,42 @@ export function applySurgicalPatchesToSmartPages(pages = [], editedJson = {}, op
           const rules = normalizeReplaceAllRules(patch);
           warnings.push(`Teks pencarian global tidak ditemukan: "${rules.map(r => r.find).join('", "')}"`);
         }
+        continue;
+      }
+
+      if (op === 'clearDocument') {
+        const prevCount = astPages.length;
+        astPages.splice(0, astPages.length, {
+          id: astPages[0]?.id || `spage-${Date.now()}-1`,
+          ast: [{ type: 'element', tag: 'p', attrs: {}, children: [{ type: 'element', tag: 'br', attrs: {}, children: [] }] }],
+          isManualBreak: false
+        });
+        roleNodes.title = null;
+        roleNodes.nomor = null;
+        nodeMap.clear();
+        aliasMap.clear();
+        recordSurgicalChange(changes, 'clearDocument', 'Kosongkan Dokumen', `${prevCount} halaman`, 'Kosong');
+        appliedCount++;
+        continue;
+      }
+
+      if (op === 'deletePage') {
+        const targetIdx = patch.pageIndex !== undefined
+          ? Number(patch.pageIndex)
+          : (patch.pageNumber !== undefined ? Number(patch.pageNumber) - 1 : -1);
+        if (!Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= astPages.length) {
+          warnings.push(`Halaman target untuk dihapus tidak valid: ${patch.pageIndex ?? patch.pageNumber ?? '?'}`);
+          continue;
+        }
+        if (astPages.length === 1) {
+          astPages[0].ast = [{ type: 'element', tag: 'p', attrs: {}, children: [{ type: 'element', tag: 'br', attrs: {}, children: [] }] }];
+          roleNodes.title = null;
+          roleNodes.nomor = null;
+        } else {
+          astPages.splice(targetIdx, 1);
+        }
+        recordSurgicalChange(changes, 'deletePage', `Hapus Halaman ${targetIdx + 1}`, `Halaman ${targetIdx + 1}`, '(dihapus)');
+        appliedCount++;
         continue;
       }
 
@@ -1727,8 +1765,8 @@ export function applySurgicalPatchesToSmartPages(pages = [], editedJson = {}, op
           appliedCount++;
         }
       } else if (op === 'deleteBlock') {
-        // Lindungi tabel agar tidak terhapus tak sengaja kecuali mode restrukturisasi aktif
-        if (entry.kind === 'table' && !allowLayoutRestructure) {
+        // Lindungi tabel agar tidak terhapus tak sengaja kecuali mode restrukturisasi / penghapusan eksplisit aktif
+        if (entry.kind === 'table' && !allowTableDelete) {
           warnings.push(`Tabel ${patch.blockId} dilindungi dari penghapusan otomatis.`);
           continue;
         }
@@ -1736,7 +1774,7 @@ export function applySurgicalPatchesToSmartPages(pages = [], editedJson = {}, op
         if (idxInParent !== -1) {
           const prevTxt = getNodePlainText(entry.node).trim();
           entry.parentArray.splice(idxInParent, 1);
-          recordSurgicalChange(changes, 'deleteBlock', `Hapus Paragraf Hal. ${entry.pageIndex + 1}`, prevTxt, '(dihapus)');
+          recordSurgicalChange(changes, 'deleteBlock', `Hapus ${entry.kind === 'table' ? 'Tabel' : 'Blok'} Hal. ${entry.pageIndex + 1}`, prevTxt, '(dihapus)');
           appliedCount++;
         }
       }
@@ -2325,6 +2363,7 @@ function applyReplaceAllToDocModel(cloned, indexObj, patch, changes) {
  */
 export function applySurgicalPatchesToDocModel(docModel = {}, editedJson = {}, options = {}) {
   const allowLayoutRestructure = Boolean(options.allowLayoutRestructure);
+  const allowTableDelete = Boolean(options.allowTableDelete || allowLayoutRestructure);
   const cloned = JSON.parse(JSON.stringify(docModel));
   const indexObj = buildSurgicalIndexFromDocModel(cloned, options);
   const { blockMap, aliasMap, orderedBlocks, titleBlock, metaBlock } = indexObj;
@@ -2347,6 +2386,43 @@ export function applySurgicalPatchesToDocModel(docModel = {}, editedJson = {}, o
         } else {
           const rules = normalizeReplaceAllRules(patch);
           warnings.push(`Teks pencarian global tidak ditemukan: "${rules.map(r => r.find).join('", "')}"`);
+        }
+        continue;
+      }
+
+      if (op === 'clearDocument') {
+        const kopBlock = (patch.keepKop && cloned.blocks.find((b) => b?.type === 'letterKop')) || null;
+        cloned.blocks = kopBlock
+          ? [kopBlock, { type: 'paragraph', style: 'letterBody', text: '', runs: [{ text: '' }] }]
+          : [{ type: 'paragraph', style: 'letterBody', text: '', runs: [{ text: '' }] }];
+        recordSurgicalChange(changes, 'clearDocument', 'Kosongkan Dokumen', 'Isi dokumen', 'Kosong');
+        appliedCount++;
+        continue;
+      }
+
+      if (op === 'deletePage') {
+        const targetIdx = patch.pageIndex !== undefined
+          ? Number(patch.pageIndex)
+          : (patch.pageNumber !== undefined ? Number(patch.pageNumber) - 1 : -1);
+        const segments = [[]];
+        for (const b of cloned.blocks) {
+          if (b?.type === 'pageBreak') segments.push([]);
+          else segments[segments.length - 1].push(b);
+        }
+        if (Number.isInteger(targetIdx) && targetIdx >= 0 && targetIdx < segments.length) {
+          segments.splice(targetIdx, 1);
+          const rebuilt = [];
+          segments.forEach((seg, sIdx) => {
+            if (sIdx > 0) rebuilt.push({ type: 'pageBreak' });
+            rebuilt.push(...seg);
+          });
+          cloned.blocks = rebuilt.length > 0
+            ? rebuilt
+            : [{ type: 'paragraph', style: 'letterBody', text: '', runs: [{ text: '' }] }];
+          recordSurgicalChange(changes, 'deletePage', `Hapus Halaman ${targetIdx + 1}`, `Halaman ${targetIdx + 1}`, '(dihapus)');
+          appliedCount++;
+        } else {
+          warnings.push(`Halaman ${patch.pageIndex ?? patch.pageNumber ?? '?'} tidak ditemukan.`);
         }
         continue;
       }
@@ -2589,7 +2665,7 @@ export function applySurgicalPatchesToDocModel(docModel = {}, editedJson = {}, o
           appliedCount++;
         }
       } else if (op === 'deleteBlock') {
-        if (entry.kind === 'table' && !allowLayoutRestructure) {
+        if (entry.kind === 'table' && !allowTableDelete) {
           warnings.push(`Tabel ${patch.blockId} dilindungi.`);
           continue;
         }

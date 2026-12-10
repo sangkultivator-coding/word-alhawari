@@ -369,6 +369,10 @@ function parseJpegInfo(bytes) {
       const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
       const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
       const components = bytes[offset + 7] || 3;
+      if (components !== 1 && components !== 3) {
+        // CMYK / non-RGB JPEG (4 komponen) harus dirasterisasi ulang ke RGB agar tidak kosong/korup di PDF
+        return null;
+      }
       return {
         kind: 'jpeg',
         width,
@@ -505,7 +509,63 @@ async function decodePngNative(bytes) {
 }
 
 async function decodeImageViaBrowserCanvas(src, { preserveAlpha = false } = {}) {
-  if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
+  // Fallback Worker menggunakan OffscreenCanvas + createImageBitmap bila berjalan di Web Worker tanpa DOM
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    if (typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function' && typeof fetch === 'function') {
+      try {
+        const res = await fetch(src);
+        const blob = await res.blob();
+        const bitmap = await createImageBitmap(blob);
+        const rawW = bitmap.width || 600;
+        const rawH = bitmap.height || 160;
+        const isSvg = /^data:image\/svg\+xml|\.svg(\?|$)/i.test(src);
+        const scale = isSvg ? Math.min(2.5, 1800 / Math.max(1, rawW)) : 1;
+        const w = Math.max(1, Math.min(2400, Math.round(rawW * scale)));
+        const h = Math.max(1, Math.min(2400, Math.round(rawH * scale)));
+        const oc = new OffscreenCanvas(w, h);
+        const ctx = oc.getContext('2d');
+        if (!ctx) return null;
+        if (!preserveAlpha) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(bitmap, 0, 0, w, h);
+          const jpgBlob = await oc.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+          const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+          return parseJpegInfo(jpgBytes);
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        const imgData = ctx.getImageData(0, 0, w, h).data;
+        const pixelCount = w * h;
+        const rgbRaw = new Uint8Array(pixelCount * 3);
+        const alphaRaw = new Uint8Array(pixelCount);
+        let hasAlpha = false;
+        for (let i = 0; i < pixelCount; i++) {
+          rgbRaw[i * 3] = imgData[i * 4];
+          rgbRaw[i * 3 + 1] = imgData[i * 4 + 1];
+          rgbRaw[i * 3 + 2] = imgData[i * 4 + 2];
+          const a = imgData[i * 4 + 3];
+          alphaRaw[i] = a;
+          if (a < 255) hasAlpha = true;
+        }
+        const deflatedColor = await zlibDeflateBytes(rgbRaw);
+        const deflatedAlpha = hasAlpha ? await zlibDeflateBytes(alphaRaw) : null;
+        return {
+          kind: 'flate',
+          width: w,
+          height: h,
+          colorSpace: '/DeviceRGB',
+          dataBytes: deflatedColor || rgbRaw,
+          filter: deflatedColor ? '/FlateDecode' : null,
+          alphaBytes: hasAlpha ? (deflatedAlpha || alphaRaw) : null,
+          alphaFilter: deflatedAlpha ? '/FlateDecode' : null
+        };
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
   const img = await new Promise((resolve, reject) => {
     const el = new Image();
     el.crossOrigin = 'anonymous';
@@ -1205,6 +1265,9 @@ function normalizeCellEntry(cell, fallbackAlign = 'left', fallbackBold = false) 
       const raw = cell.text !== undefined ? String(cell.text) : '';
       paragraphs = [{ text: raw, align, bold, italic, underline }];
     }
+    if (cell.qrSlot && paragraphs.length > 0 && !paragraphs[0].qrSlot && !String(paragraphs[0].text || '').trim()) {
+      paragraphs[0] = { ...paragraphs[0], qrSlot: true, qrCaption: cell.qrCaption || '' };
+    }
     return {
       paragraphs,
       colspan,
@@ -1287,13 +1350,13 @@ async function renderSingleDocModelIntoPdf(pdfDoc, docModel = {}, options = {}) 
     ...(options.schoolProfile || {})
   });
   const opts = {
-    ...(letterData.letterOptions || {}),
+    ...(letterData.options || letterData.letterOptions || {}),
     ...(docModel.pageSetup || {}),
     ...(options.letterOptions || {}),
     ...(options || {})
   };
 
-  const paperSize = String(opts.paperSize || docModel.paperSize || (docModel.profile === 'suratdinasf4' ? 'f4' : 'a4')).toLowerCase();
+  const paperSize = String(opts.paperSize || docModel.paperSize || (String(docModel.profile || '').toLowerCase() === 'suratdinasf4' ? 'f4' : 'a4')).toLowerCase();
   const orientation = String(opts.orientation || docModel.orientation || 'portrait').toLowerCase();
   const rawMargins = opts.margins || docModel.customMargins || docModel.margins || { top: 2.0, bottom: 2.0, left: 2.5, right: 2.0 };
   const normalizeM = (v, fb) => {
@@ -1427,8 +1490,9 @@ async function renderSingleDocModelIntoPdf(pdfDoc, docModel = {}, options = {}) 
           // Fallback kop teks formal + garis ganda
           const sc = block.school || school;
           ensureSpace(64);
-          if (sc.foundationName) {
-            drawParagraph([{ text: String(sc.foundationName).toUpperCase(), bold: true, fontSizePt: 11 }], { align: 'center', spacingAfterPt: 1, lineHeight: 1.1 });
+          const foundationText = sc.foundation || sc.foundationName || '';
+          if (foundationText) {
+            drawParagraph([{ text: String(foundationText).toUpperCase(), bold: true, fontSizePt: 11 }], { align: 'center', spacingAfterPt: 1, lineHeight: 1.1 });
           }
           if (sc.schoolName) {
             drawParagraph([{ text: String(sc.schoolName).toUpperCase(), bold: true, fontSizePt: 14 }], { align: 'center', spacingAfterPt: 2, lineHeight: 1.1 });
@@ -1655,6 +1719,7 @@ async function renderSingleDocModelIntoPdf(pdfDoc, docModel = {}, options = {}) 
         break;
       }
 
+      case 'blockquote':
       case 'callout': {
         const runs = Array.isArray(block.runs) && block.runs.length > 0 ? block.runs : [{ text: String(block.text || '') }];
         const pad = 8;
@@ -1758,7 +1823,10 @@ async function renderSingleDocModelIntoPdf(pdfDoc, docModel = {}, options = {}) 
     else if (block.tableAlign === 'right') tblX = currentPage.marginLeft + (currentPage.contentWidth - tblW);
 
     // 1. Build logical occupancy grid to resolve exact column count & positions
-    let numCols = Array.isArray(block.colWidthsPct) && block.colWidthsPct.length > 0 ? block.colWidthsPct.length : 0;
+    const tblColWidths = Array.isArray(block.colWidthsPct) && block.colWidthsPct.length > 0
+      ? block.colWidthsPct
+      : (Array.isArray(block.colWidths) && block.colWidths.length > 0 ? block.colWidths : null);
+    let numCols = tblColWidths ? tblColWidths.length : 0;
     const grid = [];
     const placedCells = []; // { cell, r, c, colspan, rowspan, isHeader }
 
@@ -1785,8 +1853,8 @@ async function renderSingleDocModelIntoPdf(pdfDoc, docModel = {}, options = {}) 
     }
     numCols = Math.max(1, numCols);
 
-    const pcts = Array.isArray(block.colWidthsPct) && block.colWidthsPct.length === numCols
-      ? block.colWidthsPct.map(n => Math.max(1, Number(n) || 1))
+    const pcts = tblColWidths && tblColWidths.length === numCols
+      ? tblColWidths.map(n => Math.max(1, Number(n) || 1))
       : Array.from({ length: numCols }, () => 100 / numCols);
     const pctSum = pcts.reduce((a, b) => a + b, 0) || 100;
     const colWidths = pcts.map(p => (p / pctSum) * tblW);
@@ -2504,8 +2572,15 @@ async function renderSingleDocModelIntoPdf(pdfDoc, docModel = {}, options = {}) 
   }
 
   if (pageNumberPos && pageNumberPos !== 'none') {
+    const startAt = Math.max(1, parseInt(pnObj?.startAt || 1, 10) || 1);
+    const numFmt = String(pnObj?.format || 'decimal').toLowerCase();
     docPages.forEach((pg, idx) => {
-      const numLabel = String(idx + 1);
+      const pageNumVal = startAt + idx;
+      const numLabel = numFmt === 'lowerroman' || numFmt === 'lower-roman'
+        ? toRoman(pageNumVal).toLowerCase()
+        : (numFmt === 'upperroman' || numFmt === 'upper-roman'
+            ? toRoman(pageNumVal)
+            : String(pageNumVal));
       const fontKey = resolveFontKey(baseFontFamily, false, false);
       const numW = measureTextWidthPt(numLabel, fontKey, 10);
       let nx = pg.marginLeft + (pg.contentWidth - numW) / 2;

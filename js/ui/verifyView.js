@@ -46,8 +46,9 @@ function getSignerRoleBadge(role) {
 export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
   const isSah = v.status === 'sah';
   const isRevoked = v.status === 'revoked';
-  const logoSrc = DEFAULT_SCHOOL_PROFILE.logo || store.getState().schoolProfile?.logo || '';
-  const typeLabel = v.typeLabel || getTypeLabel(v.typeCode);
+  const logoSrc = v.schoolLogo || store.getState().schoolProfile?.logo || DEFAULT_SCHOOL_PROFILE.logo || '';
+  const rawTypeLabel = v.typeLabel && typeof v.typeLabel === 'object' ? v.typeLabel.label : v.typeLabel;
+  const typeLabel = (rawTypeLabel && rawTypeLabel !== '[object Object]') ? rawTypeLabel : getTypeLabel(v.typeCode);
   const details = Array.isArray(v.details) && v.details.length > 0
     ? v.details
     : [
@@ -149,7 +150,7 @@ export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
               <strong>${esc(formatDateTimeId(v.issuedAt || v.authorizedAt))}</strong>
             </div>
           </div>
-          ${v.status !== 'revoked' && typeof v.signerSignatureImage === 'string' && v.signerSignatureImage.startsWith('data:image/') ? `
+          ${!isTampered && v.status !== 'revoked' && typeof v.signerSignatureImage === 'string' && v.signerSignatureImage.startsWith('data:image/') ? `
             <div class="verify-digital-sig-box">
               <div class="verify-digital-sig-badge">Tanda Tangan Digital Kepala Sekolah</div>
               <div class="verify-digital-sig-frame">
@@ -301,7 +302,7 @@ export async function renderQrVerificationView(container, verificationId, { loca
       <div class="verify-school-banner">
         <div class="verify-school-meta">
           <div class="verify-portal-tag">PORTAL VERIFIKASI SURAT RESMI</div>
-          <h1>${esc(DEFAULT_SCHOOL_PROFILE.name)}</h1>
+          <h1>${esc(DEFAULT_SCHOOL_PROFILE.schoolName)}</h1>
         </div>
       </div>
       <div class="verify-status-hero ${isOfflineOrServerUnavailable ? 'verify-status-warn' : 'verify-status-invalid'}">

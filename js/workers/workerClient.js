@@ -10,7 +10,11 @@ import { renderDocModelToVectorPdf, renderBatchDocModelsToVectorPdf } from '../u
 import { renderDocx } from '../docx/render.js';
 import { createZipPackage } from '../utils/zip.js';
 import { parseSpreadsheetInput } from '../letters/mailMerge.js';
-import { prepareDocModelForDocxExport, ensureRasterImageDataUrl } from '../letters/imageMedia.js';
+import {
+  prepareDocModelForDocxExport,
+  prepareDocModelForVectorPdfWorker,
+  rasterizeImageForVectorPdf
+} from '../letters/imageMedia.js';
 
 let workerInstance = null;
 let workerUnavailable = false;
@@ -140,11 +144,23 @@ export async function preRasterizeEntriesForWorker(entries = []) {
       out.push(entry);
       continue;
     }
-    const preparedModel = await prepareDocModelForDocxExport(entry.docModel);
+    const preparedModel = await prepareDocModelForVectorPdfWorker(entry.docModel);
     let nextOptions = entry.options ? { ...entry.options } : {};
-    if (nextOptions.schoolProfile?.kopImage && String(nextOptions.schoolProfile.kopImage).startsWith('data:image/svg+xml')) {
-      const rasterKop = await ensureRasterImageDataUrl(nextOptions.schoolProfile.kopImage, { widthPx: 1800, heightPx: 360 });
-      nextOptions.schoolProfile = { ...nextOptions.schoolProfile, kopImage: rasterKop };
+    if (nextOptions.schoolProfile && typeof nextOptions.schoolProfile === 'object') {
+      const nextProf = { ...nextOptions.schoolProfile };
+      if (nextProf.kopImage) {
+        nextProf.kopImage = await rasterizeImageForVectorPdf(nextProf.kopImage, { preserveAlpha: false, widthPx: 1800, heightPx: 360 });
+      }
+      if (nextProf.principalSignatureImage) {
+        nextProf.principalSignatureImage = await rasterizeImageForVectorPdf(nextProf.principalSignatureImage, { preserveAlpha: true, widthPx: 900, heightPx: 450 });
+      }
+      if (nextProf.adminFinanceSignatureImage) {
+        nextProf.adminFinanceSignatureImage = await rasterizeImageForVectorPdf(nextProf.adminFinanceSignatureImage, { preserveAlpha: true, widthPx: 900, heightPx: 450 });
+      }
+      nextOptions.schoolProfile = nextProf;
+    }
+    if (nextOptions.qrDataUrl && !/^data:image\/(?:png|jpe?g);base64,/i.test(String(nextOptions.qrDataUrl))) {
+      nextOptions.qrDataUrl = await rasterizeImageForVectorPdf(nextOptions.qrDataUrl, { preserveAlpha: false, widthPx: 600, heightPx: 600 });
     }
     out.push({
       ...entry,

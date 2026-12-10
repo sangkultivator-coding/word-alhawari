@@ -487,7 +487,9 @@ export function adaptDocumentModelForUnit(
       const updatedNomor = detectedNomor || formatSmartNomorSurat({
         rawNomor: adaptTextForSchoolUnit(rawNom, unitId),
         contextText: `${updatedTitle} ${cloned.meta?.title || ''}`,
-        schoolCode: targetSchool.schoolCode
+        schoolCode: targetSchool.schoolCode,
+        numberingPattern: targetSchool.numberingPattern || '',
+        numberingPatternCustomized: Boolean(targetSchool.numberingPatternCustomized)
       });
       detectedNomor = updatedNomor;
       return {

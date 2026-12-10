@@ -7,7 +7,10 @@
 
 import { store } from '../state.js';
 import { showToast } from './notification.js';
-import { callAiChatTurn, convertAiBlocksToDocumentBlocks } from '../ai/client.js';
+import { callAiChatTurn, convertAiBlocksToDocumentBlocks, runAiDocumentOcr } from '../ai/client.js';
+import { extractDocumentForAiAnalysis } from '../ai/documentOcr.js';
+import { extractLocalFolderFiles, loadVaultFolderAttachments } from '../ai/folderAnalyzer.js';
+import { fetchGeneralDocFileCloud } from '../sync/workspaceClient.js';
 import {
   SCHOOL_UNITS,
   adaptDocumentModelForUnit,
@@ -32,7 +35,7 @@ import {
   applySurgicalPatchesToDocModel
 } from '../ai/surgicalEdit.js';
 import { aiJsonToSmartDocModel, docModelToSmartPages } from './smartWordCanvas.js';
-import { extractClipboardImageFiles, processEmbeddedImageSource } from '../letters/imageMedia.js';
+import { extractClipboardImageFiles } from '../letters/imageMedia.js';
 import { uiIcon } from './icons.js';
 import { getPersistedPanelPrefs, saveCopilotPinned } from './workspaceShellHelper.js';
 
@@ -74,40 +77,11 @@ function formatRichInlineText(raw = '') {
 }
 
 async function readFileAsAttachment(file) {
-  if (String(file?.type || '').toLowerCase().startsWith('image/')) {
-    const processed = await processEmbeddedImageSource(file, { maxDimensionPx: 1400 });
-    const dataUrl = processed.src || '';
-    const idx = dataUrl.indexOf(';base64,');
-    const base64Data = idx >= 0 ? dataUrl.slice(idx + 8) : '';
-    const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-    rememberChatThumb(id, dataUrl);
-    return {
-      id,
-      name: file.name || `gambar_${new Date().toLocaleTimeString('id-ID').replace(/[:.]/g, '-')}.png`,
-      mimeType: processed.mimeType || file.type || 'image/png',
-      sizeKb: Math.max(1, Math.round((base64Data.length * 0.75) / 1024)),
-      base64Data,
-      previewDataUrl: dataUrl
-    };
+  const extracted = await extractDocumentForAiAnalysis(file);
+  if (extracted?.previewDataUrl) {
+    rememberChatThumb(extracted.id, extracted.previewDataUrl);
   }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      const idx = dataUrl.indexOf(';base64,');
-      const base64Data = idx >= 0 ? dataUrl.slice(idx + 8) : '';
-      const mimeType = file.type || (idx >= 0 ? dataUrl.slice(5, idx) : 'application/octet-stream');
-      resolve({
-        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        name: file.name || 'lampiran',
-        mimeType,
-        sizeKb: Math.max(1, Math.round((file.size || 0) / 1024)),
-        base64Data
-      });
-    };
-    reader.onerror = () => reject(new Error(`Gagal membaca berkas ${file.name}`));
-    reader.readAsDataURL(file);
-  });
+  return extracted;
 }
 
 function buildActiveSnapshotFromStore(targetWorkspace = 'smart-canvas') {
@@ -455,7 +429,11 @@ const COPILOT_DOC_CHIPS = [
   { id: 'st', label: 'Surat Tugas', icon: 'briefcase', prompt: 'Buatkan Surat Tugas resmi untuk guru/staf mengikuti kegiatan dinas lengkap dengan identitas petugas, jadwal, dan tanda tangan.' },
   { id: 'se', label: 'Surat Edaran', icon: 'fileText', prompt: 'Buatkan Surat Edaran resmi sekolah kepada orang tua/wali siswa mengenai pengumuman kegiatan dan jadwal.' },
   { id: 'sk', label: 'Surat Keputusan', icon: 'award', prompt: 'Buatkan Surat Keputusan (SK) Kepala Sekolah lengkap dengan Menimbang, Mengingat, Memutuskan, dan Diktum penetapan.' },
-  { id: 'sppd', label: 'SPPD Resmi', icon: 'target', prompt: 'Buatkan paket Surat Tugas dan SPPD resmi 3 halaman sesuai format kedinasan sekolah.' }
+  { id: 'sppd', label: 'SPPD Resmi', icon: 'target', prompt: 'Buatkan paket Surat Tugas dan SPPD resmi 3 halaman sesuai format kedinasan sekolah.' },
+  { id: 'prop', label: 'Proposal / LPJ', icon: 'filePlus', prompt: 'Buatkan dokumen panjang Proposal Kegiatan Sekolah / LPJ multi-halaman lengkap dengan BAB I Pendahuluan, Latar Belakang, Tujuan, Susunan Panitia, Jadwal Acara, Rincian Anggaran (RAB), dan Penutup.' },
+  { id: 'sop', label: 'SOP / Panduan', icon: 'layers', prompt: 'Buatkan dokumen panjang Standar Operasional Prosedur (SOP) Sekolah lengkap dengan Tujuan, Ruang Lingkup, Definisi, Tabel Prosedur Langkah Kerja, dan Penanggung Jawab.' },
+  { id: 'folderrep', label: 'Laporan Folder', icon: 'vault', prompt: 'Analisa seluruh isi file dan folder terlampir (atau folder Gudang Dokumen) secara mendalam lalu buatkan laporan analisis dokumen yang lengkap berisi inventaris berkas, bedah substansi tiap file, matriks temuan, dan rekomendasi tindak lanjut.' },
+  { id: 'long100', label: 'Dokumen s.d. 100 Hal', icon: 'expandText', prompt: 'Buatkan dokumen lengkap sepanjang [15] halaman (bisa sampai 100 halaman) dengan struktur bab yang mendalam, tabel analisis, dan penomoran halaman otomatis mengenai [topik dokumen].' }
 ];
 
 const COPILOT_EDIT_ACTIONS = [
@@ -474,8 +452,13 @@ const COPILOT_EDIT_ACTIONS = [
 ];
 
 function refreshConnectedChatControllers() {
+  const activeTab = typeof document !== 'undefined' ? (document.body?.dataset?.activeTab || '') : '';
   for (const ctrl of [...connectedControllers]) {
     if (!ctrl.isConnected()) {
+      connectedControllers.delete(ctrl);
+      continue;
+    }
+    if (ctrl.mode === 'full' && activeTab && activeTab !== 'ai-chat') {
       connectedControllers.delete(ctrl);
       continue;
     }
@@ -488,6 +471,11 @@ function refreshConnectedChatControllers() {
  */
 function initChatController(rootEl, config = {}) {
   const isFull = config.mode === 'full';
+  for (const existing of [...connectedControllers]) {
+    if (!existing.isConnected() || existing.rootEl === rootEl || (isFull && existing.mode === 'full')) {
+      connectedControllers.delete(existing);
+    }
+  }
   const drawerKey = config.editorKind || 'drawer';
   let currentFolder = CHAT_FOLDERS.ALL;
   let searchQuery = '';
@@ -505,11 +493,23 @@ function initChatController(rootEl, config = {}) {
   let isGenerating = false;
   let activeAbortController = null;
   let pendingAttachments = [];
+  let pendingFolderManifest = null;
+  let generationProgress = null;
+  let vaultFolderPickerOpen = false;
   let lastFailedPrompt = '';
   const expandedDiffIds = new Set();
 
   const controllerHandle = {
-    isConnected: () => Boolean(rootEl && rootEl.isConnected),
+    mode: isFull ? 'full' : 'drawer',
+    rootEl,
+    isConnected: () => {
+      if (!rootEl || !rootEl.isConnected) return false;
+      if (isFull && typeof document !== 'undefined') {
+        const activeTab = document.body?.dataset?.activeTab || '';
+        if (activeTab && activeTab !== 'ai-chat') return false;
+      }
+      return true;
+    },
     refresh: () => renderAll(),
     focusWithSelection: (selText = '') => {
       pinnedSelectionText = String(selText || '').trim();
@@ -692,13 +692,21 @@ function initChatController(rootEl, config = {}) {
     });
 
     if (isGenerating) {
+      const progLabel = generationProgress?.label || 'Menganalisis konteks dokumen dan menyusun respons...';
+      const progPct = Number.isFinite(generationProgress?.percent) ? Math.max(4, Math.min(100, generationProgress.percent)) : 0;
       parts.push(`
         <div class="cp-msg is-assistant">
           <div class="cp-msg-head">
             <span class="cp-msg-role">${uiIcon('sparkle', 13)} AI Copilot</span>
             <button type="button" class="cp-msg-tool-btn" data-chat-act="abort" title="Hentikan generasi">${uiIcon('stopSquare', 12)} Hentikan</button>
           </div>
-          <div class="cp-msg-body" style="color:#64748B;">Menganalisis konteks dokumen dan menyusun respons...</div>
+          <div class="cp-msg-body" style="color:#475569;" data-progress-label="1">${esc(progLabel)}</div>
+          ${progPct > 0 ? `
+            <div class="aichat-progress-wrap">
+              <div class="aichat-progress-track"><div class="aichat-progress-fill" data-progress-fill="1" style="width:${progPct}%;"></div></div>
+              <span class="aichat-progress-pct" data-progress-pct="1">${progPct}%</span>
+            </div>
+          ` : ''}
         </div>
       `);
     }
@@ -745,15 +753,21 @@ function initChatController(rootEl, config = {}) {
             </div>
           </div>
         `}
-        <div class="cp-quick-section-title">Pemeriksaan Otomatis</div>
+        <div class="cp-quick-section-title">Pemeriksaan &amp; OCR Dokumen</div>
         <div class="cp-action-list-grid">
-          <button type="button" class="cp-action-row-btn" data-analyze-prompt="Analisis dokumen aktif secara menyeluruh: periksa kelengkapan kop surat, nomor, lampiran, perihal, tujuan, tanggal, penandatangan, serta temukan kesalahan ejaan PUEBI dan berikan saran perbaikan terstruktur.">
-            ${uiIcon('fileSearch', 14)} <span>Analisis Dokumen</span>
+          <button type="button" class="cp-action-row-btn" data-chat-act="run-ocr-smart" title="Pindai teks &amp; tabel dari lampiran gambar/PDF/Word/Excel dengan Vision OCR">
+            ${uiIcon('scan', 14)} <span>Pindai OCR Lampiran</span>
+          </button>
+          <button type="button" class="cp-action-row-btn" data-run-prompt="Analisa seluruh berkas atau folder terlampir secara menyeluruh lalu buatkan laporan dokumen lengkap yang memuat inventaris berkas, bedah substansi, temuan utama, tabel perbandingan, dan rekomendasi tindak lanjut." title="Analisa isi seluruh folder/berkas lalu buat laporan lengkap">
+            ${uiIcon('vault', 14)} <span>Analisa Folder → Laporan</span>
+          </button>
+          <button type="button" class="cp-action-row-btn" data-analyze-prompt="Lakukan analisis dokumen dan lampiran secara mendalam: identifikasi jenis dokumen, ringkasan eksekutif, angka/tanggal/nomor surat penting, kelengkapan unsur resmi, kejanggalan data, serta rekomendasi tindak lanjut.">
+            ${uiIcon('fileSearch', 14)} <span>Analisis Mendalam</span>
           </button>
           <button type="button" class="cp-action-row-btn" data-analyze-prompt="Periksa ejaan PUEBI, tanda baca, dan penggunaan kata tidak baku dalam dokumen aktif. Daftar semua temuan beserta saran perbaikannya.">
             ${uiIcon('spellcheck', 14)} <span>Audit Ejaan PUEBI</span>
           </button>
-          <button type="button" class="cp-action-row-btn" data-analyze-prompt="Buat ringkasan eksekutif 3-5 poin utama dari isi dokumen aktif beserta tindak lanjut yang disarankan.">
+          <button type="button" class="cp-action-row-btn" data-analyze-prompt="Buat ringkasan eksekutif poin-poin penting dari isi dokumen aktif atau lampiran beserta tindak lanjut yang disarankan.">
             ${uiIcon('summary', 14)} <span>Ringkas Eksekutif</span>
           </button>
           <button type="button" class="cp-action-row-btn" data-analyze-prompt="Evaluasi kejelasan dan kesopanan bahasa kedinasan dokumen aktif lalu berikan rekomendasi kalimat yang lebih resmi.">
@@ -783,11 +797,14 @@ function initChatController(rootEl, config = {}) {
           </div>
           ${vaultItems.length > 0 ? `
             <div style="display:flex;flex-direction:column;gap:4px;">
-              ${vaultItems.map(v => `
-                <button type="button" class="cp-action-row-btn" data-tpl-prompt="Buatkan surat baru dengan mengacu pada struktur dan gaya template Gudang Surat berjudul '${esc(v.name || 'Template')}'.">
-                  ${uiIcon('doc', 14)} <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v.name || 'Dokumen Gudang')}</span>
+              ${vaultItems.map(v => {
+                const vLabel = v.title || v.name || 'Template';
+                return `
+                <button type="button" class="cp-action-row-btn" data-tpl-prompt="Buatkan surat baru dengan mengacu pada struktur dan gaya template Gudang Surat berjudul '${esc(vLabel)}'.">
+                  ${uiIcon('doc', 14)} <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(v.title || v.name || 'Dokumen Gudang')}</span>
                 </button>
-              `).join('')}
+              `;
+              }).join('')}
             </div>
           ` : '<div style="font-size:12px;color:#64748B;">Belum ada arsip di Gudang Surat.</div>'}
         </div>
@@ -927,6 +944,18 @@ function initChatController(rootEl, config = {}) {
             </div>
             ${diffHtml}
           `;
+        } else if (status === 'no_changes') {
+          actionBarHtml = `
+            <div class="aichat-action-bar">
+              <span class="aichat-neutral-pill">${uiIcon('info', 13)} Tidak ada perubahan dokumen</span>
+            </div>
+          `;
+        } else if (status === 'rejected') {
+          actionBarHtml = `
+            <div class="aichat-action-bar">
+              <span class="aichat-muted-pill">${uiIcon('close', 13)} Ditolak</span>
+            </div>
+          `;
         } else {
           actionBarHtml = `
             <div class="aichat-action-bar">
@@ -988,12 +1017,22 @@ function initChatController(rootEl, config = {}) {
     });
 
     if (isGenerating) {
+      const progLabel = generationProgress?.label || 'AI sedang menganalisis konteks surat & menyusun respons...';
+      const progPct = Number.isFinite(generationProgress?.percent) ? Math.max(4, Math.min(100, generationProgress.percent)) : 0;
       parts.push(`
         <div class="aichat-msg-row is-assistant">
           <div class="aichat-avatar is-bot">${uiIcon('sparkle', 15)}</div>
           <div class="aichat-bubble is-assistant is-typing">
             <div class="aichat-typing-dots"><span></span><span></span><span></span></div>
-            <span class="aichat-typing-label">AI sedang menganalisis konteks surat &amp; menyusun respons...</span>
+            <div style="flex:1;min-width:0;">
+              <span class="aichat-typing-label" data-progress-label="1">${esc(progLabel)}</span>
+              ${progPct > 0 ? `
+                <div class="aichat-progress-wrap" style="margin-top:6px;">
+                  <div class="aichat-progress-track"><div class="aichat-progress-fill" data-progress-fill="1" style="width:${progPct}%;"></div></div>
+                  <span class="aichat-progress-pct" data-progress-pct="1">${progPct}%</span>
+                </div>
+              ` : ''}
+            </div>
             <button type="button" class="aichat-btn-stop" data-chat-act="abort">${uiIcon('stopSquare', 12)} Hentikan</button>
           </div>
         </div>
@@ -1122,13 +1161,60 @@ function initChatController(rootEl, config = {}) {
         ).join('')
       : '<option value="">Belum ada API aktif</option>';
 
-    const pendingAttHtml = pendingAttachments.length > 0
-      ? `<div class="aichat-pending-atts">${pendingAttachments.map(a => `
-          <span class="aichat-pending-chip">
-            ${a.previewDataUrl ? `<img class="aichat-pending-thumb" src="${esc(a.previewDataUrl)}" alt="${esc(a.name)}" />` : uiIcon('paperclip', 12)}
-            <span>${esc(a.name)} (${a.sizeKb} KB)</span>
-            <button type="button" data-remove-att="${esc(a.id)}" title="Hapus lampiran">${uiIcon('x', 11)}</button>
-          </span>`).join('')}</div>`
+    const renderVaultFolderPickerHtml = () => {
+      if (!vaultFolderPickerOpen) return '';
+      const gDocs = typeof store.getGeneralDocuments === 'function' ? store.getGeneralDocuments() : [];
+      const counts = new Map();
+      for (const d of gDocs) {
+        const fName = String(d?.folder || d?.category || 'Umum').trim();
+        counts.set(fName, (counts.get(fName) || 0) + 1);
+      }
+      const folderEntries = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], 'id'));
+      return `
+        <div class="aichat-vault-picker">
+          <div class="aichat-vault-picker-head">
+            <span>${uiIcon('archive', 13)} Pilih Folder Gudang Dokumen untuk Dianalisa AI</span>
+            <button type="button" data-chat-act="toggle-vault-folder-picker" title="Tutup">${uiIcon('x', 12)}</button>
+          </div>
+          ${gDocs.length === 0
+            ? '<div class="aichat-vault-picker-empty">Gudang Dokumen masih kosong. Silakan unggah berkas di tab Gudang Dokumen atau gunakan tombol Folder Lokal.</div>'
+            : `<div class="aichat-vault-picker-list">
+                <button type="button" class="aichat-vault-folder-item is-all" data-pick-vault-folder="__ALL__">
+                  <span>${uiIcon('layers', 13)} Semua Isi Gudang Dokumen</span>
+                  <span class="aichat-vault-count">${gDocs.length} berkas</span>
+                </button>
+                ${folderEntries.map(([fname, cnt]) => `
+                  <button type="button" class="aichat-vault-folder-item" data-pick-vault-folder="${esc(fname)}">
+                    <span>${uiIcon('vault', 13)} ${esc(fname)}</span>
+                    <span class="aichat-vault-count">${cnt} berkas</span>
+                  </button>
+                `).join('')}
+              </div>`}
+        </div>
+      `;
+    };
+
+    const isFolderBatch = Boolean(pendingFolderManifest) || pendingAttachments.length > 3;
+    const pendingAttHtml = (pendingAttachments.length > 0 || pendingFolderManifest)
+      ? `<div class="aichat-pending-atts">
+          ${isFolderBatch
+            ? `<span class="aichat-pending-chip is-folder" title="${esc((pendingFolderManifest?.treeLines || []).slice(0, 12).join('\n'))}">
+                ${uiIcon('vault', 12)}
+                <span>Folder: <strong>${esc(pendingFolderManifest?.folderName || 'Kumpulan Berkas')}</strong> &bull; ${pendingAttachments.length} berkas siap analisa</span>
+                <span class="aichat-att-ocr-badge is-done">${pendingFolderManifest?.source === 'vault_folder' ? 'Gudang OK' : 'Ekstrak OK'}</span>
+                <button type="button" data-clear-folder-atts="1" title="Bersihkan pilihan folder">${uiIcon('x', 11)}</button>
+              </span>`
+            : pendingAttachments.map(a => `
+              <span class="aichat-pending-chip" title="${esc(a.summaryLabel || a.name)}">
+                ${a.previewDataUrl ? `<img class="aichat-pending-thumb" src="${esc(a.previewDataUrl)}" alt="${esc(a.name)}" />` : uiIcon('paperclip', 12)}
+                <span>${esc(a.name)} (${a.sizeKb} KB)</span>
+                ${a.ocrText ? '<span class="aichat-att-ocr-badge is-done">OCR OK</span>' : (a.needsOcr ? '<span class="aichat-att-ocr-badge">Siap OCR</span>' : (a.extractedText ? '<span class="aichat-att-ocr-badge is-done">Teks OK</span>' : ''))}
+                <button type="button" data-remove-att="${esc(a.id)}" title="Hapus lampiran">${uiIcon('x', 11)}</button>
+              </span>`).join('')}
+          <button type="button" class="aichat-ocr-run-btn" data-chat-act="run-ocr" ${isGenerating ? 'disabled' : ''} title="Jalankan Pindai OCR Vision &amp; Ekstrak Teks Terstruktur">
+            ${uiIcon('scan', 12)} <span>Pindai OCR</span>
+          </button>
+        </div>`
       : '';
 
     const quickCardsHtml = CHAT_QUICK_TEMPLATES.map(t => `
@@ -1196,14 +1282,22 @@ function initChatController(rootEl, config = {}) {
                   ${templatesCollapsed ? '' : `<div class="aichat-tpl-grid">${quickCardsHtml}</div>`}
                 </div>
 
+                ${renderVaultFolderPickerHtml()}
                 ${pendingAttHtml}
 
                 <div class="aichat-composer-card">
-                  <input type="file" accept="image/*,application/pdf" class="hidden" data-chat-file="1" multiple>
-                  <button type="button" class="aichat-attach-btn" data-chat-act="attach" title="Lampirkan Foto Surat atau PDF" aria-label="Lampirkan berkas">
+                  <input type="file" accept="image/*,application/pdf,.pdf,.docx,.xlsx,.xls,.csv,.tsv,.pptx,.txt,.md,.json,.html" class="hidden" data-chat-file="1" multiple>
+                  <input type="file" webkitdirectory directory multiple class="hidden" data-chat-folder="1">
+                  <button type="button" class="aichat-attach-btn" data-chat-act="attach" title="Lampirkan Foto, PDF, Word, Excel, atau PPTX" aria-label="Lampirkan berkas">
                     ${uiIcon('paperclip', 16)}
                   </button>
-                  <textarea rows="1" class="aichat-input" data-chat-input="1" spellcheck="false" placeholder="Ketik perintah atau pertanyaan tentang surat sekolah..."></textarea>
+                  <button type="button" class="aichat-attach-btn" data-chat-act="attach-folder" title="Lampirkan Folder Lokal untuk Analisa Massal &amp; Laporan" aria-label="Lampirkan folder lokal">
+                    ${uiIcon('vault', 16)}
+                  </button>
+                  <button type="button" class="aichat-attach-btn ${vaultFolderPickerOpen ? 'is-active' : ''}" data-chat-act="toggle-vault-folder-picker" title="Muat Folder dari Gudang Dokumen" aria-label="Pilih folder Gudang Dokumen">
+                    ${uiIcon('archive', 16)}
+                  </button>
+                  <textarea rows="1" class="aichat-input" data-chat-input="1" spellcheck="false" placeholder="Ketik perintah surat, laporan (s.d. 100 hal.), atau analisa folder..."></textarea>
                   <button type="button" class="aichat-send-btn" data-chat-act="send" ${isGenerating ? 'disabled' : ''} title="Kirim Pesan (Enter)" aria-label="Kirim Pesan">
                     ${uiIcon('sendOut', 15)}
                   </button>
@@ -1317,18 +1411,26 @@ function initChatController(rootEl, config = {}) {
             </div>
 
             <div class="cp-composer-dock">
+              ${renderVaultFolderPickerHtml()}
               ${pendingAttHtml}
               <div class="cp-composer-box">
-                <input type="file" accept="image/*,application/pdf,.txt,.docx" class="hidden" data-chat-file="1" multiple>
+                <input type="file" accept="image/*,application/pdf,.pdf,.docx,.xlsx,.xls,.csv,.tsv,.pptx,.txt,.md,.json,.html" class="hidden" data-chat-file="1" multiple>
+                <input type="file" webkitdirectory directory multiple class="hidden" data-chat-folder="1">
                 <input type="file" accept="image/*" class="hidden" data-chat-image="1" multiple>
-                <button type="button" class="ws-icon-btn-sm" data-chat-act="attach" title="Lampirkan Berkas (PDF/Dokumen)" aria-label="Lampirkan Berkas">
+                <button type="button" class="ws-icon-btn-sm" data-chat-act="attach" title="Lampirkan Berkas (PDF/Word/Excel/PPTX/Gambar)" aria-label="Lampirkan Berkas">
                   ${uiIcon('paperclip', 15)}
                 </button>
                 <button type="button" class="ws-icon-btn-sm" data-chat-act="attach-img" title="Lampirkan Gambar / Foto" aria-label="Lampirkan Gambar">
                   ${uiIcon('image', 15)}
                 </button>
+                <button type="button" class="ws-icon-btn-sm" data-chat-act="attach-folder" title="Lampirkan Folder Lokal untuk Analisa Laporan" aria-label="Lampirkan Folder">
+                  ${uiIcon('vault', 15)}
+                </button>
+                <button type="button" class="ws-icon-btn-sm ${vaultFolderPickerOpen ? 'is-active' : ''}" data-chat-act="toggle-vault-folder-picker" title="Muat Folder dari Gudang Dokumen" aria-label="Folder Gudang">
+                  ${uiIcon('archive', 15)}
+                </button>
                 <textarea rows="2" class="cp-composer-input" data-chat-input="1" spellcheck="false"
-                  placeholder="${activeModeTab === 'create' ? 'Contoh: Buat surat keterangan siswa aktif...' : activeModeTab === 'analyze' ? 'Tanyakan analisis atau kelengkapan surat...' : 'Ketik instruksi edit atau rapikan dokumen...'}"></textarea>
+                  placeholder="${activeModeTab === 'create' ? 'Contoh: Buat surat atau proposal/laporan s.d. 100 hal...' : activeModeTab === 'analyze' ? 'Tanyakan analisis berkas/folder atau buat laporan...' : 'Ketik instruksi edit, hapus, atau rapikan dokumen...'}"></textarea>
                 ${isGenerating
                   ? `<button type="button" class="cp-stop-btn" data-chat-act="abort" title="Hentikan Generasi AI" aria-label="Hentikan">${uiIcon('stopSquare', 14)}</button>`
                   : `<button type="button" class="cp-send-btn" data-chat-act="send" title="Kirim ke AI Copilot (Enter)" aria-label="Kirim">${uiIcon('sendOut', 15)}</button>`}
@@ -1501,15 +1603,23 @@ function initChatController(rootEl, config = {}) {
           : (['smart_consult', 'consult', 'direct_apply'].includes(session?.aiInteractionMode) ? session.aiInteractionMode : 'smart_consult'));
     const effectiveMode = forceExecutionMode || defaultMode;
     const attachmentsToSend = [...pendingAttachments];
-    const attMeta = attachmentsToSend.map(({ id, name, mimeType, sizeKb }) => ({ id, name, mimeType, sizeKb }));
+    const folderManifestToSend = pendingFolderManifest;
+    const attMeta = attachmentsToSend.map(({ id, name, mimeType, sizeKb, kind, pageCount, extractionMethod, summaryLabel, needsOcr }) => ({
+      id, name, mimeType, sizeKb, kind, pageCount, extractionMethod, summaryLabel, needsOcr
+    }));
 
     if (inputEl && !overrideText) inputEl.value = '';
     pendingAttachments = [];
+    pendingFolderManifest = null;
+    vaultFolderPickerOpen = false;
+    generationProgress = null;
 
     const userMsg = store.appendChatMessage(session.id, {
       role: 'user',
-      text: text || `Tolong baca lampiran ${attMeta.map(a => a.name).join(', ')} dan buatkan ringkasan atau tindak lanjut suratnya.`,
-      attachments: attMeta
+      text: text || (folderManifestToSend
+        ? `Tolong analisa folder "${folderManifestToSend.folderName}" (${attMeta.length} berkas) dan buatkan laporan dokumen lengkap.`
+        : `Tolong baca lampiran ${attMeta.map(a => a.name).join(', ')} dan buatkan ringkasan atau tindak lanjut suratnya.`),
+      attachments: attMeta.slice(0, 8)
     });
 
     lastFailedPrompt = '';
@@ -1564,11 +1674,31 @@ function initChatController(rootEl, config = {}) {
           contextualMessage = `[KONTEKS: DATA INSTANSI AKTIF — ${activeDocEffectiveSchool?.schoolName || 'Sekolah'}, Kepsek: ${activeDocEffectiveSchool?.principalName || '-'}]\n${userMsg.text}`;
         } else if (activeContextScope === 'template') {
           const activeEntryVault = store.getActiveVaultEntry(config.editorKind === 'canvas' ? 'standard' : 'smart');
-          if (activeEntryVault?.name) {
-            contextualMessage = `[KONTEKS: TEMPLATE AKTIF "${activeEntryVault.name}"]\n${userMsg.text}`;
+          const activeVaultTitle = activeEntryVault?.title || activeEntryVault?.name;
+          if (activeVaultTitle) {
+            contextualMessage = `[KONTEKS: TEMPLATE AKTIF "${activeVaultTitle}"]\n${userMsg.text}`;
           }
         }
       }
+
+      const handleGenerationProgress = (prog) => {
+        if (!prog) return;
+        generationProgress = prog;
+        const lblEl = rootEl.querySelector('[data-progress-label="1"]');
+        const fillEl = rootEl.querySelector('[data-progress-fill="1"]');
+        const pctEl = rootEl.querySelector('[data-progress-pct="1"]');
+        if (lblEl && prog.label) {
+          lblEl.textContent = prog.label;
+          if (fillEl && Number.isFinite(prog.percent)) {
+            fillEl.style.width = `${Math.max(4, Math.min(100, prog.percent))}%`;
+          }
+          if (pctEl && Number.isFinite(prog.percent)) {
+            pctEl.textContent = `${Math.round(prog.percent)}%`;
+          }
+        } else {
+          renderAll();
+        }
+      };
 
       const res = await callAiChatTurn({
         conversationHistory: priorMsgs,
@@ -1580,7 +1710,10 @@ function initChatController(rootEl, config = {}) {
         preferredApiId: selectedApiId,
         attachments: attachmentsToSend.length > 0 ? attachmentsToSend : null,
         attachmentsMeta: attMeta,
+        folderManifest: folderManifestToSend,
         executionMode: effectiveMode,
+        activeModeTab: !isFull ? activeModeTab : '',
+        onProgress: handleGenerationProgress,
         signal: activeAbortController.signal
       });
 
@@ -1620,6 +1753,7 @@ function initChatController(rootEl, config = {}) {
       });
 
       isGenerating = false;
+      generationProgress = null;
       activeAbortController = null;
       renderAll();
 
@@ -1634,6 +1768,7 @@ function initChatController(rootEl, config = {}) {
       }
     } catch (err) {
       isGenerating = false;
+      generationProgress = null;
       const wasAborted = activeAbortController?.signal?.aborted || String(err?.message || '').includes('dibatalkan');
       activeAbortController = null;
       if (!wasAborted) {
@@ -1902,12 +2037,20 @@ function initChatController(rootEl, config = {}) {
     });
 
     const fileInput = rootEl.querySelector('[data-chat-file="1"]');
+    const folderInput = rootEl.querySelector('[data-chat-folder="1"]');
     const imgInput = rootEl.querySelector('[data-chat-image="1"]');
     rootEl.querySelector('[data-chat-act="attach"]')?.addEventListener('click', () => fileInput?.click());
+    rootEl.querySelector('[data-chat-act="attach-folder"]')?.addEventListener('click', () => folderInput?.click());
     rootEl.querySelector('[data-chat-act="attach-img"]')?.addEventListener('click', () => imgInput?.click());
+    rootEl.querySelectorAll('[data-chat-act="toggle-vault-folder-picker"]').forEach(btn => {
+      btn.onclick = () => {
+        vaultFolderPickerOpen = !vaultFolderPickerOpen;
+        renderAll();
+      };
+    });
 
     const handleAttachFiles = async (fileList, inputElRef) => {
-      const files = [...(fileList || [])].slice(0, 3);
+      const files = [...(fileList || [])].slice(0, 40);
       for (const f of files) {
         try {
           const att = await readFileAsAttachment(f);
@@ -1920,8 +2063,143 @@ function initChatController(rootEl, config = {}) {
       renderAll();
     };
 
+    const handleAttachFolder = async (fileList, inputElRef) => {
+      const files = [...(fileList || [])];
+      if (files.length === 0) return;
+      showToast(`Membaca folder (${files.length} item)...`, 'info');
+      try {
+        const res = await extractLocalFolderFiles(files, { maxFiles: 40 });
+        pendingAttachments = res.attachments;
+        pendingFolderManifest = res.folderManifest;
+        vaultFolderPickerOpen = false;
+        if (!isFull) {
+          activeContextScope = 'attached';
+          drawerContextMap.set(drawerKey, 'attached');
+        }
+        showToast(
+          `Folder "${res.folderManifest.folderName}" dimuat (${res.folderManifest.extractedCount} berkas siap dianalisa).`,
+          'success'
+        );
+      } catch (err) {
+        showToast(`Gagal membaca folder: ${err.message}`, 'error');
+      } finally {
+        if (inputElRef) inputElRef.value = '';
+        renderAll();
+      }
+    };
+
     fileInput?.addEventListener('change', (e) => handleAttachFiles(e.target.files, fileInput));
+    folderInput?.addEventListener('change', (e) => handleAttachFolder(e.target.files, folderInput));
     imgInput?.addEventListener('change', (e) => handleAttachFiles(e.target.files, imgInput));
+
+    rootEl.querySelectorAll('[data-pick-vault-folder]').forEach(btn => {
+      btn.onclick = async () => {
+        const folderName = btn.dataset.pickVaultFolder;
+        vaultFolderPickerOpen = false;
+        showToast(`Memuat folder Gudang "${folderName === '__ALL__' ? 'Semua Dokumen' : folderName}"...`, 'info');
+        try {
+          const res = await loadVaultFolderAttachments(folderName, {
+            storeRef: store,
+            fetchCloudFileFn: fetchGeneralDocFileCloud,
+            maxFiles: 25
+          });
+          if (res.attachments.length === 0) {
+            showToast('Tidak ada berkas di folder tersebut.', 'warning');
+          } else {
+            pendingAttachments = res.attachments;
+            pendingFolderManifest = res.folderManifest;
+            if (!isFull) {
+              activeContextScope = 'attached';
+              drawerContextMap.set(drawerKey, 'attached');
+            }
+            showToast(
+              `${res.attachments.length} berkas dari Gudang Dokumen siap dianalisa AI.`,
+              'success'
+            );
+          }
+        } catch (err) {
+          showToast(`Gagal memuat folder Gudang: ${err.message}`, 'error');
+        }
+        renderAll();
+      };
+    });
+
+    rootEl.querySelector('[data-clear-folder-atts="1"]')?.addEventListener('click', () => {
+      pendingAttachments = [];
+      pendingFolderManifest = null;
+      renderAll();
+    });
+
+    const runOcrOnPendingAttachments = async () => {
+      if (isGenerating) return;
+      if (pendingAttachments.length === 0) {
+        fileInput?.click();
+        showToast('Pilih foto, PDF, Word, Excel, atau PPTX untuk dipindai OCR terlebih dahulu.', 'info');
+        return;
+      }
+      const session = store.getActiveChatSession();
+      const targetAtts = [...pendingAttachments];
+      const attMeta = targetAtts.map(({ id, name, mimeType, sizeKb, kind, summaryLabel }) => ({ id, name, mimeType, sizeKb, kind, summaryLabel }));
+      store.appendChatMessage(session.id, {
+        role: 'user',
+        text: `Pindai OCR & analisa isi berkas terlampir: ${attMeta.map((a) => a.name).join(', ')}`,
+        attachments: attMeta
+      });
+      isGenerating = true;
+      activeAbortController = new AbortController();
+      renderAll();
+
+      try {
+        const selectedApiId = rootEl.querySelector('[data-chat-select="model"]')?.value || session.activeModelId || store.getActiveApi()?.id;
+        const ocrRes = await runAiDocumentOcr({
+          attachments: targetAtts,
+          preferredApiId: selectedApiId,
+          signal: activeAbortController.signal
+        });
+        for (const a of pendingAttachments) {
+          if (ocrRes.extractedText) {
+            a.ocrText = ocrRes.extractedText;
+            a.needsOcr = false;
+            a.summaryLabel = `${a.name} (OCR Selesai)`;
+          }
+        }
+        const checklist = [
+          ocrRes.documentType ? `Jenis: ${ocrRes.documentType}${ocrRes.title ? ` — ${ocrRes.title}` : ''}` : '',
+          ...(ocrRes.keyPoints || []).slice(0, 4),
+          ...(ocrRes.datesAndNumbers && ocrRes.datesAndNumbers.length > 0 ? [`Data Kunci: ${ocrRes.datesAndNumbers.slice(0, 4).join(' • ')}`] : []),
+          ocrRes.tablesSummary && ocrRes.tablesSummary !== '-' ? `Tabel: ${ocrRes.tablesSummary}` : ''
+        ].filter(Boolean);
+
+        const replyLines = [
+          ocrRes.summary || 'Pemindaian OCR dokumen selesai.',
+          ocrRes.extractedText ? `\n**Teks Hasil Pindai OCR:**\n${ocrRes.extractedText.slice(0, 2600)}${ocrRes.extractedText.length > 2600 ? '\n... (teks lengkap tersimpan di konteks lampiran untuk percakapan berikutnya)' : ''}` : ''
+        ].filter(Boolean).join('\n');
+
+        store.appendChatMessage(session.id, {
+          role: 'assistant',
+          text: replyLines,
+          checklist,
+          quickReplies: (ocrRes.suggestedActions && ocrRes.suggestedActions.length > 0
+            ? ocrRes.suggestedActions
+            : ['Buatkan surat balasan dari hasil OCR ini', 'Susun menjadi laporan/proposal lengkap', 'Ringkas menjadi poin rapat']
+          ).slice(0, 4),
+          modelLabel: 'Vision OCR'
+        });
+      } catch (err) {
+        store.appendChatMessage(session.id, {
+          role: 'assistant',
+          text: `Gagal memindai OCR: ${err.message}`,
+          isError: true
+        });
+      } finally {
+        isGenerating = false;
+        activeAbortController = null;
+        renderAll();
+      }
+    };
+
+    rootEl.querySelector('[data-chat-act="run-ocr"]')?.addEventListener('click', runOcrOnPendingAttachments);
+    rootEl.querySelector('[data-chat-act="run-ocr-smart"]')?.addEventListener('click', runOcrOnPendingAttachments);
 
     rootEl.querySelectorAll('[data-remove-att]').forEach(btn => {
       btn.onclick = () => {
@@ -2036,7 +2314,12 @@ function initChatController(rootEl, config = {}) {
  */
 export function renderAiChatWorkspace(container, options = {}) {
   if (!container) return null;
-  return initChatController(container, {
+  container.innerHTML = '';
+  const mountRoot = document.createElement('div');
+  mountRoot.className = 'aichat-mount-root';
+  mountRoot.style.cssText = 'width:100%;height:100%;min-height:0;display:flex;flex-direction:column;';
+  container.appendChild(mountRoot);
+  return initChatController(mountRoot, {
     mode: 'full',
     onOpenEditorTab: options.onNavigateTab,
     onOpenVault: () => options.onNavigateTab?.('vault')

@@ -312,8 +312,33 @@ function sanitizeAstNodes(nodes = [], mode = 'document') {
     if (!tag || DROP_WITH_CONTENT_TAGS.has(tag)) {
       continue;
     }
+    if (tag === 'font') {
+      const fontSizeMap = { '1': '8pt', '2': '10pt', '3': '12pt', '4': '14pt', '5': '18pt', '6': '24pt', '7': '36pt' };
+      const styleParts = [];
+      if (node.attrs?.face) styleParts.push(`font-family: ${String(node.attrs.face).replace(/[;"<>]/g, '').trim()}`);
+      if (node.attrs?.color) styleParts.push(`color: ${String(node.attrs.color).replace(/[;"<>]/g, '').trim()}`);
+      if (node.attrs?.size) {
+        const rawSize = String(node.attrs.size).trim();
+        const mappedSize = fontSizeMap[rawSize] || (/^\d+(?:\.\d+)?(?:pt|px)$/i.test(rawSize) ? rawSize : '');
+        if (mappedSize) styleParts.push(`font-size: ${mappedSize}`);
+      }
+      if (node.attrs?.style) styleParts.push(String(node.attrs.style));
+      const mergedAttrs = { ...node.attrs, style: styleParts.join('; ') };
+      delete mergedAttrs.face;
+      delete mergedAttrs.color;
+      delete mergedAttrs.size;
+      const attrs = sanitizeAttrsForTag('span', mergedAttrs, mode);
+      const children = sanitizeAstNodes(node.children || [], mode);
+      out.push({
+        type: 'element',
+        tag: 'span',
+        attrs,
+        children
+      });
+      continue;
+    }
     if (!ALLOWED_TAGS.has(tag)) {
-      // Unwrap tag tidak dikenal (mis. <o:p>, <font>, <section>) tanpa membuang teks amannya
+      // Unwrap tag tidak dikenal (mis. <o:p>, <section>) tanpa membuang teks amannya
       const unwrapped = sanitizeAstNodes(node.children || [], mode);
       out.push(...unwrapped);
       continue;

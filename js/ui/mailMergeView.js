@@ -109,7 +109,8 @@ import {
   cleanMailMergePerihal,
   buildMailMergeVerificationSummaryList,
   inspectCanvasTablesForAi,
-  stripUnauthorizedQrFromHtml
+  stripUnauthorizedQrFromHtml,
+  resolveUnitForRecipient
 } from '../letters/mailMerge.js';
 
 let cachedPreviewSampleQr = '';
@@ -138,7 +139,10 @@ function getDefaultDateIndonesian() {
 
 function getBatchAuthKey(session, units = []) {
   const sigCfg = normalizeSignatureConfig(session?.template?.signatureConfig);
-  return `${session?.activeSheetName || 's'}|${session?.startSequence || 1}|${session?.letterDateText || ''}|${session?.template?.signerRole || 'kepala_sekolah'}|${sigCfg.rightQrMode}|${units.map(u => u?.key || '').join(',')}`;
+  const rootProf = store.getState?.()?.schoolProfile || {};
+  const smkPat = resolveSchoolProfileForUnit('smk', rootProf, []).numberingPattern || '';
+  const smpPat = resolveSchoolProfileForUnit('smp', rootProf, []).numberingPattern || '';
+  return `${session?.activeSheetName || 's'}|${session?.startSequence || 1}|${session?.letterDateText || ''}|${session?.template?.signerRole || 'kepala_sekolah'}|${sigCfg.rightQrMode}|${smkPat}|${smpPat}|${units.map(u => u?.key || '').join(',')}`;
 }
 
 function isCurrentBatchAuthorized(session, units = []) {
@@ -379,12 +383,19 @@ async function authorizeBatchWithProgress(session, units, opts) {
         }
       );
 
-      if (!regResult.ok) {
+      if (!regResult.ok || regResult.registeredCount < toRegister.length) {
+        const regIdSet = new Set(Array.isArray(regResult.registeredIds) ? regResult.registeredIds : []);
+        toRegister.forEach(item => {
+          if (regIdSet.has(item.entry?.payload?.verificationId)) {
+            item.entry.registered = true;
+            session.qrCache.set(item.cacheKey, item.entry);
+          }
+        });
         await progress.fail(
-          `Gagal mendaftarkan pengesahan QR ke server (${regResult.error || 'offline'}). Barcode belum diaktifkan agar data tetap valid.`,
+          `Sebagian/seluruh pengesahan QR gagal didaftarkan (${regResult.registeredCount || 0}/${toRegister.length}: ${regResult.error || 'offline'}). Barcode belum diaktifkan agar data tetap valid.`,
           2
         );
-        showToast(`Pengesahan QR gagal: ${regResult.error || 'server tidak terjangkau'}`, 'error');
+        showToast(`Pengesahan QR gagal (${regResult.registeredCount || 0}/${toRegister.length}): ${regResult.error || 'server tidak terjangkau'}`, 'error');
         return { ok: false, error: regResult.error || 'cloud_error' };
       }
 
@@ -502,8 +513,10 @@ function materializeStructuredPresetToCanvas(session) {
 
   if (hadDynamicTable) {
     const idxSig = (placeholderModel.blocks || []).findIndex(b => b?.type === 'letterSignature');
-    const closingStart = Math.max(2, idxSig - 1);
-    placeholderModel.blocks.splice(closingStart > 2 ? 3 : 2, 0, {
+    const openCount = String(tpl.openingText || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).length;
+    const desiredIdx = 2 + Math.max(1, openCount);
+    const insertIdx = idxSig >= 0 ? Math.min(idxSig, desiredIdx) : Math.min(placeholderModel.blocks.length, desiredIdx);
+    placeholderModel.blocks.splice(insertIdx, 0, {
       type: 'paragraph',
       runs: [{ text: '[[TABEL_MAIL_MERGE]]' }]
     });
@@ -642,6 +655,10 @@ function countWordsInTemplate(tpl) {
 
 export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
   if (!container) return;
+  if (typeof container.__mmCleanup === 'function') {
+    try { container.__mmCleanup(); } catch {}
+    container.__mmCleanup = null;
+  }
   const session = getSession();
   let cleanupFloatingToolbar = null;
   let globalOutsideClickHandler = null;
@@ -656,6 +673,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
       globalOutsideClickHandler = null;
     }
   };
+  container.__mmCleanup = cleanupGlobalHooks;
 
   // Pastikan template sudah menjadi editable canvas & fieldMappings tersinkron pada muat awal
   materializeStructuredPresetToCanvas(session);
@@ -990,15 +1008,28 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
           verificationEntry: isAuthorized ? (verificationEntries[idx] || null) : null
         });
         const effSetup = built.pageSetup || pageSetup;
+        const baseRecSchool = built.resolvedSchool || built.docModel?.letterData?.schoolProfile || opts.schoolProfile || {};
+        const resolvedKopImg = baseRecSchool.kopImage
+          || built.envelope?.documentSnapshot?.letterData?.kopImage
+          || session.template?.sourceKopImage
+          || DEFAULT_KOP_DATA_URL;
+        const effSchool = { ...baseRecSchool, kopImage: resolvedKopImg };
         let model = built.docModel || null;
         if (!model && Array.isArray(built.mergedPages) && built.mergedPages.length > 0) {
           model = buildDocModelFromSmartPagesData({
             pages: built.mergedPages,
-            schoolProfile: built.resolvedSchool || opts.schoolProfile || {},
+            schoolProfile: effSchool,
             letterOptions: effSetup
           });
         }
         if (model && Array.isArray(model.blocks) && model.blocks.length > 0) {
+          const kopBlk = model.blocks.find(b => b?.type === 'letterKop');
+          if (kopBlk) {
+            if (!kopBlk.image && resolvedKopImg) kopBlk.image = resolvedKopImg;
+            kopBlk.school = kopBlk.school ? { ...effSchool, ...kopBlk.school, kopImage: kopBlk.image || resolvedKopImg } : effSchool;
+          } else if (effSetup.showKop !== false && resolvedKopImg) {
+            model.blocks.unshift({ type: 'letterKop', school: effSchool, image: resolvedKopImg });
+          }
           const qrEntry = isAuthorized ? (verificationEntries[idx] || null) : null;
           const sigCfgPdf = normalizeSignatureConfig(session.template?.signatureConfig);
           const effectiveSigMode = (isAuthorized && qrEntry?.qrDataUrl)
@@ -1015,7 +1046,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
               lineHeight: effSetup.lineHeight || pageSetup.lineHeight,
               qrDataUrl: (isAuthorized && qrEntry?.qrDataUrl) ? qrEntry.qrDataUrl : '',
               signatureMode: effectiveSigMode,
-              schoolProfile: built.resolvedSchool || model.letterData?.schoolProfile || opts.schoolProfile || {}
+              schoolProfile: effSchool
             }
           });
         }
@@ -1077,15 +1108,28 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
           verificationEntry: isAuthorized ? (verificationEntries[idx] || null) : null
         });
         const effSetup = built.pageSetup || pageSetup;
+        const baseRecSchool = built.resolvedSchool || built.docModel?.letterData?.schoolProfile || opts.schoolProfile || {};
+        const resolvedKopImg = baseRecSchool.kopImage
+          || built.envelope?.documentSnapshot?.letterData?.kopImage
+          || session.template?.sourceKopImage
+          || DEFAULT_KOP_DATA_URL;
+        const effSchool = { ...baseRecSchool, kopImage: resolvedKopImg };
         let model = built.docModel || null;
         if (!model && Array.isArray(built.mergedPages) && built.mergedPages.length > 0) {
           model = buildDocModelFromSmartPagesData({
             pages: built.mergedPages,
-            schoolProfile: built.resolvedSchool || opts.schoolProfile || {},
+            schoolProfile: effSchool,
             letterOptions: effSetup
           });
         }
         if (model && Array.isArray(model.blocks) && model.blocks.length > 0) {
+          const kopBlk = model.blocks.find(b => b?.type === 'letterKop');
+          if (kopBlk) {
+            if (!kopBlk.image && resolvedKopImg) kopBlk.image = resolvedKopImg;
+            kopBlk.school = kopBlk.school ? { ...effSchool, ...kopBlk.school, kopImage: kopBlk.image || resolvedKopImg } : effSchool;
+          } else if (effSetup.showKop !== false && resolvedKopImg) {
+            model.blocks.unshift({ type: 'letterKop', school: effSchool, image: resolvedKopImg });
+          }
           const qrEntry = isAuthorized ? (verificationEntries[idx] || null) : null;
           const effectiveSigMode = (isAuthorized && qrEntry?.qrDataUrl)
             ? 'qr'
@@ -1113,7 +1157,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
               lineHeight: effSetup.lineHeight || pageSetup.lineHeight,
               qrDataUrl: (isAuthorized && qrEntry?.qrDataUrl) ? qrEntry.qrDataUrl : '',
               signatureMode: effectiveSigMode,
-              schoolProfile: built.resolvedSchool || model.letterData?.schoolProfile || opts.schoolProfile || {}
+              schoolProfile: effSchool
             }
           });
         }
@@ -1504,7 +1548,18 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
       isAuthorized,
       verificationEntry: isAuthorized ? (verificationEntries[idx] || null) : null
     });
-    const docModel = built.docModel || buildRecipientDocModel(session.template, units[idx], idx, {
+    const cleanExportTpl = {
+      ...session.template,
+      ...(Array.isArray(session.template?.masterPages)
+        ? {
+            masterPages: session.template.masterPages.map(p => ({
+              ...p,
+              html: stripEditorPlaceholderSpans(p?.html || '<p><br></p>')
+            }))
+          }
+        : {})
+    };
+    const docModel = built.docModel || buildRecipientDocModel(cleanExportTpl, units[idx], idx, {
       ...opts,
       verificationEntry: isAuthorized ? (verificationEntries[idx] || null) : null
     });
@@ -1598,9 +1653,10 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
       }));
       const st = store.getState();
       const school = resolveSchoolProfileForUnit(unitId, st.schoolProfile || {}, st.kopGallery || []);
-      const docModel = buildDocModelFromSmartPagesData(cleanPages, {
+      const docModel = buildDocModelFromSmartPagesData({
+        pages: cleanPages,
         schoolProfile: school,
-        options: pageSetup,
+        letterOptions: pageSetup,
         meta: { title }
       });
 
@@ -1675,13 +1731,16 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
       }).join('');
 
       listEl.querySelectorAll('.mm-vp-pick').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const picked = vault.find(v => v.id === btn.dataset.id);
           if (!picked) return;
+          const hydrated = picked.hasExternalDetail
+            ? ((await store.hydrateVaultItemDetail(picked.id)) || picked)
+            : picked;
           try {
-            importDocumentToMailMergeSession({ sourceType: 'vault', vaultLetter: picked });
+            importDocumentToMailMergeSession({ sourceType: 'vault', vaultLetter: hydrated });
             overlay.remove();
-            showToast(`Template "${picked.title}" dimuat dari Gudang Surat.`, 'success');
+            showToast(`Template "${hydrated.title}" dimuat dari Gudang Surat.`, 'success');
             renderFull();
           } catch (err) {
             showToast(err.message || 'Gagal memuat template Gudang.', 'error');
@@ -2101,12 +2160,18 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
     const isAuthorized = isCurrentBatchAuthorized(session, units);
     const sigCfg = normalizeSignatureConfig(session.template.signatureConfig);
     const firstRow = units[0]?.primaryRow || {};
-    const sampleUnitId = session.template.unitMode === 'smp' ? 'smp' : 'smk';
+    const sampleUnitId = session.template.unitMode === 'smp'
+      ? 'smp'
+      : (session.template.unitMode === 'smk'
+        ? 'smk'
+        : (units[0] ? resolveUnitForRecipient(units[0], session.template, store.getActiveUnitId?.() || 'smk') : (store.getActiveUnitId?.() || 'smk')));
     const sampleSchool = resolveSchoolProfileForUnit(sampleUnitId, store.getState().schoolProfile || {}, store.getState().kopGallery || {});
     const sampleNomor = buildOrderedNomorSurat({
       typeCode: session.template.kodeJenisSurat || 'PBR',
       sequenceNumber: session.startSequence || 1,
-      schoolCode: sampleSchool.schoolCode || (sampleUnitId === 'smp' ? 'SMPITA' : 'SMKITA')
+      schoolCode: sampleSchool.schoolCode || (sampleUnitId === 'smp' ? 'SMPITA' : 'SMKITA'),
+      numberingPattern: sampleSchool.numberingPattern || '',
+      numberingPatternCustomized: Boolean(sampleSchool.numberingPatternCustomized)
     });
 
     let selectedFormat = 'combined-docx';
@@ -2407,7 +2472,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
           <div class="mm-insp-label">Preset Cepat Mail Merge</div>
           <div class="mm-preset-list">
             ${Object.values(MAIL_MERGE_PRESETS).map(pr => `
-              <button type="button" class="mm-preset-row-btn ${tpl.presetId === pr.presetId ? 'is-active' : ''}" data-insp-preset="${esc(pr.presetId)}">
+              <button type="button" class="mm-preset-row-btn ${tpl.id === pr.id ? 'is-active' : ''}" data-insp-preset="${esc(pr.id)}">
                 <strong>${esc(pr.name)}</strong>
                 <small>${esc(pr.description)}</small>
               </button>
@@ -2692,13 +2757,26 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
         ` : ''}
       `;
     } else if (active === 'numbering') {
-      const targetUnit = tpl.unitMode === 'smp' ? 'smp' : 'smk';
-      const resolvedSchool = resolveSchoolProfileForUnit(targetUnit, store.getState().schoolProfile || {}, store.getState().kopGallery || []);
+      const rootSchoolProfile = store.getState().schoolProfile || {};
+      const kopGalleryList = store.getState().kopGallery || [];
+      const activePreviewUnit = units[session.previewIndex] || units[0] || null;
+      const targetUnit = tpl.unitMode === 'smp'
+        ? 'smp'
+        : (tpl.unitMode === 'smk'
+          ? 'smk'
+          : (activePreviewUnit
+            ? resolveUnitForRecipient(activePreviewUnit, tpl, store.getActiveUnitId?.() || 'smk')
+            : (store.getActiveUnitId?.() || 'smk')));
+      const resolvedSchool = resolveSchoolProfileForUnit(targetUnit, rootSchoolProfile, kopGalleryList);
+      const smkProf = resolveSchoolProfileForUnit('smk', rootSchoolProfile, kopGalleryList);
+      const smpProf = resolveSchoolProfileForUnit('smp', rootSchoolProfile, kopGalleryList);
       const startNum = Math.max(1, Number(session.startSequence) || 1);
       const previewNumbers = [0, 1, 2].map(offset => buildOrderedNomorSurat({
         typeCode: tpl.kodeJenisSurat || 'PBR',
         sequenceNumber: startNum + offset,
-        schoolCode: resolvedSchool.schoolCode || (targetUnit === 'smp' ? 'SMPITA' : 'SMKITA')
+        schoolCode: resolvedSchool.schoolCode || (targetUnit === 'smp' ? 'SMPITA' : 'SMKITA'),
+        numberingPattern: resolvedSchool.numberingPattern || '',
+        numberingPatternCustomized: Boolean(resolvedSchool.numberingPatternCustomized)
       }));
       bodyHtml = `
         <div class="mm-insp-group">
@@ -2718,6 +2796,21 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
               <label class="mm-field-label">Tanggal Surat</label>
               <input type="text" id="mm-num-date" class="mm-input" value="${esc(session.letterDateText)}" />
             </div>
+          </div>
+        </div>
+        <div class="mm-insp-group">
+          <div class="mm-insp-label">Pola Aktif dari Profil &amp; Kop (${esc(targetUnit.toUpperCase())})</div>
+          <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:5px;padding:7px 9px;font-size:11px;color:#1E3A8A;display:flex;flex-direction:column;gap:4px;">
+            <div><strong>Aktif (${esc(resolvedSchool.schoolCode)}):</strong> <code style="word-break:break-all;">${esc(resolvedSchool.numberingPattern || '-')}</code></div>
+            ${tpl.unitMode === 'auto' ? `
+              <div style="font-size:10.5px;color:#3B82F6;border-top:1px dashed #BFDBFE;padding-top:3px;">
+                SMK: <code>${esc(smkProf.numberingPattern || '-')}</code><br/>
+                SMP: <code>${esc(smpProf.numberingPattern || '-')}</code>
+              </div>
+            ` : ''}
+            <button type="button" class="mm-btn mm-btn-xs mm-btn-secondary" id="mm-btn-open-numbering-settings" style="margin-top:2px;align-self:flex-start;">
+              ${uiIcon('sliders', 12)} <span>Ubah Pola di Profil &amp; Kop</span>
+            </button>
           </div>
         </div>
         <div class="mm-insp-group">
@@ -2777,7 +2870,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
           ${sigCfg.showLeftAdminSig ? `
             <div>
               <label class="mm-field-label">Jabatan Kiri</label>
-              <input type="text" id="mm-sig-left-role" class="mm-input" value="${esc(sigCfg.leftRoleLabel || 'Admin Keuangan')}" />
+              <input type="text" id="mm-sig-left-role" class="mm-input" value="${esc(sigCfg.leftTitle || 'Admin Keuangan')}" />
             </div>
             <div>
               <label class="mm-field-label">Nama Petugas Kiri</label>
@@ -3857,6 +3950,10 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
     };
 
     globalOutsideClickHandler = (e) => {
+      if (!container.isConnected || !container.querySelector('.mm-workspace')) {
+        cleanupGlobalHooks();
+        return;
+      }
       if (!e.target.closest('#mm-run-split-wrap') && !e.target.closest('.mm-file-actions-row') && !e.target.closest('.mm-recipient-footer-btns') && !e.target.closest('.mm-field-bar-actions')) {
         closeAllPopovers();
       }
@@ -4425,7 +4522,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
     container.querySelector('#mm-btn-first-preview')?.addEventListener('click', () => jumpToPreview(0));
     container.querySelector('#mm-btn-prev-preview')?.addEventListener('click', () => jumpToPreview(session.previewIndex - 1));
     container.querySelector('#mm-btn-next-preview')?.addEventListener('click', () => jumpToPreview(session.previewIndex + 1));
-    container.querySelector('#mm-btn-last-preview')?.addEventListener('click', () => jumpToPreview(units.length - 1));
+    container.querySelector('#mm-btn-last-preview')?.addEventListener('click', () => jumpToPreview(Number.MAX_SAFE_INTEGER));
     container.querySelector('#mm-select-preview-unit')?.addEventListener('change', (e) => jumpToPreview(Number(e.target.value) || 0));
     container.querySelector('#mm-preview-jump')?.addEventListener('change', (e) => jumpToPreview((Number(e.target.value) || 1) - 1));
 
@@ -4721,6 +4818,10 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
         syncMasterCanvasSignature(session, { preserveLayout: true });
         renderFull();
       });
+      container.querySelector('#mm-btn-open-numbering-settings')?.addEventListener('click', () => {
+        if (typeof onNavigateTab === 'function') onNavigateTab('school');
+        else document.querySelector('.nav-tab[data-tab="school"]')?.click();
+      });
     } else if (active === 'signature') {
       const ensureSig = () => {
         session.template.signatureConfig = normalizeSignatureConfig(session.template.signatureConfig);
@@ -4755,7 +4856,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
         renderFull();
       });
       container.querySelector('#mm-sig-left-role')?.addEventListener('change', (e) => {
-        ensureSig().leftRoleLabel = e.target.value;
+        ensureSig().leftTitle = e.target.value;
         syncMasterCanvasSignature(session, { preserveLayout: true });
         renderCenterDocumentStage(sheet, validation);
       });

@@ -14,7 +14,7 @@ ATURAN WAJIB:
 {
   "title": "Judul Singkat Dokumen",
   "letterTitle": "JUDUL SURAT RESMI (HURUF KAPITAL SEMUA)",
-  "kodeJenisSurat": "Kode Jenis Surat (UND / TU / KEP / KET / ST / PGL / PBR / PRM / DISP / BA / REK / PKL / KUR / KES)",
+  "kodeJenisSurat": "Kode Jenis Surat (UND / TU / KEP / KET / PIP / BEAS / MUT / PPDB / SKL / SKKB / ST / SPPD / GTK / PGL / SP / PBR / PRM / DISP / IZIN / BA / REK / PKL / KUR / KES / BOS / KEU / KWT / SAR / MOU / HUM / YYS / NOT / DH / SERT / LAP / PROP / SOP)",
   "nomorSurat": "Nomor Surat Lengkap sesuai jenisnya (mis. 050/UND.SMKITA/XI/2026 atau 050/TU.SMKITA/XI/2026 atau 050/KEP.SMKITA/XI/2026)",
   "tanggalSurat": "Tanggal Surat (mis. 14 November 2026)",
   "hideMetaRecipient": false,
@@ -188,7 +188,7 @@ ATURAN WAJIB:
 {
   "title": "Judul Singkat Dokumen",
   "letterTitle": "JUDUL SURAT RESMI (HURUF KAPITAL SEMUA, misal: SURAT PANGGILAN ORANG TUA SISWA)",
-  "kodeJenisSurat": "Kode Jenis Surat sesuai isi (UND / TU / KEP / KET / ST / PGL / PBR / PRM / DISP / BA / REK / PKL / KUR / KES)",
+  "kodeJenisSurat": "Kode Jenis Surat sesuai isi (UND / TU / KEP / KET / PIP / BEAS / MUT / PPDB / SKL / SKKB / ST / SPPD / GTK / PGL / SP / PBR / PRM / DISP / IZIN / BA / REK / PKL / KUR / KES / BOS / KEU / KWT / SAR / MOU / HUM / YYS / NOT / DH / SERT / LAP / PROP / SOP)",
   "nomorSurat": "Nomor Surat Lengkap dengan kode jenisnya (contoh: 050/UND.SMKITA/XI/2026, 050/TU.SMKITA/XI/2026, 050/KEP.SMKITA/XI/2026, 015/PGL.SMKITA/XI/2026)",
   "tanggalSurat": "Tempat & Tanggal Surat (misal: Garut, 14 November 2026)",
   "hideMetaRecipient": false,

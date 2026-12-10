@@ -8,6 +8,14 @@ import { DEFAULT_SCHOOL_PROFILE, getDefaultSchoolProfileForUnit, resolveSchoolPr
 import { DEFAULT_KOP_DATA_URL, getDefaultKopGalleryForUnit, sanitizeSvgKopDataUrl } from '../letters/defaultKop.js';
 import { processSignatureImageFile, sanitizeSignatureDataUrl } from '../letters/signatureMedia.js';
 import { matchTeachersInText } from '../letters/staffDirectory.js';
+import {
+  LETTER_TYPE_CODES,
+  LETTER_TYPE_GROUPS,
+  getNumberingPatternPresets,
+  getUnitAwarePrefix,
+  buildOrderedNomorSurat,
+  generateLetterNumber
+} from '../letters/numbering.js';
 import { buildSuratTugasSppdDocModel } from '../letters/templates/suratTugasSppd.js';
 import { docModelToSmartPages } from './smartWordCanvas.js';
 import { getStoredAuthToken, syncSimdikDirectoryCloud } from '../sync/workspaceClient.js';
@@ -18,6 +26,108 @@ let activeSchoolSubTab = 'profil';
 let editingSchoolUnitId = '';
 let staffSearchQuery = '';
 let editingStaffId = '';
+let letterCodeSearchQuery = '';
+let letterCodeActiveGroup = 'ALL';
+
+function renderNumberingLivePreviewHtml({ pattern = '', schoolCode = 'SMKITA', counter = 1 } = {}) {
+  const effectivePattern = String(pattern || '').trim() || `{kode}/{urut}/{jenis}.${schoolCode}/{bulanRomawi}/{tahun}`;
+  const sampleTypes = [
+    { code: 'PIP', label: 'PIP / Beasiswa' },
+    { code: 'UND', label: 'Undangan' },
+    { code: 'ST', label: 'Surat Tugas' },
+    { code: 'KEU', label: 'Keuangan / BOS' }
+  ];
+  return sampleTypes.map(item => {
+    const nomor = generateLetterNumber({
+      pattern: effectivePattern,
+      counter,
+      typeCode: item.code,
+      schoolCode
+    });
+    return `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 9px; background:#ffffff; border:1px solid #d1fae5; border-radius:6px;">
+        <span style="font-size:11px; font-weight:700; color:#065f46;">${escapeHtml(item.code)} <span style="font-weight:500; color:#64748b;">(${escapeHtml(item.label)})</span></span>
+        <code style="font-size:11px; font-weight:700; color:#0f172a; background:#f0fdf4; padding:2px 6px; border-radius:4px;">${escapeHtml(nomor)}</code>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderLetterCodeCatalogBodyHtml({
+  schoolCode = 'SMKITA',
+  counter = 1,
+  searchQuery = '',
+  activeGroup = 'ALL',
+  numberingPattern = '',
+  numberingPatternCustomized = false
+} = {}) {
+  const q = String(searchQuery || '').trim().toLowerCase();
+  const allItems = Object.values(LETTER_TYPE_CODES);
+  const filtered = allItems.filter(item => {
+    if (activeGroup !== 'ALL' && item.group !== activeGroup) return false;
+    if (!q) return true;
+    const prefix = getUnitAwarePrefix(item.code, schoolCode);
+    const haystack = `${item.code} ${prefix} ${item.label} ${item.defaultPerihal} ${item.group || ''}`.toLowerCase();
+    return haystack.includes(q);
+  });
+
+  if (!filtered.length) {
+    return `
+      <div style="padding:18px; text-align:center; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; color:#64748b; font-size:12.5px;">
+        Tidak ada kode surat yang cocok dengan pencarian "<strong>${escapeHtml(searchQuery)}</strong>".
+      </div>
+    `;
+  }
+
+  const orderedGroups = activeGroup === 'ALL'
+    ? LETTER_TYPE_GROUPS.filter(g => filtered.some(it => it.group === g))
+    : [activeGroup];
+  const ungrouped = filtered.filter(it => !LETTER_TYPE_GROUPS.includes(it.group));
+  if (ungrouped.length) orderedGroups.push('Lainnya');
+
+  return orderedGroups.map(groupName => {
+    const items = filtered.filter(it => (it.group || 'Lainnya') === groupName);
+    if (!items.length) return '';
+    return `
+      <div style="margin-bottom:12px;">
+        <div style="font-size:11px; font-weight:800; color:#1e40af; text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between;">
+          <span>${escapeHtml(groupName)}</span>
+          <span style="font-size:10.5px; font-weight:600; color:#64748b; text-transform:none;">${items.length} kode</span>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px;">
+          ${items.map(item => {
+            const prefix = getUnitAwarePrefix(item.code, schoolCode);
+            const sampleNomor = buildOrderedNomorSurat({
+              typeCode: item.code,
+              sequenceNumber: counter,
+              schoolCode,
+              numberingPattern,
+              numberingPatternCustomized
+            });
+            return `
+              <div style="background:#ffffff; border:1px solid #dbeafe; border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:5px; transition:border-color 0.15s;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                  <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+                    <span style="display:inline-flex; align-items:center; justify-content:center; padding:2px 7px; border-radius:5px; background:#eff6ff; border:1px solid #bfdbfe; color:#1d4ed8; font-family:monospace; font-size:11.5px; font-weight:800;">${escapeHtml(item.code)}</span>
+                    <span style="display:inline-flex; align-items:center; padding:2px 6px; border-radius:5px; background:#f1f5f9; color:#334155; font-family:monospace; font-size:10.5px; font-weight:700;" title="Kode Klasifikasi Arsip">Klas. ${escapeHtml(prefix)}</span>
+                  </div>
+                  <button type="button" class="btn-copy-sample-nomor" data-copy-sample-nomor="${escapeHtml(sampleNomor)}" title="Salin contoh nomor surat ${escapeHtml(item.code)}" style="border:1px solid #cbd5e1; background:#f8fafc; color:#334155; border-radius:5px; padding:2px 7px; font-size:10.5px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:3px;">
+                    ${uiIcon('copy', 11)}<span>Salin</span>
+                  </button>
+                </div>
+                <div style="font-size:12px; font-weight:700; color:#0f172a; line-height:1.35;">${escapeHtml(item.label.replace(/\s*\([^)]+\)$/, ''))}</div>
+                <div style="font-size:11px; color:#64748b; line-height:1.35;">Perihal: ${escapeHtml(item.defaultPerihal)}</div>
+                <div style="font-family:monospace; font-size:11px; font-weight:700; color:#047857; background:#f0fdf4; border:1px solid #dcfce7; border-radius:5px; padding:3px 7px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                  ${escapeHtml(sampleNomor)}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
 
 function renderDigitalSignatureCardHtml({
   kind = 'principal',
@@ -179,6 +289,11 @@ export function renderSchoolProfileView(container) {
       || `${t.name} ${t.role} ${t.unitHint}`.toLowerCase().includes(q)
     );
   })();
+  const activeSchoolCode = String(school.schoolCode || unitDefault.schoolCode || (isSmp ? 'SMPITA' : 'SMKITA')).toUpperCase();
+  const nextCounter = Math.max(1, Number(store.getState().lastLetterNumber || school.lastLetterNumber || 0) + 1);
+  const activeNumberingPattern = school.numberingPattern || unitDefault.numberingPattern || `{kode}/{urut}/{jenis}.${activeSchoolCode}/{bulanRomawi}/{tahun}`;
+  const patternPresets = getNumberingPatternPresets(activeSchoolCode);
+  const totalTypeCodesCount = Object.keys(LETTER_TYPE_CODES).length;
 
   container.innerHTML = `
     <div class="view-atmosphere">
@@ -368,7 +483,7 @@ export function renderSchoolProfileView(container) {
             <div style="display: flex; flex-direction: column; gap: 16px; min-width: 0;">
 
               <!-- KARTU 1: IDENTITAS SEKOLAH -->
-              <div class="ui-card school-subtab-card ${isVisibleForTab('profil')}" style="padding: 18px 20px;">
+              <div class="ui-card school-subtab-card ${isVisibleForTab('profil')}" data-subtabs="profil" style="padding: 18px 20px;">
                 <h3 style="font-size: 16px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; margin: 0 0 14px 0;">
                   <span style="color: #2563EB; display: inline-flex;">${SVG_INST_15}</span>
                   <span>Identitas Sekolah</span>
@@ -406,7 +521,7 @@ export function renderSchoolProfileView(container) {
               </div>
 
               <!-- KARTU 2: ALAMAT & KONTAK SEKOLAH -->
-              <div class="ui-card school-subtab-card ${isVisibleForTab('profil kontak')}" style="padding: 18px 20px;">
+              <div class="ui-card school-subtab-card ${isVisibleForTab('profil kontak')}" data-subtabs="profil kontak" style="padding: 18px 20px;">
                 <h3 style="font-size: 16px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; margin: 0 0 14px 0;">
                   <span style="color: #2563EB; display: inline-flex;">${SVG_GLOBE_16}</span>
                   <span>Alamat &amp; Kontak Sekolah</span>
@@ -426,7 +541,7 @@ export function renderSchoolProfileView(container) {
               </div>
 
               <!-- KARTU 3: INSTANSI PEMBINA & YAYASAN -->
-              <div class="ui-card school-subtab-card ${isVisibleForTab('instansi')}" style="padding: 18px 20px;">
+              <div class="ui-card school-subtab-card ${isVisibleForTab('instansi')}" data-subtabs="instansi" style="padding: 18px 20px;">
                 <h3 style="font-size: 16px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; margin: 0 0 14px 0;">
                   <span style="color: #2563EB; display: inline-flex;">${SVG_INST_15}</span>
                   <span>Instansi Pembina &amp; Yayasan Naungan</span>
@@ -441,7 +556,7 @@ export function renderSchoolProfileView(container) {
               </div>
 
               <!-- KARTU 4: PEJABAT PENANDATANGAN -->
-              <div class="ui-card school-subtab-card ${isVisibleForTab('pejabat')}" style="padding: 18px 20px;">
+              <div class="ui-card school-subtab-card ${isVisibleForTab('pejabat')}" data-subtabs="pejabat" style="padding: 18px 20px;">
                 <h3 style="font-size: 16px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; margin: 0 0 14px 0;">
                   <span style="color: #2563EB; display: inline-flex;">${SVG_USER_15}</span>
                   <span>Pejabat Penandatangan &amp; Pengesahan (Kepala Sekolah &amp; TU)</span>
@@ -510,32 +625,85 @@ export function renderSchoolProfileView(container) {
               </div>
 
               <!-- KARTU 5: POLA PENOMORAN & KODE JENIS SURAT -->
-              <div class="ui-card school-subtab-card ${isVisibleForTab('penomoran')}" style="padding: 18px 20px;">
-                <h3 style="font-size: 16px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; margin: 0 0 14px 0;">
-                  <span style="color: #2563EB; display: inline-flex;">${SVG_HASH_15}</span>
-                  <span>Format Penomoran &amp; Kode Jenis Surat</span>
-                </h3>
-
-                ${iconInput({ label: 'Pola Format Nomor Surat Otomatis', name: 'numberingPattern', value: school.numberingPattern || unitDefault.numberingPattern, icon: SVG_HASH_15, full: true })}
-                <div style="font-size: 11.5px; color: #64748b; margin-top: 6px;">
-                  Placeholder tersedia: <code>{urut}</code>, <code>{kode}</code>, <code>{jenis}</code>, <code>{bulanRomawi}</code>, <code>{tahun}</code>
+              <div class="ui-card school-subtab-card ${isVisibleForTab('penomoran')}" data-subtabs="penomoran" style="padding: 18px 20px;">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:14px;">
+                  <h3 style="font-size: 16px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; margin: 0;">
+                    <span style="color: #2563EB; display: inline-flex;">${SVG_HASH_15}</span>
+                    <span>Format Penomoran &amp; Kode Jenis Surat</span>
+                  </h3>
+                  <span style="font-size:11px; font-weight:700; color:#1d4ed8; background:#eff6ff; border:1px solid #bfdbfe; padding:3px 9px; border-radius:999px;">
+                    ${totalTypeCodesCount} Kode Jenis Baku • Unit ${escapeHtml(activeSchoolCode)}
+                  </span>
                 </div>
 
-                <div style="margin-top: 12px; background: #E8F0FF; border: 1px solid #BFDBFE; border-radius: 6px; padding: 12px 14px; font-size: 12px; color: #1E40AF; line-height: 1.65;">
-                  <strong>Kode Jenis Surat Otomatis (AI Copilot &amp; Lembar Kerja):</strong><br>
-                  • <code>UND</code> (Undangan) &nbsp;|&nbsp;
-                  • <code>TU</code> (Tata Usaha) &nbsp;|&nbsp;
-                  • <code>KEP</code> (Kepala Sekolah / SK) &nbsp;|&nbsp;
-                  • <code>KET</code> (Keterangan)<br>
-                  • <code>ST</code> (Surat Tugas) &nbsp;|&nbsp;
-                  • <code>PGL</code> (Panggilan Ortu) &nbsp;|&nbsp;
-                  • <code>PBR</code> (Pemberitahuan) &nbsp;|&nbsp;
-                  • <code>PRM</code> (Permohonan)<br>
-                  • <code>DISP</code> (Dispensasi) &nbsp;|&nbsp;
-                  • <code>BA</code> (Berita Acara) &nbsp;|&nbsp;
-                  • <code>PKL</code> (Prakerin) &nbsp;|&nbsp;
-                  • <code>KUR</code> (Kurikulum) &nbsp;|&nbsp;
-                  • <code>KES</code> (Kesiswaan)
+                ${iconInput({ label: 'Pola Format Nomor Surat Otomatis', name: 'numberingPattern', value: activeNumberingPattern, icon: SVG_HASH_15, full: true })}
+                <div style="font-size: 11.5px; color: #64748b; margin-top: 6px; line-height: 1.5;">
+                  Placeholder tersedia: <code>{urut}</code>, <code>{kode}</code>, <code>{jenis}</code>, <code>{school}</code>, <code>{bulanRomawi}</code>, <code>{bulan}</code>, <code>{tahun}</code>
+                </div>
+
+                <!-- PRESET POLA CEPAT -->
+                <div style="margin-top: 12px;">
+                  <div style="font-size: 11.5px; font-weight: 700; color: #334155; margin-bottom: 6px;">Preset Pola Penomoran (Klik untuk Terapkan):</div>
+                  <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                    ${patternPresets.map(p => {
+                      const isCurrent = activeNumberingPattern.trim() === p.pattern;
+                      return `
+                        <button type="button" class="btn btn-sm ${isCurrent ? 'btn-primary' : 'btn-secondary'}" data-apply-numbering-preset="${escapeHtml(p.pattern)}" title="${escapeHtml(p.description)}" style="font-size:11.5px; padding:5px 10px;">
+                          ${escapeHtml(p.label)}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+
+                <!-- PRATINJAU LANGSUNG -->
+                <div style="margin-top: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px;">
+                  <div style="font-size: 11.5px; font-weight: 800; color: #166534; margin-bottom: 7px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <span>Pratinjau Hasil Penomoran Otomatis (Unit ${escapeHtml(activeSchoolCode)})</span>
+                    <span style="font-weight:600; color:#15803d;">Urut #${String(nextCounter).padStart(3, '0')}</span>
+                  </div>
+                  <div id="numbering-pattern-live-preview" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:6px;">
+                    ${renderNumberingLivePreviewHtml({ pattern: activeNumberingPattern, schoolCode: activeSchoolCode, counter: nextCounter })}
+                  </div>
+                </div>
+
+                <!-- KATALOG LENGKAP KODE JENIS SURAT -->
+                <div style="margin-top: 14px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 9px; padding: 12px 14px;">
+                  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+                    <div>
+                      <div style="font-size: 13px; font-weight: 800; color: #1e3a8a;">Katalog Lengkap Kode Jenis Surat (${totalTypeCodesCount} Kode Resmi)</div>
+                      <div style="font-size: 11.5px; color: #3b82f6; margin-top: 2px;">Digunakan otomatis oleh AI Copilot, AI Asisten, Word Pro, Mail Merge, dan Gudang Surat (termasuk PIP, Mutasi, PPDB, SKL, BOS, &amp; Keuangan).</div>
+                    </div>
+                  </div>
+
+                  <div style="margin-bottom: 10px;">
+                    <input type="search" id="input-letter-code-search" class="icon-input-control" value="${escapeHtml(letterCodeSearchQuery)}" placeholder="Cari kode atau jenis surat, mis: PIP, Mutasi, PPDB, SKL, BOS, SPPD, MoU..." style="width:100%; background:#ffffff; border:1px solid #93c5fd; border-radius:7px; padding:8px 11px; font-size:12.5px;">
+                  </div>
+
+                  <div id="letter-code-group-pills" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+                    <button type="button" class="pill-tab btn-letter-group ${letterCodeActiveGroup === 'ALL' ? 'active' : ''}" data-letter-group="ALL" style="font-size:11px; padding:4px 10px;">
+                      Semua (${totalTypeCodesCount})
+                    </button>
+                    ${LETTER_TYPE_GROUPS.map(g => {
+                      const count = Object.values(LETTER_TYPE_CODES).filter(it => it.group === g).length;
+                      return `
+                        <button type="button" class="pill-tab btn-letter-group ${letterCodeActiveGroup === g ? 'active' : ''}" data-letter-group="${escapeHtml(g)}" style="font-size:11px; padding:4px 10px;">
+                          ${escapeHtml(g)} (${count})
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  <div id="letter-code-catalog-body" style="max-height: 460px; overflow-y: auto; padding-right: 4px;">
+                    ${renderLetterCodeCatalogBodyHtml({
+                      schoolCode: activeSchoolCode,
+                      counter: nextCounter,
+                      searchQuery: letterCodeSearchQuery,
+                      activeGroup: letterCodeActiveGroup,
+                      numberingPattern: activeNumberingPattern,
+                      numberingPatternCustomized: Boolean(school.numberingPatternCustomized)
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -641,10 +809,23 @@ export function renderSchoolProfileView(container) {
   });
 
   // Sub-tab switching without losing unsaved input values in DOM!
+  const applySchoolSubTabInPlace = (nextTab) => {
+    activeSchoolSubTab = nextTab || 'profil';
+    container.querySelectorAll('.btn-school-subtab').forEach(b => {
+      b.classList.toggle('active', (b.dataset.subtab || 'profil') === activeSchoolSubTab);
+    });
+    const staffPanel = container.querySelector('#staff-directory-panel');
+    const schoolForm = container.querySelector('#form-school-profile');
+    if (staffPanel) staffPanel.classList.toggle('hidden', activeSchoolSubTab !== 'guru');
+    if (schoolForm) schoolForm.classList.toggle('hidden', activeSchoolSubTab === 'guru');
+    container.querySelectorAll('.school-subtab-card').forEach(card => {
+      const allowed = String(card.dataset.subtabs || '').split(/\s+/).filter(Boolean);
+      card.classList.toggle('hidden', !allowed.includes(activeSchoolSubTab));
+    });
+  };
   container.querySelectorAll('.btn-school-subtab').forEach(btn => {
     btn.addEventListener('click', () => {
-      activeSchoolSubTab = btn.dataset.subtab || 'profil';
-      renderSchoolProfileView(container);
+      applySchoolSubTabInPlace(btn.dataset.subtab || 'profil');
     });
   });
 
@@ -842,6 +1023,7 @@ export function renderSchoolProfileView(container) {
         defaultCopy.showKopLeftLogo = true;
         defaultCopy.showKopRightLogo = true;
         defaultCopy.showKopContact = true;
+        defaultCopy.numberingPatternCustomized = false;
         store.updateSchoolProfile(defaultCopy, activeUnitId);
         renderSchoolProfileView(container);
         showToast(`Profil ${unitLabel} dikembalikan ke pengaturan default.`, 'info');
@@ -928,10 +1110,107 @@ export function renderSchoolProfileView(container) {
   bindSignatureUploader('adminFinance', 'smk');
   bindSignatureUploader('adminFinance', 'smp');
 
+  // Live Preview & Katalog Kode Jenis Surat (Kartu 5)
+  let numberingPatternDirty = false;
+  const numberingInputEl = form?.querySelector('input[name="numberingPattern"]');
+  const livePreviewContainer = container.querySelector('#numbering-pattern-live-preview');
+  const letterCodeSearchEl = container.querySelector('#input-letter-code-search');
+  const letterCatalogBodyEl = container.querySelector('#letter-code-catalog-body');
+
+  const getCurrentCatalogPatternState = () => ({
+    numberingPattern: String(numberingInputEl?.value ?? activeNumberingPattern ?? '').trim(),
+    numberingPatternCustomized: Boolean(school.numberingPatternCustomized || numberingPatternDirty)
+  });
+
+  const refreshLetterCodeCatalog = () => {
+    if (!letterCatalogBodyEl) return;
+    const { numberingPattern: curPat, numberingPatternCustomized: curCust } = getCurrentCatalogPatternState();
+    letterCatalogBodyEl.innerHTML = renderLetterCodeCatalogBodyHtml({
+      schoolCode: activeSchoolCode,
+      counter: nextCounter,
+      searchQuery: letterCodeSearchQuery,
+      activeGroup: letterCodeActiveGroup,
+      numberingPattern: curPat,
+      numberingPatternCustomized: curCust
+    });
+  };
+
+  const refreshNumberingPreview = (rawPattern) => {
+    if (livePreviewContainer) {
+      livePreviewContainer.innerHTML = renderNumberingLivePreviewHtml({
+        pattern: rawPattern,
+        schoolCode: activeSchoolCode,
+        counter: nextCounter
+      });
+    }
+    refreshLetterCodeCatalog();
+  };
+
+  if (numberingInputEl) {
+    numberingInputEl.addEventListener('input', () => {
+      numberingPatternDirty = true;
+      refreshNumberingPreview(numberingInputEl.value);
+    });
+  }
+  container.querySelectorAll('[data-apply-numbering-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextPattern = btn.dataset.applyNumberingPreset || '';
+      if (!nextPattern) return;
+      numberingPatternDirty = true;
+      if (numberingInputEl) {
+        numberingInputEl.value = nextPattern;
+        numberingInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        refreshNumberingPreview(nextPattern);
+      }
+      container.querySelectorAll('[data-apply-numbering-preset]').forEach(b => {
+        const isSelected = (b.dataset.applyNumberingPreset || '') === nextPattern;
+        b.classList.toggle('btn-primary', isSelected);
+        b.classList.toggle('btn-secondary', !isSelected);
+      });
+      showToast('Pola penomoran diterapkan ke form. Klik "Simpan Perubahan" untuk menyimpan permanen.', 'info');
+    });
+  });
+
+  if (letterCodeSearchEl) {
+    letterCodeSearchEl.addEventListener('input', () => {
+      letterCodeSearchQuery = letterCodeSearchEl.value || '';
+      refreshLetterCodeCatalog();
+    });
+  }
+  container.querySelectorAll('[data-letter-group]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      letterCodeActiveGroup = btn.dataset.letterGroup || 'ALL';
+      container.querySelectorAll('[data-letter-group]').forEach(b => {
+        b.classList.toggle('active', (b.dataset.letterGroup || 'ALL') === letterCodeActiveGroup);
+      });
+      refreshLetterCodeCatalog();
+    });
+  });
+  if (letterCatalogBodyEl) {
+    letterCatalogBodyEl.addEventListener('click', async (ev) => {
+      const copyBtn = ev.target?.closest?.('[data-copy-sample-nomor]');
+      if (!copyBtn) return;
+      const sample = copyBtn.dataset.copySampleNomor || '';
+      if (!sample) return;
+      try {
+        await navigator.clipboard.writeText(sample);
+        showToast(`✓ Contoh nomor "${sample}" disalin.`, 'success');
+      } catch {
+        showToast(`Contoh nomor: ${sample}`, 'info');
+      }
+    });
+  }
+
   // Form submit handling
   form.onsubmit = (e) => {
     e.preventDefault();
     const updated = collectFormFieldsDraft(form);
+    updated.numberingPatternCustomized = Boolean(
+      school.numberingPatternCustomized
+      || numberingPatternDirty
+      || (updated.numberingPattern && updated.numberingPattern !== unitDefault.numberingPattern)
+    );
     store.updateSchoolProfile(updated, activeUnitId);
     renderSchoolProfileView(container);
     showToast(`Profil ${isSmp ? 'SMP IT Al-Hawari - Cibiuk' : 'SMK IT Al-Hawari'} dan kop surat berhasil disimpan permanen.`, 'success');

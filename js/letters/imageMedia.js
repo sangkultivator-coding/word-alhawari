@@ -3,6 +3,8 @@
  * used across AI Chat attachments, Word Pro, and Lembar Kerja.
  */
 
+import { sanitizeSvgKopDataUrl } from './defaultKop.js';
+
 export const DOC_PRINTABLE_WIDTH_CM = 16.2;
 export const IMAGE_MAX_DIMENSION_PX = 1400;
 
@@ -16,21 +18,75 @@ export function isSupportedImageDataUrl(src = '') {
 }
 
 const rasterSvgCache = new Map();
+const pdfRasterCache = new Map();
+
+function decodeSvgDataUrlToXml(src = '') {
+  const commaIdx = src.indexOf(',');
+  if (commaIdx === -1) return '';
+  const meta = src.slice(0, commaIdx).toLowerCase();
+  const payload = src.slice(commaIdx + 1);
+  if (meta.includes(';base64')) {
+    try {
+      if (typeof atob === 'function') return atob(payload.replace(/\s+/g, ''));
+      if (typeof Buffer !== 'undefined') return Buffer.from(payload.replace(/\s+/g, ''), 'base64').toString('utf8');
+    } catch {
+      return '';
+    }
+  }
+  try {
+    return decodeURIComponent(payload);
+  } catch {
+    return payload;
+  }
+}
+
+async function loadImageElementWithSvgFallback(rawSrc = '') {
+  const cleanSrc = /^data:image\/svg\+xml/i.test(rawSrc) ? sanitizeSvgKopDataUrl(rawSrc) : rawSrc;
+  const loadOnce = (url, { crossOriginAnon = false } = {}) => new Promise((resolve, reject) => {
+    if (typeof Image === 'undefined') {
+      reject(new Error('Image API tidak tersedia.'));
+      return;
+    }
+    const img = new Image();
+    if (crossOriginAnon || /^https?:/i.test(url)) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Gambar tidak valid atau gagal dimuat.'));
+    img.src = url;
+  });
+
+  try {
+    return await loadOnce(cleanSrc);
+  } catch (err) {
+    if (/^data:image\/svg\+xml/i.test(cleanSrc) && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+      const svgXml = decodeSvgDataUrlToXml(cleanSrc);
+      if (svgXml) {
+        const blob = new Blob([svgXml], { type: 'image/svg+xml;charset=utf-8' });
+        const blobUrl = URL.createObjectURL(blob);
+        try {
+          return await loadOnce(blobUrl);
+        } finally {
+          try { URL.revokeObjectURL(blobUrl); } catch {}
+        }
+      }
+    }
+    throw err;
+  }
+}
 
 /**
- * Mengonversi Data URL SVG (Kop Surat bawaan/galeri) menjadi PNG Data URL resolusi tinggi (1800px)
+ * Mengonversi Data URL SVG (Kop Surat bawaan/galeri) menjadi PNG/JPEG Data URL resolusi tinggi (1800px)
  * agar terbawa utuh ke file Microsoft Word (.docx) maupun ekspor PDF tanpa kehilangan logo atau garis ganda.
  */
-export async function ensureRasterImageDataUrl(src = '', { widthPx = 1800, heightPx = 360 } = {}) {
+export async function ensureRasterImageDataUrl(src = '', { widthPx = 1800, heightPx = 360, format = 'png', quality = 0.92 } = {}) {
   const raw = String(src || '').trim();
   if (!raw) return '';
   if (/^data:image\/(?:png|jpe?g|webp|gif|bmp);/i.test(raw)) {
     return raw;
   }
-  if (!raw.startsWith('data:image/svg+xml')) {
+  if (!/^data:image\/svg\+xml/i.test(raw)) {
     return raw;
   }
-  const cacheKey = `${raw}|${widthPx}x${heightPx}`;
+  const cacheKey = `${raw}|${widthPx}x${heightPx}|${format}|${quality}`;
   if (rasterSvgCache.has(cacheKey)) {
     return rasterSvgCache.get(cacheKey);
   }
@@ -38,7 +94,7 @@ export async function ensureRasterImageDataUrl(src = '', { widthPx = 1800, heigh
     return raw;
   }
   try {
-    const img = await loadImageElement(raw);
+    const img = await loadImageElementWithSvgFallback(raw);
     const natW = Math.max(1, img.naturalWidth || widthPx);
     const natH = Math.max(1, img.naturalHeight || heightPx);
     const targetW = Math.max(600, Math.min(2400, Number(widthPx) || 1800));
@@ -51,13 +107,140 @@ export async function ensureRasterImageDataUrl(src = '', { widthPx = 1800, heigh
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.drawImage(img, 0, 0, targetW, targetH);
-    const pngUrl = canvas.toDataURL('image/png');
-    if (pngUrl && pngUrl.startsWith('data:image/png')) {
-      rasterSvgCache.set(cacheKey, pngUrl);
-      return pngUrl;
+    const isJpeg = String(format || 'png').toLowerCase() === 'jpeg';
+    const outUrl = isJpeg ? canvas.toDataURL('image/jpeg', quality) : canvas.toDataURL('image/png');
+    if (outUrl && (outUrl.startsWith('data:image/png') || outUrl.startsWith('data:image/jpeg'))) {
+      rasterSvgCache.set(cacheKey, outUrl);
+      return outUrl;
     }
   } catch {}
   return raw;
+}
+
+/**
+ * Mengonversi sumber gambar apa pun (SVG, WebP, GIF, BMP, PNG, CMYK JPEG, URL relatif/HTTPS)
+ * di main thread menjadi format raster paling aman untuk Vector PDF Web Worker:
+ * - preserveAlpha=false (Kop & foto): JPEG RGB baseline berlatar putih
+ * - preserveAlpha=true (TTD digital): PNG RGBA 8-bit non-interlaced
+ */
+export async function rasterizeImageForVectorPdf(src = '', {
+  preserveAlpha = false,
+  widthPx = 1800,
+  heightPx = 360,
+  quality = 0.92
+} = {}) {
+  const raw = String(src || '').trim();
+  if (!raw) return '';
+  const cacheKey = `${preserveAlpha ? 'rgba' : 'rgb'}|${widthPx}x${heightPx}|${quality}|${raw}`;
+  if (pdfRasterCache.has(cacheKey)) {
+    return pdfRasterCache.get(cacheKey);
+  }
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return raw;
+  }
+  try {
+    const img = await loadImageElementWithSvgFallback(raw);
+    const natW = Math.max(1, img.naturalWidth || img.width || widthPx || 600);
+    const natH = Math.max(1, img.naturalHeight || img.height || heightPx || 200);
+    const isSvg = /^data:image\/svg\+xml|\.svg(\?|$)/i.test(raw);
+    const maxW = Math.max(200, Math.min(2400, Number(widthPx) || 1800));
+    const scale = isSvg
+      ? (maxW / natW)
+      : (natW > maxW ? (maxW / natW) : 1);
+    const targetW = Math.max(1, Math.round(natW * scale));
+    const targetH = Math.max(1, Math.round(natH * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return raw;
+
+    let outUrl = '';
+    if (!preserveAlpha) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      outUrl = canvas.toDataURL('image/jpeg', quality);
+    } else {
+      ctx.clearRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      outUrl = canvas.toDataURL('image/png');
+    }
+
+    if (outUrl && /^data:image\/(?:png|jpeg);base64,/i.test(outUrl)) {
+      pdfRasterCache.set(cacheKey, outUrl);
+      return outUrl;
+    }
+  } catch {}
+  return raw;
+}
+
+/**
+ * Mempersiapkan seluruh aset gambar pada DocumentModel (Kop Surat, gambar inline, TTD)
+ * menjadi raster baseline RGB JPEG / RGBA PNG sebelum dikirim ke Web Worker PDF.
+ */
+export async function prepareDocModelForVectorPdfWorker(docModel = null) {
+  if (!docModel || typeof docModel !== 'object') return docModel;
+  const toOpaqueKop = (src) => rasterizeImageForVectorPdf(src, { preserveAlpha: false, widthPx: 1800, heightPx: 360 });
+  const toOpaquePhoto = (src) => rasterizeImageForVectorPdf(src, { preserveAlpha: false, widthPx: 1400, heightPx: 1400 });
+  const toAlphaSig = (src) => rasterizeImageForVectorPdf(src, { preserveAlpha: true, widthPx: 900, heightPx: 450 });
+
+  const rootKopCandidate = docModel.letterData?.kopImage || docModel.letterData?.schoolProfile?.kopImage || '';
+  const rootRasterKop = rootKopCandidate ? await toOpaqueKop(rootKopCandidate) : '';
+  const rootPrincipalSig = docModel.letterData?.schoolProfile?.principalSignatureImage
+    ? await toAlphaSig(docModel.letterData.schoolProfile.principalSignatureImage)
+    : '';
+  const rootAdminSig = docModel.letterData?.schoolProfile?.adminFinanceSignatureImage
+    ? await toAlphaSig(docModel.letterData.schoolProfile.adminFinanceSignatureImage)
+    : '';
+
+  const blocks = Array.isArray(docModel.blocks) ? docModel.blocks : [];
+  const nextBlocks = await Promise.all(blocks.map(async (b) => {
+    if (!b || typeof b !== 'object') return b;
+    if (b.type === 'letterKop') {
+      const candidateKop = b.image || b.school?.kopImage || rootRasterKop || rootKopCandidate || '';
+      const rasterKop = candidateKop ? await toOpaqueKop(candidateKop) : '';
+      const nextSchool = b.school ? { ...b.school, ...(rasterKop ? { kopImage: rasterKop } : {}) } : b.school;
+      return {
+        ...b,
+        ...(rasterKop ? { image: rasterKop } : {}),
+        ...(nextSchool ? { school: nextSchool } : {})
+      };
+    }
+    if (b.type === 'image' && b.src) {
+      const rasterSrc = await toOpaquePhoto(b.src);
+      return rasterSrc && rasterSrc !== b.src ? { ...b, src: rasterSrc } : b;
+    }
+    if (b.type === 'letterSignature' || b.type === 'signature') {
+      const nextLeft = b.leftSignatureImage ? await toAlphaSig(b.leftSignatureImage) : b.leftSignatureImage;
+      const nextRight = b.rightSignatureImage ? await toAlphaSig(b.rightSignatureImage) : b.rightSignatureImage;
+      const nextQr = b.qrImage ? await toOpaquePhoto(b.qrImage) : b.qrImage;
+      return {
+        ...b,
+        ...(nextLeft !== undefined ? { leftSignatureImage: nextLeft } : {}),
+        ...(nextRight !== undefined ? { rightSignatureImage: nextRight } : {}),
+        ...(nextQr !== undefined ? { qrImage: nextQr } : {})
+      };
+    }
+    return b;
+  }));
+
+  return {
+    ...docModel,
+    letterData: {
+      ...(docModel.letterData || {}),
+      ...(rootRasterKop ? { kopImage: rootRasterKop } : {}),
+      schoolProfile: docModel.letterData?.schoolProfile
+        ? {
+            ...docModel.letterData.schoolProfile,
+            ...(rootRasterKop ? { kopImage: rootRasterKop } : {}),
+            ...(rootPrincipalSig ? { principalSignatureImage: rootPrincipalSig } : {}),
+            ...(rootAdminSig ? { adminFinanceSignatureImage: rootAdminSig } : {})
+          }
+        : docModel.letterData?.schoolProfile
+    },
+    blocks: nextBlocks
+  };
 }
 
 /**

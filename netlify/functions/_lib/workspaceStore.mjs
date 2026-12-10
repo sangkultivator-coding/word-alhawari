@@ -32,6 +32,9 @@ export const BLOB_KEYS = Object.freeze({
   OUTGOING_PDF_PREFIX: 'out_pdf_',
   INCOMING_LIST: 'data_incoming_list',
   INCOMING_FILE_PREFIX: 'incoming_file_',
+  GENERAL_DOCS_LIST: 'data_general_docs_list',
+  GENERAL_DOC_FILE_PREFIX: 'general_doc_file_',
+  GENERAL_DOC_FOLDERS: 'data_general_doc_folders',
   DOC_DRAFTS: 'data_doc_drafts',
   SYNC_META: 'sync_meta'
 });
@@ -752,6 +755,24 @@ export async function claimNextOutgoingSequence(wsStore, outgoingList, year, pre
   return candidate;
 }
 
+export function normalizeStorageQuotaObj(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const limitBytes = Number(raw.limitBytes);
+  if (!Number.isFinite(limitBytes) || limitBytes <= 0) return null;
+  const usedBytes = Math.max(0, Number(raw.usedBytes) || 0);
+  const freeBytes = Number.isFinite(Number(raw.freeBytes))
+    ? Math.max(0, Number(raw.freeBytes))
+    : Math.max(0, limitBytes - usedBytes);
+  return {
+    limitBytes,
+    usedBytes,
+    freeBytes,
+    accountEmail: String(raw.accountEmail || '').trim(),
+    source: String(raw.source || 'drive_app').trim(),
+    fetchedAt: String(raw.fetchedAt || new Date().toISOString())
+  };
+}
+
 export async function getDriveConfigSafe(wsStore, env) {
   const stored = (await wsStore.get(BLOB_KEYS.DRIVE_CONFIG, { type: 'json' })) || {};
   const envUrl = getEnvValue(env, 'GAS_WEBHOOK_URL', '');
@@ -761,6 +782,7 @@ export async function getDriveConfigSafe(wsStore, env) {
   const webhookUrl = String(envUrl || stored.webhookUrl || '').trim();
   const webhookSecret = String(envSecret || stored.webhookSecret || '').trim();
   const rootFolderId = String(stored.rootFolderId || envRootId || '19nFdoJ4VOEgFmUe_heAFxoFEt-9U9Crw').trim();
+  const storageQuota = normalizeStorageQuotaObj(stored.storageQuota);
 
   return {
     internal: {
@@ -775,7 +797,8 @@ export async function getDriveConfigSafe(wsStore, env) {
       sheetUrl: stored.sheetUrl || '',
       lastSyncAt: stored.lastSyncAt || '',
       lastError: stored.lastError || '',
-      accountEmail: 'tuancraf1@gmail.com'
+      accountEmail: String(stored.accountEmail || storageQuota?.accountEmail || 'tuancraf1@gmail.com'),
+      storageQuota
     }
   };
 }
@@ -822,12 +845,15 @@ export async function callGasBridge(wsStore, env, action, payload = {}, fetchImp
       return { ok: false, error: errMsg, quotaExceeded, data: json };
     }
 
+    const normalizedQuota = normalizeStorageQuotaObj(json.storageQuota);
     await saveDriveStatusUpdate(wsStore, {
       rootFolderId: json.rootFolderId || internal.rootFolderId,
       rootFolderUrl: json.rootFolderUrl || '',
       sheetUrl: json.sheetUrl || '',
       lastSyncAt: json.syncedAt || new Date().toISOString(),
-      lastError: ''
+      lastError: '',
+      ...(normalizedQuota ? { storageQuota: normalizedQuota } : {}),
+      ...(normalizedQuota?.accountEmail ? { accountEmail: normalizedQuota.accountEmail } : {})
     });
 
     return { ok: true, data: json };
@@ -851,6 +877,8 @@ async function saveDriveStatusUpdate(wsStore, patch = {}) {
     if (patch.sheetUrl) next.sheetUrl = patch.sheetUrl;
     if (patch.lastSyncAt !== undefined) next.lastSyncAt = patch.lastSyncAt;
     if (patch.lastError !== undefined) next.lastError = patch.lastError;
+    if (patch.storageQuota !== undefined) next.storageQuota = patch.storageQuota;
+    if (patch.accountEmail) next.accountEmail = patch.accountEmail;
     await wsStore.setJSON(BLOB_KEYS.DRIVE_CONFIG, next);
   } catch {}
 }

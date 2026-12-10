@@ -1402,7 +1402,7 @@ function buildDynamicTableBlock(template = {}, unitObj = {}, systemVars = {}) {
   };
 }
 
-function resolveUnitForRecipient(unitObj = {}, template = {}, fallbackUnitId = 'smk') {
+export function resolveUnitForRecipient(unitObj = {}, template = {}, fallbackUnitId = 'smk') {
   const mode = String(template?.unitMode || 'auto').toLowerCase();
   if (mode === 'smp' || mode === 'smk') return mode;
 
@@ -1616,7 +1616,7 @@ export function normalizeSignatureConfig(raw = {}) {
     showLeftAdminSig: Boolean(src.showLeftAdminSig),
     useAdminSigImage: src.useAdminSigImage !== false,
     leftLead: String(src.leftLead ?? '').trim(),
-    leftTitle: String(src.leftTitle ?? '').trim(),
+    leftTitle: String(src.leftTitle ?? src.leftRoleLabel ?? '').trim(),
     leftName: String(src.leftName ?? '').trim(),
     leftNameCustom: Boolean(src.leftNameCustom),
     showRightKepsekSig: src.showRightKepsekSig !== false,
@@ -1693,6 +1693,94 @@ export function buildRecipientSignatureSpec(template = {}, resolvedSchool = {}, 
   };
 }
 
+function numberToIndonesianWords(n = 0) {
+  const num = Math.floor(Math.abs(Number(n) || 0));
+  if (num === 0) return 'nol';
+  const units = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+  const convert = (val) => {
+    if (val < 12) return units[val];
+    if (val < 20) return `${units[val - 10]} belas`;
+    if (val < 100) return `${units[Math.floor(val / 10)]} puluh${val % 10 ? ` ${convert(val % 10)}` : ''}`;
+    if (val < 200) return `seratus${val % 100 ? ` ${convert(val % 100)}` : ''}`;
+    if (val < 1000) return `${units[Math.floor(val / 100)]} ratus${val % 100 ? ` ${convert(val % 100)}` : ''}`;
+    if (val < 2000) return `seribu${val % 1000 ? ` ${convert(val % 1000)}` : ''}`;
+    if (val < 1000000) return `${convert(Math.floor(val / 1000))} ribu${val % 1000 ? ` ${convert(val % 1000)}` : ''}`;
+    if (val < 1000000000) return `${convert(Math.floor(val / 1000000))} juta${val % 1000000 ? ` ${convert(val % 1000000)}` : ''}`;
+    if (val < 1000000000000) return `${convert(Math.floor(val / 1000000000))} miliar${val % 1000000000 ? ` ${convert(val % 1000000000)}` : ''}`;
+    return `${convert(Math.floor(val / 1000000000000))} triliun${val % 1000000000000 ? ` ${convert(val % 1000000000000)}` : ''}`;
+  };
+  return convert(num).replace(/\s+/g, ' ').trim();
+}
+
+function buildRecipientSystemVars(template = {}, unitObj = {}, {
+  nomorSurat = '',
+  seqNum = 1,
+  formattedDate = '',
+  resolvedSchool = {},
+  targetUnitId = 'smk'
+} = {}) {
+  const seqStr = String(seqNum).padStart(3, '0');
+  const primaryRow = unitObj?.primaryRow || {};
+  const cfg = template?.tableConfig || {};
+  const baseVars = {
+    Nomor_Surat: nomorSurat,
+    Nomor_Urut: seqStr,
+    No_Urut: seqStr,
+    Tanggal_Surat: formattedDate,
+    Nama_Sekolah: resolvedSchool.schoolName || '',
+    Unit_Sekolah: targetUnitId.toUpperCase(),
+    Kepala_Sekolah: resolvedSchool.principalName || '',
+    Nama_Kepsek: resolvedSchool.principalName || '',
+    NIP_Kepsek: resolvedSchool.principalNip || '-',
+    Tata_Usaha: resolvedSchool.tuName || ''
+  };
+
+  let sumAmount = 0;
+  const parts = [];
+  if (cfg.mode === 'breakdown_rows' && Array.isArray(cfg.breakdownItems)) {
+    for (const item of cfg.breakdownItems) {
+      if (!item) continue;
+      const rawVal = item.field
+        ? resolveRowValue(primaryRow, item.field)
+        : renderTemplateText(item.valueTemplate || '', primaryRow, baseVars);
+      const numVal = parseNumericAmount(rawVal);
+      if (cfg.skipZeroOrEmpty !== false && (!rawVal || rawVal === '-' || (item.format === 'currency' && numVal === 0))) {
+        continue;
+      }
+      sumAmount += numVal;
+      const lbl = item.label || item.field || 'Item';
+      const valTxt = item.format === 'currency' ? formatCurrencyId(rawVal || 0) : (rawVal || '-');
+      parts.push(`${lbl}: ${valTxt}`);
+    }
+  } else if (cfg.mode === 'columns_grid' && Array.isArray(cfg.columns)) {
+    const unitRows = Array.isArray(unitObj?.rows) && unitObj.rows.length > 0 ? unitObj.rows : [primaryRow];
+    const numCol = cfg.columns.find(c => c.format === 'currency' || c.format === 'number' || c.isTotalTarget);
+    if (numCol) {
+      for (const r of unitRows) {
+        const tpl = numCol.valueTemplate || (numCol.field ? `{{${numCol.field}}}` : '');
+        sumAmount += parseNumericAmount(renderTemplateText(tpl, r, baseVars));
+      }
+    }
+  }
+
+  const explicitTotRaw = (cfg.totalField ? resolveRowValue(primaryRow, cfg.totalField) : '')
+    || resolveRowValue(primaryRow, 'Total_Tagihan')
+    || resolveRowValue(primaryRow, 'Total');
+  const explicitTotNum = parseNumericAmount(explicitTotRaw);
+  const effectiveTotalNum = explicitTotNum > 0 ? explicitTotNum : sumAmount;
+  const totalFormatted = formatCurrencyId(effectiveTotalNum);
+  const terbilangText = effectiveTotalNum > 0
+    ? `${numberToIndonesianWords(effectiveTotalNum)} rupiah`
+    : 'nol rupiah';
+
+  return {
+    ...baseVars,
+    Total_Tagihan: totalFormatted,
+    Total_Tagihan_Terbilang: terbilangText.charAt(0).toUpperCase() + terbilangText.slice(1),
+    Rincian_Tagihan_Teks: parts.length > 0 ? parts.join('; ') : `Total Tagihan: ${totalFormatted}`
+  };
+}
+
 function summarizeRecipientDetailsForQr(template = {}, unitObj = {}, renderedPages = [], systemVars = {}) {
   const primaryRow = unitObj?.primaryRow || {};
   // Jika tersedia renderedPages (canvas_html), ambil teks bersih dari tabel/paragraf penting
@@ -1753,17 +1841,22 @@ export function buildRecipientVerificationEntry(template = {}, unitObj = {}, row
   const schoolCode = getSchoolCodeFromProfile(resolvedSchool, targetUnitId);
   const typeCode = String(template.kodeJenisSurat || detectLetterTypeCode(`${template.letterTitle || ''} ${template.halTemplate || ''}`)).toUpperCase();
   const seqNum = Math.max(1, (Number(startSequence) || 1) + Number(rowIndex || 0));
-  const nomorSurat = buildOrderedNomorSurat({ typeCode, sequenceNumber: seqNum, schoolCode, date: d });
+  const nomorSurat = buildOrderedNomorSurat({
+    typeCode,
+    sequenceNumber: seqNum,
+    schoolCode,
+    date: d,
+    numberingPattern: resolvedSchool.numberingPattern || '',
+    numberingPatternCustomized: Boolean(resolvedSchool.numberingPatternCustomized)
+  });
 
-  const systemVars = {
-    Nomor_Surat: nomorSurat,
-    Nomor_Urut: String(seqNum).padStart(3, '0'),
-    Tanggal_Surat: formattedDate,
-    Nama_Sekolah: resolvedSchool.schoolName || '',
-    Unit_Sekolah: targetUnitId.toUpperCase(),
-    Kepala_Sekolah: resolvedSchool.principalName || '',
-    Tata_Usaha: resolvedSchool.tuName || ''
-  };
+  const systemVars = buildRecipientSystemVars(template, unitObj, {
+    nomorSurat,
+    seqNum,
+    formattedDate,
+    resolvedSchool,
+    targetUnitId
+  });
 
   const primaryRow = unitObj?.primaryRow || {};
   const recipientName = template.recipientField
@@ -2161,18 +2254,18 @@ export function renderHtmlTemplateForRecipient(template = {}, unitObj = {}, rowI
     typeCode,
     sequenceNumber: seqNum,
     schoolCode,
-    date: d
+    date: d,
+    numberingPattern: resolvedSchool.numberingPattern || '',
+    numberingPatternCustomized: Boolean(resolvedSchool.numberingPatternCustomized)
   });
 
-  const systemVars = {
-    Nomor_Surat: nomorSurat,
-    Nomor_Urut: String(seqNum).padStart(3, '0'),
-    Tanggal_Surat: formattedDate,
-    Nama_Sekolah: resolvedSchool.schoolName || '',
-    Unit_Sekolah: targetUnitId.toUpperCase(),
-    Kepala_Sekolah: resolvedSchool.principalName || '',
-    Tata_Usaha: resolvedSchool.tuName || ''
-  };
+  const systemVars = buildRecipientSystemVars(template, unitObj, {
+    nomorSurat,
+    seqNum,
+    formattedDate,
+    resolvedSchool,
+    targetUnitId
+  });
 
   const primaryRow = unitObj?.primaryRow || {};
   const dynamicTableBlock = buildDynamicTableBlock(template, unitObj, systemVars);
@@ -2193,7 +2286,15 @@ export function renderHtmlTemplateForRecipient(template = {}, unitObj = {}, rowI
         sigMasks.push({ tok, m });
         return tok;
       });
+      // Lindungi nomorSurat yang baru dibentuk dari pola Pengaturan agar adaptTextForSchoolUnit tidak menimpa awalan kustom (mis. 421.3 -> 421.2)
+      const nomorProtectToken = nomorSurat ? '__MM_NOMOR_CUSTOM_PROTECT__' : '';
+      if (nomorProtectToken) {
+        html = html.split(nomorSurat).join(nomorProtectToken);
+      }
       html = html.replace(/>([^<]+)</g, (_, txt) => `>${adaptTextForSchoolUnit(txt, targetUnitId)}<`);
+      if (nomorProtectToken) {
+        html = html.split(nomorProtectToken).join(nomorSurat);
+      }
       for (const { tok, m } of sigMasks) {
         html = html.split(tok).join(m);
       }
@@ -2308,6 +2409,7 @@ export function buildRecipientDocModel(template = {}, unitObj = {}, rowIndex = 0
       dateObj,
       renderTableBlockHtmlFn,
       renderSignatureTableHtmlFn,
+      requireExplicitVerification: Boolean(options.requireExplicitVerification),
       verificationEntry
     });
     const docModel = buildDocModelFromPages({
@@ -2371,18 +2473,18 @@ export function buildRecipientDocModel(template = {}, unitObj = {}, rowIndex = 0
     typeCode,
     sequenceNumber: seqNum,
     schoolCode,
-    date: d
+    date: d,
+    numberingPattern: resolvedSchool.numberingPattern || '',
+    numberingPatternCustomized: Boolean(resolvedSchool.numberingPatternCustomized)
   });
 
-  const systemVars = {
-    Nomor_Surat: nomorSurat,
-    Nomor_Urut: String(seqNum).padStart(3, '0'),
-    Tanggal_Surat: formattedDate,
-    Nama_Sekolah: resolvedSchool.schoolName || '',
-    Unit_Sekolah: targetUnitId.toUpperCase(),
-    Kepala_Sekolah: resolvedSchool.principalName || '',
-    Tata_Usaha: resolvedSchool.tuName || ''
-  };
+  const systemVars = buildRecipientSystemVars(template, unitObj, {
+    nomorSurat,
+    seqNum,
+    formattedDate,
+    resolvedSchool,
+    targetUnitId
+  });
 
   const primaryRow = unitObj?.primaryRow || {};
   const shouldAdaptStructuredText = template.unitMode === 'smp' || template.unitMode === 'smk' || (template.unitMode === 'auto' && targetUnitId === 'smp');
@@ -2738,13 +2840,16 @@ const HEADER_SYNONYMS = [
 ];
 
 function normalizeMatchTokens(str = '') {
-  return String(str || '')
+  const stopWords = new Set(['biaya', 'uang', 'pembayaran', 'tagihan', 'siswa', 'sekolah']);
+  const allTokens = String(str || '')
     .toLowerCase()
     .replace(/\{\{[^}]+\}\}/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .split(/\s+/)
-    .filter(t => t && t !== 'biaya' && t !== 'uang' && t !== 'pembayaran' && t !== 'tagihan' && t !== 'siswa' && t !== 'sekolah' ? true : true);
+    .filter(Boolean);
+  const meaningful = allTokens.filter(t => !stopWords.has(t));
+  return meaningful.length > 0 ? meaningful : allTokens;
 }
 
 function getSynonymGroupIndices(normText = '') {

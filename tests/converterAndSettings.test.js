@@ -50,7 +50,7 @@ test('Konversi Teks Docx Impor: Menghasilkan Document Model Resmi Standar Sekola
   assert.equal(convertedDoc.blocks[0].type, 'letterKop', 'Blok pertama harus berupa kop surat');
   assert.equal(convertedDoc.blocks[1].type, 'letterTitle', 'Blok kedua harus berupa judul surat');
   assert.equal(convertedDoc.blocks[1].title, 'SURAT PANGGILAN ORANG TUA SISWA');
-  assert.equal(convertedDoc.blocks[1].nomor, 'Nomor: 0006/03/SMKITA/III/2026');
+  assert.equal(convertedDoc.blocks[1].nomor, 'Nomor: 0006/03/PGL.SMKITA/III/2026');
 
   // Cek tabel identitas / jadwal
   const tableBlock = convertedDoc.blocks.find(b => b.type === 'identityTable');

@@ -15,11 +15,20 @@ import {
   CONSULTATIVE_CHAT_SYSTEM_SUFFIX,
   SMART_CONSULT_SYSTEM_SUFFIX,
   isDirectExecutionCommand,
+  isExplicitDraftNowCommand,
+  classifyUserPromptIntent,
   buildChatCopilotUserPrompt,
   buildConversationHistoryForAi,
   normalizeAiChatResponse,
   validateMultiPageEditCompleteness
 } from './chatEngine.js';
+import { formatAttachmentsExtractionContext } from './documentOcr.js';
+import {
+  detectVaultFolderMentionInPrompt,
+  loadVaultFolderAttachments,
+  buildFolderSynthesisContext
+} from './folderAnalyzer.js';
+import { generateLongDocumentMultiStage } from './longDocumentEngine.js';
 import { formatSmartNomorSurat } from '../letters/numbering.js';
 import {
   heuristicAnalyzeColumns,
@@ -35,7 +44,7 @@ import {
   adaptTextForSchoolUnit
 } from '../letters/schoolProfile.js';
 import { applyStaffMatchesToAiResult } from '../letters/staffDirectory.js';
-import { fetchSimdikStudentsCloud, getStoredAuthToken } from '../sync/workspaceClient.js';
+import { fetchSimdikStudentsCloud, fetchGeneralDocFileCloud, getStoredAuthToken } from '../sync/workspaceClient.js';
 import { shouldAllowLayoutRestructure } from './surgicalEdit.js';
 import {
   extractPageSetupFromAiPayload,
@@ -378,10 +387,20 @@ export async function detectActiveOpenAiModel(apiKey, baseUrl = 'https://api.ope
 export function cleanJsonOutput(raw) {
   if (!raw) return '';
   let str = String(raw).trim();
-  if (str.startsWith('```json')) {
-    str = str.replace(/^```json\s*/i, '').replace(/```\s*$/, '');
+  const fenceMatch = str.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenceMatch) {
+    str = fenceMatch[1].trim();
+  } else if (str.startsWith('```json')) {
+    str = str.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
   } else if (str.startsWith('```')) {
-    str = str.replace(/^```\s*/, '').replace(/```\s*$/, '');
+    str = str.replace(/^```\s*/, '').replace(/```\s*$/, '').trim();
+  }
+  if (!str.startsWith('{') && !str.startsWith('[')) {
+    const firstBrace = str.indexOf('{');
+    const lastBrace = str.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return str.slice(firstBrace, lastBrace + 1).trim();
+    }
   }
   return str.trim();
 }
@@ -425,11 +444,13 @@ export async function executeAiRequest({
   onChunk,
   signal,
   timeoutMs,
+  maxOutputTokens = 8192,
   attachments = null,
   conversationHistory = []
 }) {
   const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
-  const effectiveTimeoutMs = timeoutMs || (hasAttachments ? 26000 : 12000);
+  const effectiveTimeoutMs = timeoutMs || (hasAttachments ? 45000 : 28000);
+  const resolvedMaxTokens = Math.max(2048, Number(maxOutputTokens) || 8192);
   const provider = config.provider || 'gemini';
   const apiKey = (config.apiKey || '').trim();
   const safeHistory = Array.isArray(conversationHistory)
@@ -471,6 +492,7 @@ export async function executeAiRequest({
     const buildGeminiPayload = (targetModel) => {
       const generationConfig = {
         temperature: 0.2,
+        maxOutputTokens: resolvedMaxTokens,
         responseMimeType: 'application/json'
       };
       // thinkingBudget hanya didukung seri Gemini 2.5; seri 3.5+ / -latest menolak argumen ini (400 INVALID_ARGUMENT)
@@ -484,13 +506,29 @@ export async function executeAiRequest({
       const userParts = [{ text: prompt }];
       if (hasAttachments) {
         attachments.forEach((att) => {
-          if (att?.base64Data && att?.mimeType) {
-            userParts.push({
-              inlineData: {
-                mimeType: att.mimeType,
-                data: att.base64Data
+          if (Array.isArray(att?.ocrImages) && att.ocrImages.length > 0) {
+            att.ocrImages.forEach((imgPart) => {
+              if (imgPart?.base64Data && imgPart?.mimeType) {
+                userParts.push({
+                  inlineData: {
+                    mimeType: imgPart.mimeType,
+                    data: imgPart.base64Data
+                  }
+                });
               }
             });
+          } else if (att?.base64Data && att?.mimeType) {
+            const isPdfWithEnoughText = String(att.mimeType).includes('pdf')
+              && !att.needsOcr
+              && String(att.extractedText || '').trim().length >= 80;
+            if (!isPdfWithEnoughText) {
+              userParts.push({
+                inlineData: {
+                  mimeType: att.mimeType,
+                  data: att.base64Data
+                }
+              });
+            }
           }
         });
       }
@@ -625,21 +663,41 @@ export async function executeAiRequest({
     messages.push({ role: h.role === 'assistant' ? 'assistant' : 'user', content: String(h.text || '') });
   }
   if (hasAttachments) {
-    const hasPdf = attachments.some((a) => String(a?.mimeType || '').includes('pdf'));
-    const imageAtts = attachments.filter((a) => String(a?.mimeType || '').startsWith('image/') && a?.base64Data);
-    if (hasPdf || imageAtts.length === 0) {
-      throw new Error(`Provider ${provider.toUpperCase()} tidak mendukung OCR PDF langsung; memutar ke Gemini Vision.`);
+    const visualImageParts = [];
+    for (const a of attachments) {
+      if (Array.isArray(a?.ocrImages) && a.ocrImages.length > 0) {
+        for (const imgPart of a.ocrImages) {
+          if (imgPart?.base64Data && String(imgPart?.mimeType || '').startsWith('image/')) {
+            visualImageParts.push({ mimeType: imgPart.mimeType, base64Data: imgPart.base64Data });
+          }
+        }
+      } else if (String(a?.mimeType || '').startsWith('image/') && a?.base64Data) {
+        visualImageParts.push({ mimeType: a.mimeType, base64Data: a.base64Data });
+      }
     }
-    messages.push({
-      role: 'user',
-      content: [
-        { type: 'text', text: prompt },
-        ...imageAtts.map((a) => ({
-          type: 'image_url',
-          image_url: { url: `data:${a.mimeType};base64,${a.base64Data}` }
-        }))
-      ]
+    const needsVisualPixels = attachments.some((a) => {
+      const hasExtracted = Boolean(String(a?.extractedText || a?.ocrText || '').trim());
+      return a?.needsOcr || (!hasExtracted && Boolean(a?.base64Data));
     });
+    const supportsVision = provider === 'openai';
+
+    if (!needsVisualPixels) {
+      // Semua isi dokumen (PDF teks/Word/Excel/PPTX/hasil OCR) sudah tersedia dalam teks prompt
+      messages.push({ role: 'user', content: prompt });
+    } else if (supportsVision && visualImageParts.length > 0) {
+      messages.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          ...visualImageParts.map((imgPart) => ({
+            type: 'image_url',
+            image_url: { url: `data:${imgPart.mimeType};base64,${imgPart.base64Data}` }
+          }))
+        ]
+      });
+    } else {
+      throw new Error(`Provider ${provider.toUpperCase()} tidak mendukung OCR visual langsung; memutar ke Gemini Vision.`);
+    }
   } else {
     messages.push({ role: 'user', content: prompt });
   }
@@ -655,7 +713,7 @@ export async function executeAiRequest({
   const bodyPayload = {
     model: modelId,
     messages,
-    ...(!isReasoningOpenAi ? { temperature: 0.2 } : {}),
+    ...(!isReasoningOpenAi ? { temperature: 0.2, max_tokens: resolvedMaxTokens } : { max_completion_tokens: resolvedMaxTokens }),
     response_format: { type: 'json_object' },
     stream: false
   };
@@ -765,6 +823,7 @@ export async function callAiApi({
   onChunk,
   signal,
   timeoutMs,
+  maxOutputTokens = 8192,
   preferredApiId,
   attachments = null,
   preferGeminiForMultimodal = false,
@@ -839,6 +898,7 @@ export async function callAiApi({
         onChunk,
         signal,
         timeoutMs,
+        maxOutputTokens,
         attachments,
         conversationHistory
       });
@@ -864,6 +924,8 @@ export async function callAiWithValidation({
   validator,
   onChunk,
   signal,
+  timeoutMs,
+  maxOutputTokens = 8192,
   preferredApiId,
   attachments = null,
   preferGeminiForMultimodal = false,
@@ -885,6 +947,8 @@ export async function callAiWithValidation({
         stream: !!onChunk,
         onChunk,
         signal,
+        timeoutMs,
+        maxOutputTokens,
         preferredApiId,
         attachments,
         preferGeminiForMultimodal,
@@ -939,8 +1003,11 @@ export async function callAiChatTurn({
   preferredApiId = null,
   attachments = null,
   attachmentsMeta = [],
+  folderManifest = null,
   allowLayoutRestructure,
   executionMode = 'confirm',
+  activeModeTab = '',
+  onProgress = null,
   signal
 } = {}) {
   const stateNow = store.getState();
@@ -979,6 +1046,71 @@ export async function callAiChatTurn({
     ? Boolean(allowLayoutRestructure)
     : shouldAllowLayoutRestructure(userMessage);
 
+  let effectiveAttachments = Array.isArray(attachments) ? attachments.filter(Boolean) : [];
+  let effectiveManifest = folderManifest || null;
+  let effectiveAttMeta = Array.isArray(attachmentsMeta) ? [...attachmentsMeta] : [];
+
+  if (effectiveAttachments.length === 0) {
+    const vaultFolderMatch = detectVaultFolderMentionInPrompt(
+      userMessage,
+      typeof store.getGeneralDocuments === 'function' ? store.getGeneralDocuments() : []
+    );
+    if (vaultFolderMatch) {
+      const vaultLoaded = await loadVaultFolderAttachments(vaultFolderMatch, {
+        storeRef: store,
+        fetchCloudFileFn: fetchGeneralDocFileCloud,
+        onProgress
+      });
+      if (vaultLoaded.attachments.length > 0) {
+        effectiveAttachments = vaultLoaded.attachments;
+        effectiveManifest = vaultLoaded.folderManifest;
+        effectiveAttMeta = vaultLoaded.attachments.map(({ id, name, mimeType, sizeKb, kind, pageCount, extractionMethod, summaryLabel, needsOcr }) => ({
+          id, name, mimeType, sizeKb, kind, pageCount, extractionMethod, summaryLabel, needsOcr
+        }));
+      }
+    }
+  }
+
+  const hasAttachments = effectiveAttachments.length > 0;
+  const intentHint = classifyUserPromptIntent(userMessage, {
+    hasActiveDoc: Boolean(activeDocumentSnapshot && targetWorkspace !== 'none'),
+    activeModeTab,
+    hasAttachments,
+    attachmentCount: effectiveAttachments.length,
+    hasFolder: Boolean(effectiveManifest)
+  });
+
+  if (intentHint.useMultiStageLongDoc && (executionMode !== 'consult' || isExplicitDraftNowCommand(userMessage))) {
+    const effectiveTargetPages = intentHint.requestedPageCount > 0
+      ? intentHint.requestedPageCount
+      : Math.min(24, Math.max(8, effectiveAttachments.length * 2 + 6));
+    const longRes = await generateLongDocumentMultiStage({
+      userMessage,
+      targetPages: effectiveTargetPages,
+      documentProfile: intentHint.documentProfile,
+      attachments: effectiveAttachments,
+      folderManifest: effectiveManifest,
+      schoolProfile: school,
+      preferredApiId,
+      conversationHistory,
+      signal,
+      onProgress,
+      aiCaller: (opts) => callAiApi(opts)
+    });
+    return {
+      ...longRes,
+      targetUnitId: school.unitId,
+      schoolProfile: school,
+      kbSelection
+    };
+  }
+
+  const extractedAttachmentsContext = (hasAttachments || effectiveManifest)
+    ? ((effectiveManifest || effectiveAttachments.length > 2)
+        ? buildFolderSynthesisContext(effectiveAttachments, effectiveManifest, { maxTotalChars: 58000 })
+        : formatAttachmentsExtractionContext(effectiveAttachments))
+    : '';
+
   const userPrompt = buildChatCopilotUserPrompt({
     userMessage,
     activeDocumentSnapshot,
@@ -996,11 +1128,13 @@ export async function callAiChatTurn({
     matchMode: kbSelection.matchMode,
     totalKnowledgeCount: kbSelection.totalKnowledgeCount,
     allowLayoutRestructure: allowRestructure,
-    attachmentsMeta,
+    attachmentsMeta: effectiveAttMeta,
+    extractedAttachmentsContext,
+    activeModeTab,
+    hasFolder: Boolean(effectiveManifest),
     executionMode
   }) + (simdikSupplement.text || '');
 
-  const hasAttachments = Array.isArray(attachments) && attachments.length > 0;
   const historySlice = buildConversationHistoryForAi(conversationHistory, 8);
 
   let effectiveSystemPrompt = CHAT_COPILOT_SYSTEM_PROMPT;
@@ -1012,14 +1146,23 @@ export async function callAiChatTurn({
     effectiveSystemPrompt = `${CHAT_COPILOT_SYSTEM_PROMPT}\n\n${SMART_CONSULT_SYSTEM_SUFFIX}`;
   }
 
-  const expectsDirectAction = executionMode === 'direct_apply' && isDirectExecutionCommand(userMessage);
+  const expectsDirectAction = executionMode === 'direct_apply'
+    && !intentHint.isAnalyze
+    && isDirectExecutionCommand(userMessage);
+  const needsGeminiMultimodal = hasAttachments && effectiveAttachments.some((a) =>
+    a?.needsOcr || (Array.isArray(a?.ocrImages) && a.ocrImages.length > 0) || (a?.base64Data && !String(a?.extractedText || '').trim())
+  );
+  const turnTimeoutMs = intentHint.isLongDocument ? 65000 : (hasAttachments ? 50000 : 30000);
+  const turnMaxTokens = intentHint.isLongDocument ? 16384 : 8192;
 
   const parsed = await callAiWithValidation({
     prompt: userPrompt,
     systemPrompt: effectiveSystemPrompt,
     preferredApiId,
-    attachments,
-    preferGeminiForMultimodal: hasAttachments,
+    attachments: hasAttachments ? effectiveAttachments : null,
+    preferGeminiForMultimodal: needsGeminiMultimodal,
+    timeoutMs: turnTimeoutMs,
+    maxOutputTokens: turnMaxTokens,
     conversationHistory: historySlice,
     signal,
     validator: (data) => {
@@ -1152,8 +1295,19 @@ export function convertAiBlocksToDocumentBlocks(parsedBlocks = []) {
       result.push({
         type: 'paragraph',
         style: 'letterBody',
-        alignment: b.alignment || 'left',
-        runs: [{ text: String(b.text).trim(), bold: true }]
+        alignment: normalizeAlignment(b.alignment) || 'left',
+        spacingBefore: b.spacingBefore !== undefined ? b.spacingBefore : ptToTwips(8),
+        spacingAfter: b.spacingAfter !== undefined ? b.spacingAfter : ptToTwips(4),
+        runs: [{ text: String(b.text).trim(), bold: true, fontSizeHalfPt: 28 }]
+      });
+    } else if (b.type === 'subheading' && b.text) {
+      result.push({
+        type: 'paragraph',
+        style: 'letterBody',
+        alignment: normalizeAlignment(b.alignment) || 'left',
+        spacingBefore: b.spacingBefore !== undefined ? b.spacingBefore : ptToTwips(6),
+        spacingAfter: b.spacingAfter !== undefined ? b.spacingAfter : ptToTwips(3),
+        runs: [{ text: String(b.text).trim(), bold: true, fontSizeHalfPt: 26 }]
       });
     } else if (b.type === 'list' && Array.isArray(b.items)) {
       const listStyle = normalizeListStyle(b.listStyle || b.typeStyle || '', b.ordered !== false);
@@ -1206,7 +1360,7 @@ export function convertAiBlocksToDocumentBlocks(parsedBlocks = []) {
               }]
         });
       }
-    } else if (b.type === 'identityTable' && Array.isArray(b.rows)) {
+    } else if ((b.type === 'identityTable' || b.type === 'identity') && Array.isArray(b.rows)) {
       result.push({
         type: 'identityTable',
         rows: b.rows.map(r => ({
@@ -1551,7 +1705,7 @@ Kembalikan HANYA JSON valid (tanpa markdown codefence) dengan skema berikut:
 {
   "analysisNote": "Penjelasan singkat (1-2 kalimat) tentang struktur Excel yang terbaca & alasan pemilihan jenis tabel",
   "letterTitle": "JUDUL SURAT KAPITAL RESMI, mis. SURAT PEMBERITAHUAN TAGIHAN KEUANGAN",
-  "kodeJenisSurat": "PBR | UND | KET | PGL | PKL | KUR | KES | KEP | PRM",
+  "kodeJenisSurat": "KEU | BOS | PIP | BEAS | PPDB | SKL | SKKB | MUT | PBR | UND | KET | PGL | SP | PKL | KUR | KES | KEP | PRM | REK | SERT | SPPD | GTK | IZIN | KWT",
   "unitMode": "auto | smk | smp",
   "useMetaRecipient": true,
   "sifat": "Penting | Segera | Biasa",
@@ -1795,4 +1949,91 @@ ${compactHtml}
       analysisNote: `${localResult.analysisNote} (Mode cepat lokal)`
     };
   }
+}
+
+/**
+ * Menjalankan Pindai OCR Vision & Analisa Struktur Mendalam untuk lampiran (PDF scan/teks, Gambar, DOCX, Excel, PPTX)
+ */
+export async function runAiDocumentOcr({
+  attachments = [],
+  instruction = '',
+  preferredApiId = null,
+  signal
+} = {}) {
+  const safeAtts = Array.isArray(attachments) ? attachments.filter(Boolean) : [];
+  if (safeAtts.length === 0) {
+    throw new Error('Tidak ada lampiran dokumen atau gambar untuk dipindai OCR.');
+  }
+
+  const extractedContext = formatAttachmentsExtractionContext(safeAtts, {
+    maxCharsPerFile: 20000,
+    maxTotalChars: 45000
+  });
+
+  const systemPrompt = `
+Kamu adalah mesin OCR Vision & Analisa Dokumen Administrasi Sekolah tingkat lanjut (akurat membaca PDF hasil pindai, foto/tangkapan layar surat, tabel nilai/keuangan, dokumen Word/Excel/PPTX).
+Kembalikan HANYA JSON valid (tanpa bungkus markdown) dengan skema berikut:
+{
+  "documentType": "Jenis dokumen (mis. Surat Undangan / Nota / SK / Proposal / Laporan / Formulir)",
+  "title": "Judul atau perihal dokumen terdeteksi",
+  "summary": "Ringkasan eksekutif isi dokumen dalam Bahasa Indonesia baku (2-5 kalimat)",
+  "extractedText": "Salinan teks lengkap hasil OCR yang terbaca rapi paragraf demi paragraf dan tabel dalam format teks/markdown",
+  "keyPoints": ["Poin penting 1", "Poin penting 2"],
+  "tablesSummary": "Ringkasan data tabel atau rincian item jika ada, atau '-' jika tidak ada",
+  "datesAndNumbers": ["Nomor surat, tanggal penting, nominal uang, NIP, atau batas waktu yang terdeteksi"],
+  "suggestedActions": ["Tindak lanjut yang disarankan, mis. Buat surat balasan / Buat Surat Tugas"]
+}
+ATURAN KERAS:
+- Baca teks gambar/scan huruf demi huruf dengan teliti; pertahankan angka, nomor surat, nama orang, gelar, jabatan, dan tanggal persis aslinya.
+- Jika teks lokal sudah terekstrak pada konteks, gabungkan dan sempurnakan pembacaannya tanpa menghilangkan data apa pun.
+`.trim();
+
+  const userPrompt = `
+${instruction ? `Arahan khusus pengguna: ${instruction}\n` : ''}Jumlah berkas: ${safeAtts.length} (${safeAtts.map((a) => `${a.name || 'berkas'} [${a.mimeType || 'file'}]`).join(', ')}).
+
+${extractedContext ? `DATA EKSTRAKSI AWAL:\n${extractedContext}\n` : ''}
+Lakukan Pindai OCR Vision & analisa dokumen secara tuntas, lalu kembalikan JSON sesuai skema.
+`.trim();
+
+  const hasVisualAssets = safeAtts.some((a) =>
+    a?.needsOcr || (Array.isArray(a?.ocrImages) && a.ocrImages.length > 0) || Boolean(a?.base64Data)
+  );
+
+  const rawText = await callAiApi({
+    prompt: userPrompt,
+    systemPrompt,
+    preferredApiId,
+    attachments: safeAtts,
+    preferGeminiForMultimodal: hasVisualAssets,
+    timeoutMs: 55000,
+    maxOutputTokens: 8192,
+    signal
+  });
+
+  let parsed = {};
+  try {
+    parsed = JSON.parse(cleanJsonOutput(rawText));
+  } catch (_) {
+    parsed = {
+      documentType: 'Dokumen Hasil Pindai',
+      title: safeAtts[0]?.name || 'Dokumen',
+      summary: String(rawText || '').trim().slice(0, 800),
+      extractedText: String(rawText || '').trim(),
+      keyPoints: [],
+      tablesSummary: '-',
+      datesAndNumbers: [],
+      suggestedActions: []
+    };
+  }
+
+  return {
+    documentType: String(parsed.documentType || 'Dokumen').trim(),
+    title: String(parsed.title || safeAtts[0]?.name || 'Hasil Pindai OCR').trim(),
+    summary: String(parsed.summary || '').trim(),
+    extractedText: String(parsed.extractedText || '').trim(),
+    keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints.map((x) => String(x || '').trim()).filter(Boolean) : [],
+    tablesSummary: String(parsed.tablesSummary || '-').trim(),
+    datesAndNumbers: Array.isArray(parsed.datesAndNumbers) ? parsed.datesAndNumbers.map((x) => String(x || '').trim()).filter(Boolean) : [],
+    suggestedActions: Array.isArray(parsed.suggestedActions) ? parsed.suggestedActions.map((x) => String(x || '').trim()).filter(Boolean) : []
+  };
 }

@@ -70,13 +70,14 @@ export function filterAgendaList(agendaList = [], query = '') {
   const q = query.toLowerCase().trim();
 
   return agendaList.filter(item => {
+    if (!item || typeof item !== 'object') return false;
     return (
-      item.nomorSurat.toLowerCase().includes(q) ||
-      item.perihal.toLowerCase().includes(q) ||
-      item.tujuan.toLowerCase().includes(q) ||
-      item.jenisSurat.toLowerCase().includes(q) ||
-      item.penandatangan.toLowerCase().includes(q) ||
-      item.tanggalSurat.toLowerCase().includes(q)
+      String(item.nomorSurat || '').toLowerCase().includes(q) ||
+      String(item.perihal || '').toLowerCase().includes(q) ||
+      String(item.tujuan || '').toLowerCase().includes(q) ||
+      String(item.jenisSurat || '').toLowerCase().includes(q) ||
+      String(item.penandatangan || '').toLowerCase().includes(q) ||
+      String(item.tanggalSurat || '').toLowerCase().includes(q)
     );
   });
 }
@@ -167,6 +168,14 @@ export function extractDateYearMonth(rawDate) {
     }
   }
 
+  const dmyMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmyMatch) {
+    const mNum = Number(dmyMatch[2]);
+    if (mNum >= 1 && mNum <= 12) {
+      return { year: dmyMatch[3], month: String(mNum).padStart(2, '0') };
+    }
+  }
+
   const lower = s.toLowerCase();
   const yearMatch = lower.match(/\b(20\d{2}|19\d{2})\b/);
   if (yearMatch) {
@@ -249,8 +258,8 @@ export function exportOutgoingLettersCsv(items = [], { schoolName = 'SMK IT Al-H
     cleanCsvField(item.perihal || '-'),
     cleanCsvField(item.recipientName || '-'),
     cleanCsvField(item.signerName || '-'),
-    cleanCsvField(item.isVerifiedSah || item.verificationStatus === 'sah' ? 'SAH (QR Terverifikasi)' : (item.verificationStatus || 'Manual')),
-    cleanCsvField(item.driveDocxUrl || item.driveJsonUrl || '-')
+    cleanCsvField(item.verificationStatus === 'revoked' ? 'Dicabut (Tidak Berlaku)' : ((item.isVerifiedSah || item.verificationStatus === 'sah') ? 'SAH (QR Terverifikasi)' : (item.verificationStatus || 'Manual'))),
+    cleanCsvField(item.drivePdfUrl || item.driveDocxUrl || item.driveJsonUrl || '-')
   ].join(','));
 
   return '\uFEFF' + [
@@ -325,7 +334,7 @@ export function buildPrintableAgendaHtml({
   const schoolName = school.schoolName || 'SMK IT Al-Hawari';
   const address = school.address || 'Kp. Curug RT/RW 002/006 Desa Cipareuan Kec. Cibiuk Kab. Garut';
   const principalTitle = school.principalTitle || 'Kepala Sekolah';
-  const principalName = school.principalName || 'Dian Nurhadian, S.Pd.';
+  const principalName = school.principalName || 'Dian Nurhamdani, S.Pd.';
   const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
   const tableHead = isIncoming
@@ -347,7 +356,9 @@ export function buildPrintableAgendaHtml({
             <td>${escapeAgendaHtml(item.catatan || '-')}</td>
           </tr>`;
         }
-        const statusStr = (item.isVerifiedSah || item.verificationStatus === 'sah')
+        const statusStr = item.verificationStatus === 'revoked'
+          ? 'Dicabut'
+          : (item.isVerifiedSah || item.verificationStatus === 'sah')
           ? 'SAH (QR)'
           : item.verificationStatus === 'pending_acc'
           ? 'Menunggu ACC'

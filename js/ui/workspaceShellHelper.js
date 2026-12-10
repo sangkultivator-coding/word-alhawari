@@ -491,12 +491,18 @@ export function extractDocumentOutline(rootEl, { pageSelector = '.smart-editable
 /**
  * Memasang Contextual Floating Selection Toolbar saat pengguna menyeleksi teks di editor
  */
+let activeFloatingToolbarCleanup = null;
+
 export function attachFloatingSelectionToolbar({
   scopeEl,
   onCommand = null,
   onAskAiSelection = null
 }) {
   if (!scopeEl) return () => {};
+  if (typeof activeFloatingToolbarCleanup === 'function') {
+    try { activeFloatingToolbarCleanup(); } catch {}
+    activeFloatingToolbarCleanup = null;
+  }
 
   let bar = document.getElementById('ws-floating-selection-toolbar');
   if (!bar) {
@@ -613,14 +619,19 @@ export function attachFloatingSelectionToolbar({
   scopeEl.addEventListener('mouseup', onSelectionCheck);
   document.addEventListener('keydown', onKeyDown);
 
-  return () => {
+  const cleanup = () => {
     bar.removeEventListener('mousedown', onMouseDownBar);
     bar.removeEventListener('click', onClickBar);
     document.removeEventListener('selectionchange', onSelectionCheck);
     scopeEl.removeEventListener('mouseup', onSelectionCheck);
     document.removeEventListener('keydown', onKeyDown);
     hideBar();
+    if (activeFloatingToolbarCleanup === cleanup) {
+      activeFloatingToolbarCleanup = null;
+    }
   };
+  activeFloatingToolbarCleanup = cleanup;
+  return cleanup;
 }
 
 /**

@@ -1837,7 +1837,16 @@ export async function openVectorPdfPrintPreviewModal({
     printBtn.disabled = true;
     printBtn.textContent = 'Membuka dialog cetak...';
     try {
-      await printVectorPdfBlob(pdfBlob, { onAfterPrint });
+      const ok = await printVectorPdfBlob(pdfBlob, { onAfterPrint });
+      if (!ok) {
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        const win = window.open(blobUrl, '_blank', 'noopener');
+        if (!win) {
+          downloadFile(pdfBlob, filename || 'dokumen.pdf', 'application/pdf');
+        }
+        setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 60000);
+        showToast('Perangkat ini tidak mendukung dialog cetak iframe langsung — PDF dibuka / diunduh untuk dicetak.', 'info');
+      }
     } finally {
       if (!closed) {
         printBtn.disabled = false;

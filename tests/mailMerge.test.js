@@ -1538,3 +1538,134 @@ test('Combined Mail Merge cleanMailMergePerihal, lightweight verification summar
     store.setState({ authUser: prevAuthUser, activeUnitId: prevUnit, outgoingLetters: prevOutgoing }, false);
   }
 });
+
+test('Mail Merge mengikuti numberingPattern kustom yang diubah di Pengaturan (termasuk 421.3 SMP & SMP-SMK + QR + HTML Canvas)', async () => {
+  const {
+    MAIL_MERGE_PRESETS,
+    cloneMailMergeTemplate,
+    buildRecipientUnits,
+    buildRecipientDocModel,
+    renderHtmlTemplateForRecipient,
+    buildRecipientVerificationEntry
+  } = await import('../js/letters/mailMerge.js');
+  const { resolveSchoolProfileForUnit } = await import('../js/letters/schoolProfile.js');
+  const refDec = new Date('2026-12-09T12:00:00Z');
+
+  // Skenario 1: User mengedit pola SMP dari default 421.2 -> 421.3 dan/atau format gabung SMP-SMK
+  const editedProfile = {
+    ...DEFAULT_SCHOOL_PROFILE,
+    numberingPattern: '{kode}/{urut}/{jenis}.SMKITA/{bulan}/{tahun}',
+    numberingPatternCustomized: true,
+    smpProfile: {
+      unitId: 'smp',
+      schoolCode: 'SMPITA',
+      numberingPattern: '421.3/{urut}/{jenis}.SMP-SMK/{bulanRomawi}/{tahun}',
+      numberingPatternCustomized: true
+    }
+  };
+
+  const smpTpl = cloneMailMergeTemplate(MAIL_MERGE_PRESETS.tagihan_keuangan);
+  smpTpl.kodeJenisSurat = 'KEU';
+  smpTpl.unitMode = 'smp';
+  smpTpl.masterMode = 'canvas_html';
+  smpTpl.masterPages = [
+    {
+      id: 'p-cust-1',
+      html: '<h2 style="text-align:center;">SURAT TAGIHAN SMP IT AL-HAWARI</h2><p class="smart-doc-nomor" data-smart-role="nomor" style="text-align:center;">Nomor: {{Nomor_Surat}}</p><p>Kepada {{Nama_Siswa}} (SMK IT Al-Hawari)</p>'
+    }
+  ];
+
+  const units = buildRecipientUnits(SAMPLE_TAGIHAN_ROWS, smpTpl);
+  const commonOpts = {
+    schoolProfile: editedProfile,
+    fallbackUnitId: 'smk',
+    startSequence: 7,
+    dateObj: refDec
+  };
+
+  const smpDoc = buildRecipientDocModel(smpTpl, units[0], 0, commonOpts);
+  assert.equal(smpDoc.letterData.formData.nomorSurat, '421.3/007/KEU.SMP-SMK/XII/2026');
+
+  const smpHtmlRes = renderHtmlTemplateForRecipient(smpTpl, units[0], 0, commonOpts);
+  assert.equal(smpHtmlRes.nomorSurat, '421.3/007/KEU.SMP-SMK/XII/2026');
+  assert.ok(
+    smpHtmlRes.pages[0].html.includes('421.3/007/KEU.SMP-SMK/XII/2026'),
+    'HTML Canvas Mail Merge tidak boleh menimpa kembali awalan 421.3 milik SMP menjadi 421.2'
+  );
+
+  const smpVerif = buildRecipientVerificationEntry(smpTpl, units[0], 0, {
+    ...commonOpts,
+    renderedPages: smpHtmlRes.pages
+  });
+  assert.equal(smpVerif.payload.nomorSurat, '421.3/007/KEU.SMP-SMK/XII/2026');
+
+  // Skenario 2: User mengedit pola SMP menjadi '421.3/{urut}/SMPITA/{bulanRomawi}/{tahun}' (mengubah 421.2 -> 421.3 saja)
+  const smp4213Profile = {
+    ...DEFAULT_SCHOOL_PROFILE,
+    smpProfile: {
+      unitId: 'smp',
+      schoolCode: 'SMPITA',
+      numberingPattern: '421.3/{urut}/SMPITA/{bulanRomawi}/{tahun}'
+    }
+  };
+  const smp4213Html = renderHtmlTemplateForRecipient(smpTpl, units[0], 0, {
+    schoolProfile: smp4213Profile,
+    startSequence: 3,
+    dateObj: refDec
+  });
+  assert.equal(smp4213Html.nomorSurat, '421.3/003/SMPITA/XII/2026');
+
+  // Skenario 3: Unit SMK dengan pola bulan numerik {kode}/{urut}/{jenis}.SMKITA/{bulan}/{tahun}
+  const smkTpl = cloneMailMergeTemplate(MAIL_MERGE_PRESETS.tagihan_keuangan);
+  smkTpl.kodeJenisSurat = 'PIP';
+  smkTpl.unitMode = 'smk';
+  const smkDoc = buildRecipientDocModel(smkTpl, units[0], 0, {
+    schoolProfile: editedProfile,
+    startSequence: 5,
+    dateObj: refDec
+  });
+  assert.equal(smkDoc.letterData.formData.nomorSurat, '421.3/005/PIP.SMKITA/12/2026');
+
+  // Skenario 4: Pola default yang tidak disentuh tetap menghasilkan format standar lama agar kompatibel
+  const untouchedSmp = resolveSchoolProfileForUnit('smp', DEFAULT_SCHOOL_PROFILE, []);
+  const untouchedKeuDoc = buildRecipientDocModel(smpTpl, units[0], 0, {
+    schoolProfile: DEFAULT_SCHOOL_PROFILE,
+    startSequence: 1,
+    dateObj: refDec
+  });
+  const untouchedPbrTpl = cloneMailMergeTemplate(MAIL_MERGE_PRESETS.tagihan_keuangan);
+  untouchedPbrTpl.unitMode = 'smp';
+  const untouchedPbrDoc = buildRecipientDocModel(untouchedPbrTpl, units[0], 0, {
+    schoolProfile: DEFAULT_SCHOOL_PROFILE,
+    startSequence: 1,
+    dateObj: refDec
+  });
+  assert.equal(untouchedSmp.numberingPattern, '421.2/{urut}/SMPITA/{bulanRomawi}/{tahun}');
+  assert.equal(untouchedKeuDoc.letterData.formData.nomorSurat, '900/001/KEU.SMPITA/XII/2026');
+  assert.equal(untouchedPbrDoc.letterData.formData.nomorSurat, '421/001/PBR.SMPITA/XII/2026');
+});
+
+test('Ekspor PDF Gabungan & ZIP PDF Mail Merge memastikan seluruh Kop Surat ter-rasterisasi untuk Worker & punya fallback valid', async () => {
+  const { prepareDocModelForVectorPdfWorker } = await import('../js/letters/imageMedia.js');
+  const { preRasterizeEntriesForWorker } = await import('../js/workers/workerClient.js');
+  const { generateQrPngDataUrl } = await import('../js/letters/verification.js');
+
+  const pngKop = generateQrPngDataUrl('KOP-PNG-TEST');
+  const preparedList = await preRasterizeEntriesForWorker([{
+    docModel: {
+      blocks: [{ type: 'letterKop', school: { schoolName: 'SMK IT AL-HAWARI', kopImage: pngKop }, image: pngKop }],
+      letterData: { schoolProfile: { schoolName: 'SMK IT AL-HAWARI', kopImage: pngKop } }
+    },
+    options: { schoolProfile: { schoolName: 'SMK IT AL-HAWARI', kopImage: pngKop } }
+  }]);
+  assert.equal(preparedList.length, 1);
+  assert.equal(preparedList[0].docModel.blocks[0].image, pngKop);
+  assert.equal(typeof prepareDocModelForVectorPdfWorker, 'function');
+
+  const fsMod = await import('node:fs');
+  const mmViewSrc = fsMod.readFileSync(new URL('../js/ui/mailMergeView.js', import.meta.url), 'utf8');
+  assert.ok(mmViewSrc.includes('resolvedKopImg'), 'runExportPdf dan runExportZipPdf harus memiliki fallback resolvedKopImg');
+
+  const wcSrc = fsMod.readFileSync(new URL('../js/workers/workerClient.js', import.meta.url), 'utf8');
+  assert.ok(wcSrc.includes('prepareDocModelForVectorPdfWorker'), 'workerClient wajib memakai prepareDocModelForVectorPdfWorker sebelum Worker PDF');
+});

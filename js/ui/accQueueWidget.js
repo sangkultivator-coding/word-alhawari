@@ -65,7 +65,8 @@ export function renderLiveAccTray({ onNavigateToAccQueue } = {}) {
 
   // Untuk Kepala Sekolah / Admin: tampilkan pill notifikasi menyala jika ada antrean & tidak sedang di tab Antrean ACC
   if (user.role === 'kepsek' || user.role === 'admin') {
-    if (pending.length === 0 || st.activeTab === 'acc-queue') {
+    const activeTabNow = (typeof document !== 'undefined' && document.body?.dataset?.activeTab) || st.activeTab;
+    if (pending.length === 0 || activeTabNow === 'acc-queue') {
       host.innerHTML = '';
       return;
     }

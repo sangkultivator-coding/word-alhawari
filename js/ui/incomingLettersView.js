@@ -444,16 +444,16 @@ export function renderIncomingLettersView(container) {
 
     <!-- MODAL PRATINJAU BERKAS SURAT MASUK (GAMBAR / FOTO / PDF) -->
     <div id="modal-incoming-preview" class="modal-overlay hidden">
-      <div class="modal-card" style="max-width: 920px; width: 95%; max-height: 92vh; display: flex; flex-direction: column;">
-        <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0;">
-          <div>
-            <h3 id="modal-in-prev-title" style="margin: 0; font-size: 16px; color: #0f172a;">Pratinjau Surat Masuk</h3>
-            <div id="modal-in-prev-sub" style="font-size: 12px; color: #64748b; margin-top: 2px;"></div>
+      <div class="modal-card" style="max-width: 1140px; width: 96vw; height: 94vh; max-height: 94vh; padding: 14px 18px; display: flex; flex-direction: column; overflow: hidden;">
+        <div class="modal-header" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0; flex-shrink: 0;">
+          <div style="flex: 1; min-width: 0;">
+            <h3 id="modal-in-prev-title" style="margin: 0; font-size: 16px; color: #0f172a; line-height: 1.35; overflow-wrap: anywhere; word-break: break-word;">Pratinjau Surat Masuk</h3>
+            <div id="modal-in-prev-sub" style="font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.4; overflow-wrap: anywhere; word-break: break-word;"></div>
           </div>
-          <button type="button" id="btn-close-in-prev" class="btn btn-sm btn-secondary">${uiIcon('x', 13)}<span>Tutup</span></button>
+          <button type="button" id="btn-close-in-prev" class="btn btn-sm btn-secondary" style="flex-shrink: 0;">${uiIcon('x', 13)}<span>Tutup</span></button>
         </div>
-        <div id="modal-in-prev-body" style="flex: 1; overflow-y: auto; padding: 14px; background: #f1f5f9; border-radius: 6px; margin: 12px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 360px;"></div>
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0;">
+        <div id="modal-in-prev-body" style="flex: 1; min-height: 0; min-width: 0; width: 100%; overflow: auto; padding: 12px; background: #e2e8f0; border-radius: 8px; margin: 10px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box;"></div>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; flex-shrink: 0;">
           <div id="modal-in-prev-drive-status" style="font-size: 12px; color: #475569;"></div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <a id="btn-in-prev-open-drive" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-secondary hidden">${uiIcon('externalLink', 12)}<span>Buka di Google Drive</span></a>
@@ -1197,7 +1197,7 @@ function bindIncomingViewEvents(container) {
           showToast(`✓ Surat Masuk "${savedItem.kodeSurat}" berhasil disimpan & terunggah ke Google Drive!`, 'success');
         } else if (res.driveSync?.needGasUpdate || /aksi tidak dikenali|archive_incoming/i.test(savedItem.driveError || '')) {
           showToast(`✓ Surat "${savedItem.kodeSurat}" tersimpan di Daftar Cloud. Update Code.gs Apps Script untuk sinkron ke Drive.`, 'warning');
-          openGasGuideModal(true);
+          container._openGasGuideModal?.(true);
         } else {
           showToast(`✓ Surat Masuk "${savedItem.kodeSurat}" tercatat di daftar. Sinkronisasi Drive: ${savedItem.driveError || 'periksa Bridge Drive'}.`, 'warning');
         }
@@ -1383,11 +1383,13 @@ function bindIncomingRowActions(container) {
     }
   };
   const closePrevModal = () => {
+    if (prevModal) prevModal.dataset.activeId = '';
     cleanupPreviewObjUrl();
     if (prevBody) prevBody.innerHTML = '';
     prevModal?.classList.add('hidden');
   };
-  container.querySelector('#btn-close-in-prev')?.addEventListener('click', closePrevModal);
+  const btnClosePrev = container.querySelector('#btn-close-in-prev');
+  if (btnClosePrev) btnClosePrev.onclick = closePrevModal;
 
   const triggerDownload = (fileRec) => {
     if (!fileRec?.fileBase64) return;
@@ -1410,6 +1412,7 @@ function bindIncomingRowActions(container) {
       if (!item || !prevModal) return;
 
       cleanupPreviewObjUrl();
+      prevModal.dataset.activeId = item.id;
       prevTitle.textContent = `${item.kodeSurat} — ${item.namaSurat}`;
       prevSub.textContent = `${item.pengirim ? `Pengirim: ${item.pengirim} · ` : ''}Tanggal: ${formatReadableDate(item.tanggalSurat || item.receivedAt)} · ${item.fileName}`;
       prevBody.innerHTML = `<div style="color:#475569;font-size:13px;display:inline-flex;align-items:center;gap:8px;">${uiIcon('loader', 15, 'spin-icon')}<span>Memuat berkas pratinjau...</span></div>`;
@@ -1426,17 +1429,26 @@ function bindIncomingRowActions(container) {
       prevModal.classList.remove('hidden');
 
       const fileRec = await resolveIncomingBinaryFile(item);
+      if (prevModal.dataset.activeId !== item.id || prevModal.classList.contains('hidden')) {
+        return;
+      }
       if (fileRec?.fileBase64) {
         const bytes = base64ToUint8Array(fileRec.fileBase64);
         const blob = new Blob([bytes], { type: fileRec.mimeType || item.mimeType });
-        activeObjectUrl = URL.createObjectURL(blob);
+        const nextUrl = URL.createObjectURL(blob);
+        if (prevModal.dataset.activeId !== item.id || prevModal.classList.contains('hidden')) {
+          URL.revokeObjectURL(nextUrl);
+          return;
+        }
+        cleanupPreviewObjUrl();
+        activeObjectUrl = nextUrl;
         btnPrevDownload.disabled = false;
         btnPrevDownload.onclick = () => triggerDownload(fileRec);
 
         if ((item.fileKind === 'pdf') || String(fileRec.mimeType).includes('pdf')) {
-          prevBody.innerHTML = `<iframe src="${activeObjectUrl}" title="Pratinjau PDF Surat Masuk" style="width:100%; height:64vh; border:1px solid #cbd5e1; border-radius:6px; background:#ffffff;"></iframe>`;
+          prevBody.innerHTML = `<iframe src="${activeObjectUrl}" title="Pratinjau PDF Surat Masuk" style="width:100%; height:100%; min-height:440px; border:1px solid #cbd5e1; border-radius:6px; background:#ffffff;"></iframe>`;
         } else {
-          prevBody.innerHTML = `<img src="${activeObjectUrl}" alt="${escapeHtml(item.namaSurat)}" style="max-width:100%; max-height:66vh; object-fit:contain; border-radius:6px; box-shadow:0 4px 16px rgba(15,23,42,0.14); background:#ffffff;" />`;
+          prevBody.innerHTML = `<img src="${activeObjectUrl}" alt="${escapeHtml(item.namaSurat)}" style="max-width:100%; max-height:100%; object-fit:contain; border-radius:6px; box-shadow:0 4px 16px rgba(15,23,42,0.14); background:#ffffff;" />`;
         }
         return;
       }
@@ -1449,7 +1461,7 @@ function bindIncomingRowActions(container) {
       if (item.driveFileId) {
         prevBody.innerHTML = `
           <iframe src="https://drive.google.com/file/d/${encodeURIComponent(item.driveFileId)}/preview"
-            title="Pratinjau Google Drive" style="width:100%; height:64vh; border:1px solid #cbd5e1; border-radius:6px; background:#ffffff;"></iframe>
+            title="Pratinjau Google Drive" style="width:100%; height:100%; min-height:440px; border:1px solid #cbd5e1; border-radius:6px; background:#ffffff;"></iframe>
         `;
       } else {
         prevBody.innerHTML = `<div style="color:#64748b;font-size:13px;">Pratinjau biner tidak tersedia. Buka langsung melalui Google Drive jika sudah tersinkron.</div>`;
@@ -1530,17 +1542,17 @@ function bindIncomingRowActions(container) {
   let pendingDeleteId = '';
 
   const closeDel = () => {
-    pendingDeleteId = '';
+    container._pendingInDeleteId = '';
     delModal?.classList.add('hidden');
   };
-  btnCancelDel?.addEventListener('click', closeDel);
-  btnCloseDel?.addEventListener('click', closeDel);
+  if (btnCancelDel) btnCancelDel.onclick = closeDel;
+  if (btnCloseDel) btnCloseDel.onclick = closeDel;
 
   container.querySelectorAll('.btn-in-delete').forEach(btn => {
     btn.addEventListener('click', () => {
       const item = store.getIncomingLetters().find(i => i.id === btn.dataset.id);
       if (!item || !delModal) return;
-      pendingDeleteId = item.id;
+      container._pendingInDeleteId = item.id;
       delBox.innerHTML = `
         <div><strong>Kode:</strong> ${escapeHtml(item.kodeSurat)}</div>
         <div><strong>Nama:</strong> ${escapeHtml(item.namaSurat)}</div>
@@ -1550,9 +1562,10 @@ function bindIncomingRowActions(container) {
     });
   });
 
-  btnConfirmDel?.addEventListener('click', async () => {
-    if (!pendingDeleteId) return;
-    const idToRemove = pendingDeleteId;
+  if (btnConfirmDel) {
+    btnConfirmDel.onclick = async () => {
+      const idToRemove = container._pendingInDeleteId || '';
+      if (!idToRemove) return;
     btnConfirmDel.disabled = true;
     try {
       if (getStoredAuthToken()) {
@@ -1576,5 +1589,6 @@ function bindIncomingRowActions(container) {
     } finally {
       if (document.body.contains(btnConfirmDel)) btnConfirmDel.disabled = false;
     }
-  });
+    };
+  }
 }
