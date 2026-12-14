@@ -2354,6 +2354,8 @@ export function renderSmartWordCanvas(container) {
       meta: converted.meta || smartDoc.meta || {},
       targetUnitId: pendingModel.targetUnitId || smartDoc.targetUnitId || pendingSchool.unitId,
       schoolProfile: pendingSchool,
+      isBlankDraft: false,
+      updatedAt: new Date().toISOString(),
       ...(smartDoc.verification ? { verification: smartDoc.verification } : {}),
       ...(pendingModel.qrPlacement || smartDoc.qrPlacement ? { qrPlacement: pendingModel.qrPlacement || smartDoc.qrPlacement } : {})
     };
@@ -3170,26 +3172,56 @@ export function renderSmartWordCanvas(container) {
     }, 140);
   }
 
+  function flushSmartDocNow({ syncCloud = false } = {}) {
+    clearTimeout(saveTimer);
+    if (!pagesStack || !pagesStack.isConnected) return;
+    const livePages = collectLivePagesData();
+    const latestState = store.getState().smartDocument || {};
+    const latestVerif = latestState.verification;
+    const latestQrPlacement = latestState.qrPlacement;
+    const hasContent = hasSmartCanvasContent();
+    smartDoc = {
+      ...smartDoc,
+      ...latestState,
+      pages: livePages,
+      isBlankDraft: !hasContent && Boolean(latestState.isBlankDraft ?? smartDoc?.isBlankDraft),
+      updatedAt: new Date().toISOString(),
+      ...(latestVerif ? { verification: latestVerif } : {}),
+      ...(latestQrPlacement ? { qrPlacement: latestQrPlacement } : {})
+    };
+    store.setState({ smartDocument: smartDoc }, false);
+    if (syncCloud) {
+      store.queuePrivateWorkspaceSync(true);
+    }
+    lastLocalSavedTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    hasUnsavedVaultChanges = Boolean(store.getActiveVaultEntry('smart'));
+    updateSmartSaveIndicator();
+    updateStatusCounters();
+  }
+
   function schedulePersistSmartDoc() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      const livePages = collectLivePagesData();
-      const latestState = store.getState().smartDocument || {};
-      const latestVerif = latestState.verification;
-      const latestQrPlacement = latestState.qrPlacement;
-      smartDoc = {
-        ...smartDoc,
-        ...latestState,
-        pages: livePages,
-        ...(latestVerif ? { verification: latestVerif } : {}),
-        ...(latestQrPlacement ? { qrPlacement: latestQrPlacement } : {})
-      };
-      store.setState({ smartDocument: smartDoc }, false);
-      lastLocalSavedTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      hasUnsavedVaultChanges = Boolean(store.getActiveVaultEntry('smart'));
-      updateSmartSaveIndicator();
-      updateStatusCounters();
+      flushSmartDocNow({ syncCloud: false });
     }, 250);
+  }
+
+  if (typeof window !== 'undefined') {
+    if (window.__smartDocUnloadFlushHandler) {
+      window.removeEventListener('pagehide', window.__smartDocUnloadFlushHandler);
+      window.removeEventListener('beforeunload', window.__smartDocUnloadFlushHandler);
+    }
+    const onSmartUnloadFlush = () => {
+      if (!pagesStack || !pagesStack.isConnected) {
+        window.removeEventListener('pagehide', onSmartUnloadFlush);
+        window.removeEventListener('beforeunload', onSmartUnloadFlush);
+        return;
+      }
+      flushSmartDocNow({ syncCloud: true });
+    };
+    window.__smartDocUnloadFlushHandler = onSmartUnloadFlush;
+    window.addEventListener('pagehide', onSmartUnloadFlush);
+    window.addEventListener('beforeunload', onSmartUnloadFlush);
   }
 
   function refreshSmartFloatingQrOverlay() {
@@ -4041,16 +4073,7 @@ export function renderSmartWordCanvas(container) {
     });
 
     editable.addEventListener('blur', () => {
-      clearTimeout(saveTimer);
-      const livePages = collectLivePagesData();
-      const latestState = store.getState().smartDocument || {};
-      smartDoc = {
-        ...smartDoc,
-        pages: livePages,
-        ...(latestState.verification ? { verification: latestState.verification } : {}),
-        ...(latestState.qrPlacement ? { qrPlacement: latestState.qrPlacement } : {})
-      };
-      store.setState({ smartDocument: smartDoc }, false);
+      flushSmartDocNow({ syncCloud: false });
     });
 
     async function insertProcessedImagesIntoSmartPage(files = []) {
@@ -6949,9 +6972,14 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
 
   function resetSmartCanvasToEmpty(notify = true) {
     pushUndoSnapshot();
-    smartDoc = createEmptySmartDocument();
+    smartDoc = {
+      ...createEmptySmartDocument(),
+      isBlankDraft: true,
+      updatedAt: new Date().toISOString()
+    };
     store.setState({ smartDocument: smartDoc }, false);
     store.setActiveVaultId(null, 'smart');
+    store.queuePrivateWorkspaceSync(true);
     hideAiCompareBar();
     renderAllSmartPages(smartDoc.pages);
     updateSmartVaultBadge();

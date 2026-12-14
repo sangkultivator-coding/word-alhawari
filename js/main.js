@@ -819,6 +819,12 @@ async function initApp() {
     }
     currentTab = tabName;
     if (document.body) document.body.dataset.activeTab = tabName;
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        const uid = store.getState()?.authUser?.id || 'anon';
+        sessionStorage.setItem(`docbuilder_active_tab__${uid}`, tabName);
+      }
+    } catch {}
     if (typeof store.setState === 'function') store.setState({ activeTab: tabName }, false);
     setMobileMenuOpen(false);
     closeMobileFabSheet();
@@ -1275,10 +1281,22 @@ async function initApp() {
     const stNow = store.getState();
     const requestedRaw = new URLSearchParams(window.location.search).get('tab');
     const requestedTab = requestedRaw === 'canvas' ? 'smart-canvas' : requestedRaw;
+    let savedSessionTab = '';
+    try {
+      if (!requestedTab && typeof sessionStorage !== 'undefined') {
+        const uid = stNow.authUser?.id || 'anon';
+        savedSessionTab = sessionStorage.getItem(`docbuilder_active_tab__${uid}`) || '';
+      }
+    } catch {}
+    const candidateTab = requestedTab || savedSessionTab;
+    const isValidCandidate = Boolean(
+      candidateTab &&
+      (candidateTab === 'mobile-home' || document.querySelector(`.nav-tab[data-tab="${CSS.escape(candidateTab)}"]`))
+    );
     const isKepsek = stNow.authUser?.role === 'kepsek';
     const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 860;
-    const target = requestedTab && (requestedTab === 'mobile-home' || document.querySelector(`.nav-tab[data-tab="${CSS.escape(requestedTab)}"]`))
-      ? requestedTab
+    const target = isValidCandidate
+      ? candidateTab
       : isMobileViewport
       ? 'mobile-home'
       : isKepsek

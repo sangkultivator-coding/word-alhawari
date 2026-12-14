@@ -82,7 +82,16 @@ import {
   buildPrintableAgendaHtml
 } from '../letters/agenda.js';
 import { uiIcon } from './icons.js';
+import {
+  loadPersistedViewMode,
+  persistViewMode,
+  buildViewModeToggleHtml,
+  buildMiniatureDocumentThumbHtml,
+  mountMiniThumbLifecycle
+} from './documentThumbnailHelper.js';
 
+const OUTGOING_VIEW_MODE_KEY = 'docbuilder_outgoing_view_mode';
+let outgoingViewMode = loadPersistedViewMode(OUTGOING_VIEW_MODE_KEY, 'card');
 let outgoingSearchQuery = '';
 let outgoingTypeFilter = 'all';
 let outgoingUnitFilter = 'all';
@@ -403,7 +412,21 @@ export function renderOutgoingLettersView(container) {
           </div>
         </div>
 
-        <!-- DAFTAR SURAT KELUAR (TABEL DASHBOARD / EMPTY STATE) -->
+        <!-- BAR MODE TAMPILAN & RINGKASAN DAFTAR SURAT KELUAR -->
+        <div class="doc-view-toolbar-row outgoing-view-toolbar">
+          <div class="doc-view-toolbar-left">
+            <span id="out-visible-count-pill" class="doc-view-count-pill">Menampilkan ${allOutgoing.length} surat keluar</span>
+            <label id="out-card-selectall-wrap" class="doc-vault-card-selectall ${outgoingViewMode === 'card' && allOutgoing.length > 0 ? '' : 'hidden'}">
+              <input type="checkbox" id="chk-out-card-select-all">
+              <span>Pilih Semua</span>
+            </label>
+          </div>
+          <div class="doc-view-toolbar-right">
+            ${buildViewModeToggleHtml({ activeMode: outgoingViewMode, attrName: 'data-out-view' })}
+          </div>
+        </div>
+
+        <!-- DAFTAR SURAT KELUAR (KARTU PRATINJAU / TABEL LIST / EMPTY STATE) -->
         <div id="outgoing-list-area"></div>
 
       </div>
@@ -599,7 +622,169 @@ function updateOutgoingListInPlace(container) {
   };
   syncBulkBarUi();
 
+  const countPill = container.querySelector('#out-visible-count-pill');
+  if (countPill) {
+    countPill.textContent = `Menampilkan ${items.length} surat keluar`;
+  }
+  const cardSelectAllWrap = container.querySelector('#out-card-selectall-wrap');
+  const cardSelectAllChk = container.querySelector('#chk-out-card-select-all');
   const allChecked = items.length > 0 && items.every(i => selectedOutgoingIds.has(i.id));
+  if (cardSelectAllWrap) {
+    cardSelectAllWrap.classList.toggle('hidden', outgoingViewMode !== 'card' || items.length === 0);
+  }
+  if (cardSelectAllChk) {
+    cardSelectAllChk.checked = allChecked;
+  }
+
+  const stAuth = store.getState();
+  const canApprove = canApproveOrRejectAcc(stAuth.authUser);
+  const canDelete = canDeleteOutgoingItem(stAuth.authUser, stAuth.authPermissions);
+
+  const buildOutgoingItemViewModel = (item) => {
+    const isSah = item.verificationStatus === 'sah' || item.isVerifiedSah;
+    const isRevoked = item.verificationStatus === 'revoked';
+    const isPendingAcc = item.verificationStatus === 'pending_acc' || item.accStatus === 'pending';
+    const isRejected = item.verificationStatus === 'rejected';
+    const roleBadge = item.signerRole === 'tata_usaha'
+      ? 'a.n. TU'
+      : item.signerRole === 'kepsek_dan_tu'
+      ? 'a.n. Kepsek & TU'
+      : 'a.n. Kepala Sekolah';
+    const resolvedUnit = resolveOutgoingUnitId(item);
+    const unitLabel = resolvedUnit.toUpperCase();
+    const mmCountLabel = Number(item.mergeCount) || Number(item.snapshotPageCount) || (Array.isArray(item.mailMergeVerifications) ? item.mailMergeVerifications.length : 0) || (Array.isArray(item.smartPagesSnapshot?.pages) ? item.smartPagesSnapshot.pages.length : 0);
+    const isCombinedSah = Boolean(item.isCombinedMailMerge && isSah && !isRevoked);
+    const statusChipHtml = isRevoked
+      ? `<span class="status-chip" style="background:#fee2e2;color:#b91c1c;font-size:10px;padding:2px 7px;">${uiIcon('ban', 11)}<span>Dicabut</span></span>`
+      : isPendingAcc
+      ? '<span class="status-chip acc-row-pending-chip"><span class="acc-live-spinner acc-spinner-sm"></span> Menunggu ACC Kepsek</span>'
+      : isRejected
+      ? `<span class="status-chip" style="background:#fee2e2;color:#b91c1c;font-size:10px;padding:2px 7px;" title="${escapeHtml(item.rejectedReason || '')}">${uiIcon('xCircle', 11)}<span>Ditolak Kepsek</span></span>`
+      : isCombinedSah
+      ? `<span class="status-chip" style="background:#dcfce7;color:#15803d;font-size:10px;padding:2px 7px;">${uiIcon('check', 11)}<span>SAH ${mmCountLabel ? `(${mmCountLabel} Hal) • ` : ''}${escapeHtml(roleBadge)}</span></span>`
+      : isSah
+      ? `<span class="status-chip" style="background:#dcfce7;color:#15803d;font-size:10px;padding:2px 7px;">${uiIcon('check', 11)}<span>SAH (${escapeHtml(roleBadge)})</span></span>`
+      : '<span class="status-chip" style="background:#f1f5f9;color:#475569;font-size:10px;padding:2px 7px;">Manual (Belum SAH)</span>';
+    const cloudChipHtml = item.pendingCloudSync
+      ? `<button type="button" class="status-chip btn-out-sync-server" data-id="${escapeHtml(item.id)}" style="background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;font-size:10px;padding:2px 7px;cursor:pointer;" title="${escapeHtml(item.cloudSyncError || 'Gagal sinkron ke server — klik untuk unggah ulang ke Cloud')}">${uiIcon('alertTriangle', 11)}<span>Belum di Server (Klik Sync)</span></button>`
+      : (isSah && !isRevoked
+        ? (item.cloudSynced
+            ? `<span class="status-chip" style="background:#eff6ff;color:#1d4ed8;font-size:10px;padding:2px 6px;" title="Tersinkron ke server & verifikasi publik Netlify">${uiIcon('cloudCheck', 11)}<span>Online</span></span>`
+            : `<span class="status-chip" style="background:#fef3c7;color:#b45309;font-size:10px;padding:2px 6px;" title="Belum tersinkron ke cloud; klik QR untuk Sync">${uiIcon('alertTriangle', 11)}<span>Lokal</span></span>`)
+        : '');
+    const driveLink = item.drivePdfUrl || item.driveDocxUrl || item.driveJsonUrl || '';
+    const driveChipHtml = item.driveSynced && driveLink
+      ? `<a href="${escapeHtml(driveLink)}" target="_blank" rel="noopener" class="status-chip" style="background:#ecfdf5;color:#15803d;font-size:10px;padding:2px 6px;text-decoration:none;" title="Buka arsip file di Google Drive">${uiIcon('folder', 11)}<span>Drive</span>${uiIcon('externalLink', 10)}</a>`
+      : '';
+    const formatChipHtml = (item.hasArchivedPdf || item.archiveFormat === 'pdf')
+      ? `<span class="status-chip" style="background:#eef2ff;color:#4338ca;font-size:10px;padding:2px 6px;" title="Arsip dikunci dalam bentuk PDF Vektor 1:1 (Anti-Rusak)">${uiIcon('filePdf', 10)}<span>PDF 1:1</span></span>`
+      : `<span class="status-chip" style="background:#f8fafc;color:#475569;border:1px solid #e2e8f0;font-size:10px;padding:2px 6px;" title="Tersimpan sebagai Dokumen Word (.docx) &amp; Draf"><span>.docx</span></span>`;
+    const mmQrCount = Array.isArray(item.mailMergeVerifications) ? item.mailMergeVerifications.length : 0;
+    const qrBtnLabel = isPendingAcc
+      ? (canApprove ? `${uiIcon('checkCircle', 12)}<span>ACC</span>` : `${uiIcon('clock', 12)}<span>ACC</span>`)
+      : isCombinedSah
+      ? `${uiIcon('qrCode', 12)}<span>${mmQrCount ? `${mmQrCount} QR` : 'Info SAH'}</span>`
+      : (isSah && !isRevoked ? `${uiIcon('qrCode', 12)}<span>QR</span>` : `${uiIcon('shieldCheck', 12)}<span>Sahkan</span>`);
+    return {
+      isSah,
+      isRevoked,
+      isPendingAcc,
+      isRejected,
+      unitLabel,
+      statusChipHtml,
+      cloudChipHtml,
+      driveChipHtml,
+      formatChipHtml,
+      qrBtnLabel
+    };
+  };
+
+  if (outgoingViewMode === 'card') {
+    listArea.innerHTML = `
+      <div class="doc-preview-cards-grid outgoing-cards-grid">
+        ${items.map(item => {
+          const vm = buildOutgoingItemViewModel(item);
+          const isChecked = selectedOutgoingIds.has(item.id);
+          const miniSpec = buildOutgoingMiniThumbSpec(item);
+          const miniThumbHtml = buildMiniatureDocumentThumbHtml({
+            ...miniSpec,
+            docId: item.id,
+            titleAttr: `Klik untuk pratinjau penuh 1:1: ${item.title || 'Surat Keluar'}`
+          });
+          return `
+            <article class="doc-gallery-card outgoing-gallery-card ${vm.isPendingAcc ? 'is-pending-acc-card' : ''} ${isChecked ? 'is-selected' : ''}" data-card-id="${escapeHtml(item.id)}">
+              <div class="doc-gallery-card-media">
+                <label class="doc-gallery-check-pill" title="Pilih surat ${escapeHtml(item.nomorSurat || '')}">
+                  <input type="checkbox" class="chk-out-row" data-id="${escapeHtml(item.id)}" ${isChecked ? 'checked' : ''} aria-label="Pilih surat ${escapeHtml(item.nomorSurat)}">
+                </label>
+                <div class="doc-gallery-top-badges">
+                  <span class="status-chip status-chip-blue" style="font-size:10px;padding:1px 6px;">#${String(item.sequenceNumber || 0).padStart(3, '0')}</span>
+                  <span class="status-chip ${vm.unitLabel === 'SMP' ? 'status-chip-blue' : 'status-chip-green'}" style="font-size:10px;padding:1px 6px;">${escapeHtml(vm.unitLabel)}</span>
+                </div>
+                <div class="btn-out-view doc-card-thumb-trigger" data-id="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="Pratinjau surat ${escapeHtml(item.title || '')}">
+                  ${miniThumbHtml}
+                </div>
+              </div>
+
+              <div class="doc-gallery-card-body">
+                <h3 class="doc-gallery-card-title" title="${escapeHtml(item.title || '')}">${escapeHtml(item.title || '-')}</h3>
+                <div class="doc-gallery-card-nomor" title="${escapeHtml(item.nomorSurat || '')}">${escapeHtml(item.nomorSurat || '-')}</div>
+                <div class="doc-gallery-card-meta">
+                  <span class="doc-gallery-meta-item" title="${escapeHtml(item.recipientName || '-')}">${uiIcon('user', 11)}<span>${escapeHtml(item.recipientName || '-')}</span></span>
+                  <span class="doc-gallery-meta-item">${uiIcon('calendar', 11)}<span>${escapeHtml(item.tanggalSurat || '-')}</span></span>
+                </div>
+                <div class="doc-gallery-card-chips">
+                  ${vm.statusChipHtml}
+                  ${vm.formatChipHtml}
+                  ${vm.cloudChipHtml}
+                  ${vm.driveChipHtml}
+                </div>
+              </div>
+
+              <div class="doc-gallery-card-actions">
+                <button type="button" class="btn btn-sm btn-primary btn-out-view" data-id="${escapeHtml(item.id)}" title="Lihat pratinjau penuh 1:1" style="flex:1;min-width:74px;">${uiIcon('eye', 13)}<span>Lihat</span></button>
+                <button type="button" class="btn btn-sm ${vm.isPendingAcc && canApprove ? 'btn-primary acc-glow-btn' : 'btn-secondary'} btn-out-qr" data-id="${escapeHtml(item.id)}" title="Kelola Pengesahan SAH &amp; Barcode QR">${vm.qrBtnLabel}</button>
+                <button type="button" class="btn btn-sm btn-secondary btn-square-sm btn-out-print" data-id="${escapeHtml(item.id)}" title="Cetak Surat">${uiIcon('printer', 13)}</button>
+                <button type="button" class="btn btn-sm btn-secondary btn-square-sm btn-out-pdf" data-id="${escapeHtml(item.id)}" title="${item.isCombinedMailMerge ? 'Unduh Mail Merge ke PDF / ZIP' : 'Unduh PDF resmi'}">${uiIcon('filePdf', 13)}</button>
+                <button type="button" class="btn btn-sm btn-success btn-square-sm btn-out-download" data-id="${escapeHtml(item.id)}" title="Unduh .docx resmi">${uiIcon('download', 13)}</button>
+                <button type="button" class="btn btn-sm btn-secondary btn-square-sm btn-out-clone" data-id="${escapeHtml(item.id)}" title="Salin jadi Draf Baru di Word Pro">${uiIcon('copy', 13)}</button>
+                ${showDeleteActions && canDelete ? `<button type="button" class="btn btn-sm btn-danger btn-square-sm btn-out-delete" data-id="${escapeHtml(item.id)}" title="Hapus data Surat Keluar ini">${uiIcon('trash', 13)}</button>` : ''}
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    bindOutgoingRowActions(container);
+    mountMiniThumbLifecycle(listArea, {
+      renderFreshThumbHtml: (hydratedItem) => {
+        const spec = buildOutgoingMiniThumbSpec(hydratedItem);
+        return {
+          html: spec.renderedHtml,
+          sheetW: spec.paperSize === 'f4' ? (spec.orientation === 'landscape' ? 330 : 215) : (spec.orientation === 'landscape' ? 297 : 210),
+          sheetH: spec.paperSize === 'f4' ? (spec.orientation === 'landscape' ? 215 : 330) : (spec.orientation === 'landscape' ? 210 : 297)
+        };
+      },
+      hydrateItem: async (id) => {
+        const base = store.getOutgoingLetters().find(x => x.id === id);
+        if (!base) return null;
+        return ensureOutgoingSnapshotLoaded(base);
+      },
+      onCalibrateQr: (root, singleItem) => {
+        if (singleItem) {
+          calibrateMiniCardQrStage(root, singleItem);
+          return;
+        }
+        root.querySelectorAll('.doc-mini-thumb-stage').forEach((st) => {
+          const id = st.dataset.miniDocId;
+          const matched = items.find(x => x.id === id);
+          if (matched) calibrateMiniCardQrStage(st, matched);
+        });
+      }
+    });
+    return;
+  }
 
   listArea.innerHTML = `
     <div class="ui-card" style="padding: 0; overflow: hidden;">
@@ -622,55 +807,9 @@ function updateOutgoingListInPlace(container) {
           </thead>
           <tbody>
             ${items.map(item => {
-              const isSah = item.verificationStatus === 'sah' || item.isVerifiedSah;
-              const isRevoked = item.verificationStatus === 'revoked';
-              const isPendingAcc = item.verificationStatus === 'pending_acc' || item.accStatus === 'pending';
-              const isRejected = item.verificationStatus === 'rejected';
-              const stAuth = store.getState();
-              const canApprove = canApproveOrRejectAcc(stAuth.authUser);
-              const canDelete = canDeleteOutgoingItem(stAuth.authUser, stAuth.authPermissions);
-              const roleBadge = item.signerRole === 'tata_usaha'
-                ? 'a.n. TU'
-                : item.signerRole === 'kepsek_dan_tu'
-                ? 'a.n. Kepsek & TU'
-                : 'a.n. Kepala Sekolah';
-              const resolvedUnit = resolveOutgoingUnitId(item);
-              const unitLabel = resolvedUnit.toUpperCase();
-              const mmCountLabel = Number(item.mergeCount) || Number(item.snapshotPageCount) || (Array.isArray(item.mailMergeVerifications) ? item.mailMergeVerifications.length : 0) || (Array.isArray(item.smartPagesSnapshot?.pages) ? item.smartPagesSnapshot.pages.length : 0);
-              const isCombinedSah = Boolean(item.isCombinedMailMerge && isSah && !isRevoked);
-              const statusChipHtml = isRevoked
-                ? `<span class="status-chip" style="background:#fee2e2;color:#b91c1c;font-size:10px;padding:2px 7px;">${uiIcon('ban', 11)}<span>Dicabut</span></span>`
-                : isPendingAcc
-                ? '<span class="status-chip acc-row-pending-chip"><span class="acc-live-spinner acc-spinner-sm"></span> Menunggu ACC Kepsek</span>'
-                : isRejected
-                ? `<span class="status-chip" style="background:#fee2e2;color:#b91c1c;font-size:10px;padding:2px 7px;" title="${escapeHtml(item.rejectedReason || '')}">${uiIcon('xCircle', 11)}<span>Ditolak Kepsek</span></span>`
-                : isCombinedSah
-                ? `<span class="status-chip" style="background:#dcfce7;color:#15803d;font-size:10px;padding:2px 7px;">${uiIcon('check', 11)}<span>SAH ${mmCountLabel ? `(${mmCountLabel} Hal) • ` : ''}${escapeHtml(roleBadge)}</span></span>`
-                : isSah
-                ? `<span class="status-chip" style="background:#dcfce7;color:#15803d;font-size:10px;padding:2px 7px;">${uiIcon('check', 11)}<span>SAH (${escapeHtml(roleBadge)})</span></span>`
-                : '<span class="status-chip" style="background:#f1f5f9;color:#475569;font-size:10px;padding:2px 7px;">Manual (Belum SAH)</span>';
-              const cloudChipHtml = item.pendingCloudSync
-                ? `<button type="button" class="status-chip btn-out-sync-server" data-id="${escapeHtml(item.id)}" style="background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;font-size:10px;padding:2px 7px;cursor:pointer;" title="${escapeHtml(item.cloudSyncError || 'Gagal sinkron ke server — klik untuk unggah ulang ke Cloud')}">${uiIcon('alertTriangle', 11)}<span>Belum di Server (Klik Sync)</span></button>`
-                : (isSah && !isRevoked
-                  ? (item.cloudSynced
-                      ? `<span class="status-chip" style="background:#eff6ff;color:#1d4ed8;font-size:10px;padding:2px 6px;" title="Tersinkron ke server & verifikasi publik Netlify">${uiIcon('cloudCheck', 11)}<span>Online</span></span>`
-                      : `<span class="status-chip" style="background:#fef3c7;color:#b45309;font-size:10px;padding:2px 6px;" title="Belum tersinkron ke cloud; klik QR untuk Sync">${uiIcon('alertTriangle', 11)}<span>Lokal</span></span>`)
-                  : '');
-              const driveLink = item.drivePdfUrl || item.driveDocxUrl || item.driveJsonUrl || '';
-              const driveChipHtml = item.driveSynced && driveLink
-                ? `<a href="${escapeHtml(driveLink)}" target="_blank" rel="noopener" class="status-chip" style="background:#ecfdf5;color:#15803d;font-size:10px;padding:2px 6px;text-decoration:none;" title="Buka arsip file di Google Drive">${uiIcon('folder', 11)}<span>Drive</span>${uiIcon('externalLink', 10)}</a>`
-                : '';
-              const formatChipHtml = (item.hasArchivedPdf || item.archiveFormat === 'pdf')
-                ? `<span class="status-chip" style="background:#eef2ff;color:#4338ca;font-size:10px;padding:2px 6px;" title="Arsip dikunci dalam bentuk PDF Vektor 1:1 (Anti-Rusak)">${uiIcon('filePdf', 10)}<span>PDF 1:1</span></span>`
-                : `<span class="status-chip" style="background:#f8fafc;color:#475569;border:1px solid #e2e8f0;font-size:10px;padding:2px 6px;" title="Tersimpan sebagai Dokumen Word (.docx) &amp; Draf"><span>.docx</span></span>`;
-              const mmQrCount = Array.isArray(item.mailMergeVerifications) ? item.mailMergeVerifications.length : 0;
-              const qrBtnLabel = isPendingAcc
-                ? (canApprove ? `${uiIcon('checkCircle', 12)}<span>ACC</span>` : `${uiIcon('clock', 12)}<span>ACC</span>`)
-                : isCombinedSah
-                ? `${uiIcon('qrCode', 12)}<span>${mmQrCount ? `${mmQrCount} QR` : 'Info SAH'}</span>`
-                : (isSah && !isRevoked ? `${uiIcon('qrCode', 12)}<span>QR</span>` : `${uiIcon('shieldCheck', 12)}<span>Sahkan</span>`);
+              const vm = buildOutgoingItemViewModel(item);
               return `
-              <tr class="outgoing-row ${isPendingAcc ? 'is-pending-acc-row' : ''}">
+              <tr class="outgoing-row ${vm.isPendingAcc ? 'is-pending-acc-row' : ''}">
                 <td data-label="Pilih" style="text-align: center;">
                   <input type="checkbox" class="chk-out-row" data-id="${escapeHtml(item.id)}" ${selectedOutgoingIds.has(item.id) ? 'checked' : ''} style="width:15px;height:15px;cursor:pointer;" aria-label="Pilih surat ${escapeHtml(item.nomorSurat)}">
                 </td>
@@ -679,7 +818,7 @@ function updateOutgoingListInPlace(container) {
                     <span>#${String(item.sequenceNumber || 0).padStart(3, '0')}</span>
                     <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
                       <span class="status-chip status-chip-blue" style="font-size: 10px; padding: 1px 6px;">${escapeHtml(item.typeCode || 'DINAS')}</span>
-                      <span class="status-chip ${unitLabel === 'SMP' ? 'status-chip-blue' : 'status-chip-green'}" style="font-size: 10px; padding: 1px 6px;">${escapeHtml(unitLabel)}</span>
+                      <span class="status-chip ${vm.unitLabel === 'SMP' ? 'status-chip-blue' : 'status-chip-green'}" style="font-size: 10px; padding: 1px 6px;">${escapeHtml(vm.unitLabel)}</span>
                       ${item.isCombinedMailMerge ? `<span class="status-chip status-chip-purple" style="font-size: 10px; padding: 1px 6px;">Gabungan ${item.mergeCount || item.smartPagesSnapshot?.pages?.length || ''}</span>` : ''}
                     </div>
                   </div>
@@ -690,10 +829,10 @@ function updateOutgoingListInPlace(container) {
                       ${escapeHtml(item.nomorSurat)}
                     </div>
                     <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:5px;">
-                      ${statusChipHtml}
-                      ${formatChipHtml}
-                      ${cloudChipHtml}
-                      ${driveChipHtml}
+                      ${vm.statusChipHtml}
+                      ${vm.formatChipHtml}
+                      ${vm.cloudChipHtml}
+                      ${vm.driveChipHtml}
                     </div>
                   </div>
                 </td>
@@ -720,7 +859,7 @@ function updateOutgoingListInPlace(container) {
                 <td data-label="Aksi" class="td-actions-cell" style="text-align: right;">
                   <div class="table-action-group">
                     <button type="button" class="btn btn-sm btn-secondary btn-out-view" data-id="${escapeHtml(item.id)}" title="Lihat pratinjau surat (Read-Only)">${uiIcon('eye', 13)}<span>Lihat</span></button>
-                    <button type="button" class="btn btn-sm ${isPendingAcc && canApprove ? 'btn-primary acc-glow-btn' : 'btn-secondary'} btn-out-qr" data-id="${escapeHtml(item.id)}" title="Kelola Pengesahan SAH &amp; Barcode QR">${qrBtnLabel}</button>
+                    <button type="button" class="btn btn-sm ${vm.isPendingAcc && canApprove ? 'btn-primary acc-glow-btn' : 'btn-secondary'} btn-out-qr" data-id="${escapeHtml(item.id)}" title="Kelola Pengesahan SAH &amp; Barcode QR">${vm.qrBtnLabel}</button>
                     <button type="button" class="btn btn-sm btn-secondary btn-square-sm btn-out-print" data-id="${escapeHtml(item.id)}" title="Cetak (Pilih Barcode QR atau Kosongan TTD Manual)">${uiIcon('printer', 13)}</button>
                     <button type="button" class="btn btn-sm btn-secondary ${item.isCombinedMailMerge ? '' : 'btn-square-sm '}btn-out-pdf" data-id="${escapeHtml(item.id)}" title="${item.isCombinedMailMerge ? 'Unduh Mail Merge ke PDF / ZIP Per Nama' : 'Unduh berkas PDF resmi'}">${uiIcon('filePdf', 13)}${item.isCombinedMailMerge ? '<span>PDF / ZIP</span>' : ''}</button>
                     <button type="button" class="btn btn-sm btn-success btn-square-sm btn-out-download" data-id="${escapeHtml(item.id)}" title="Unduh berkas .docx resmi (Pilih QR atau TTD Manual)">${uiIcon('download', 13)}</button>
@@ -917,6 +1056,18 @@ function bindOutgoingEvents(container) {
     });
   }
 
+  container.querySelectorAll('[data-out-view]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextMode = btn.dataset.outView === 'list' ? 'list' : 'card';
+      if (nextMode === outgoingViewMode) return;
+      outgoingViewMode = persistViewMode(OUTGOING_VIEW_MODE_KEY, nextMode);
+      container.querySelectorAll('[data-out-view]').forEach(b => {
+        b.classList.toggle('is-active', b.dataset.outView === outgoingViewMode);
+      });
+      updateOutgoingListInPlace(container);
+    });
+  });
+
   if (btnGoCanvas) {
     btnGoCanvas.addEventListener('click', () => {
       const smartTab = document.querySelector('.nav-tab[data-tab="smart-canvas"]');
@@ -1013,24 +1164,40 @@ function bindOutgoingRowActions(container) {
     const bulkBar = container.querySelector('#out-bulk-action-bar');
     const bulkCountEl = container.querySelector('#out-bulk-count-badge');
     const selectAllChk = container.querySelector('#chk-out-select-all');
+    const cardSelectAllChk = container.querySelector('#chk-out-card-select-all');
     const rowChks = [...container.querySelectorAll('.chk-out-row')];
     const count = selectedOutgoingIds.size;
     if (bulkBar) bulkBar.classList.toggle('hidden', count === 0);
     if (bulkCountEl) bulkCountEl.textContent = `${count} surat dipilih`;
+    const isAllRowChecked = rowChks.length > 0 && rowChks.every(c => c.checked);
     if (selectAllChk && rowChks.length > 0) {
-      selectAllChk.checked = rowChks.every(c => c.checked);
+      selectAllChk.checked = isAllRowChecked;
     }
+    if (cardSelectAllChk && rowChks.length > 0) {
+      cardSelectAllChk.checked = isAllRowChecked;
+    }
+    rowChks.forEach((chk) => {
+      chk.closest('.outgoing-gallery-card')?.classList.toggle('is-selected', chk.checked);
+    });
   };
 
-  container.querySelector('#chk-out-select-all')?.addEventListener('change', (e) => {
-    const checked = Boolean(e.target.checked);
+  const handleToggleAllRows = (checked) => {
     container.querySelectorAll('.chk-out-row').forEach((chk) => {
       chk.checked = checked;
       if (checked) selectedOutgoingIds.add(chk.dataset.id);
       else selectedOutgoingIds.delete(chk.dataset.id);
     });
     refreshBulkSelectionUi();
+  };
+
+  container.querySelector('#chk-out-select-all')?.addEventListener('change', (e) => {
+    handleToggleAllRows(Boolean(e.target.checked));
   });
+
+  const cardSelectAllEl = container.querySelector('#chk-out-card-select-all');
+  if (cardSelectAllEl) {
+    cardSelectAllEl.onchange = (e) => handleToggleAllRows(Boolean(e.target.checked));
+  }
 
   container.querySelectorAll('.chk-out-row').forEach((chk) => {
     chk.addEventListener('change', () => {
@@ -1044,7 +1211,7 @@ function bindOutgoingRowActions(container) {
   if (btnBulkClear) {
     btnBulkClear.onclick = () => {
       selectedOutgoingIds.clear();
-      container.querySelectorAll('.chk-out-row, #chk-out-select-all').forEach(c => { c.checked = false; });
+      container.querySelectorAll('.chk-out-row, #chk-out-select-all, #chk-out-card-select-all').forEach(c => { c.checked = false; });
       refreshBulkSelectionUi();
     };
   }
@@ -1222,7 +1389,7 @@ function bindOutgoingRowActions(container) {
   });
 
   container.querySelectorAll('.btn-out-view').forEach(btn => {
-    btn.addEventListener('click', async () => {
+    const openPreview = async () => {
       let item = store.getOutgoingLetters().find(x => x.id === btn.dataset.id);
       if (!item || !modal) return;
 
@@ -1293,7 +1460,16 @@ function bindOutgoingRowActions(container) {
           cloneOutgoingItem(item, 'smart');
         };
       }
-    });
+    };
+    btn.addEventListener('click', openPreview);
+    if (btn.classList.contains('doc-card-thumb-trigger')) {
+      btn.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          openPreview();
+        }
+      });
+    }
   });
 
   container.querySelectorAll('.btn-out-qr').forEach(btn => {
@@ -2930,7 +3106,7 @@ export function syncOutgoingPreviewContainer(modalBody, item) {
   calibrateOutgoingQrStages(modalBody, item);
 }
 
-export function renderReadOnlyDocumentHtml(item, { signatureMode = 'auto', isForPrint = false } = {}) {
+export function renderReadOnlyDocumentHtml(item, { signatureMode = 'auto', isForPrint = false, firstPageOnly = false } = {}) {
   const doc = item.documentSnapshot;
   const school = store.getEffectiveSchoolForDocument(doc || item) || store.getState().schoolProfile || {};
   const signerInfo = buildSignerSelectionInfo(school, item.signerRole || 'kepala_sekolah');
@@ -2960,8 +3136,10 @@ export function renderReadOnlyDocumentHtml(item, { signatureMode = 'auto', isFor
   const kopUrl = kopBlock?.image || doc?.letterData?.kopImage || school.kopImage || DEFAULT_KOP_DATA_URL;
   const dims = computePrintableDimsMm({ paperSize, orientation, margins });
 
+  const rawSnapPages = Array.isArray(item.smartPagesSnapshot?.pages) ? item.smartPagesSnapshot.pages : [];
+  const snapToHydrate = firstPageOnly ? rawSnapPages.slice(0, 1) : rawSnapPages;
   const smartSnapPages = hydrateCombinedMailMergeMedia(
-    Array.isArray(item.smartPagesSnapshot?.pages) ? item.smartPagesSnapshot.pages : [],
+    snapToHydrate,
     item.smartPagesSnapshot?.sharedMedia || {}
   );
   const smartSnapHasContent = smartSnapPages.some(p => pageHtmlHasVisibleContent(p?.html));
@@ -3018,12 +3196,21 @@ export function renderReadOnlyDocumentHtml(item, { signatureMode = 'auto', isFor
     }];
   }
 
+  const totalPageCount = Math.max(
+    Number(item.snapshotPageCount) || 0,
+    Number(item.archivedPdfPageCount) || 0,
+    rawSnapPages.length,
+    pages.length,
+    1
+  );
+  const renderedPages = firstPageOnly ? pages.slice(0, 1) : pages;
+
   const rawPlacement = item.qrPlacement || doc?.qrPlacement || null;
   const placement = rawPlacement
-    ? normalizeQrPlacement(rawPlacement, pages.length)
-    : findPreferredSignatureQrPlacement(doc, pages.length, school);
+    ? normalizeQrPlacement(rawPlacement, totalPageCount)
+    : findPreferredSignatureQrPlacement(doc, totalPageCount, school);
 
-  const pagesHtml = pages.map((page, idx) => {
+  const pagesHtml = renderedPages.map((page, idx) => {
     const qrHtml = showQr && placement.pageIndex === idx
       ? buildFloatingQrElementHtml({
           qrDataUrl: item.qrDataUrl,
@@ -3033,7 +3220,7 @@ export function renderReadOnlyDocumentHtml(item, { signatureMode = 'auto', isFor
           signerName: item.signerName || signerInfo.signerName,
           school,
           interactive: false,
-          pageCount: pages.length
+          pageCount: totalPageCount
         })
       : '';
 
@@ -3079,7 +3266,7 @@ export function renderReadOnlyDocumentHtml(item, { signatureMode = 'auto', isFor
       </div>
     `;
 
-    if (isForPrint) {
+    if (isForPrint || firstPageOnly) {
       return `<div class="smart-page-wrapper">${innerSheet}</div>`;
     }
 
@@ -3094,8 +3281,103 @@ export function renderReadOnlyDocumentHtml(item, { signatureMode = 'auto', isFor
   }).join('');
 
   return `
-    <div class="smart-pages-stack ${isForPrint ? 'outgoing-print-stack' : 'outgoing-preview-stack'}" style="--prev-scale: 1;">
+    <div class="smart-pages-stack ${isForPrint ? 'outgoing-print-stack' : 'outgoing-preview-stack'}" data-total-pages="${totalPageCount}" data-paper-size="${escapeHtmlText(paperSize)}" data-orientation="${escapeHtmlText(orientation)}" style="--prev-scale: 1;">
       ${pagesHtml}
     </div>
   `;
+}
+
+/**
+ * Kalibrasi Barcode QR khusus pada thumbnail kartu halaman 1 tanpa salah menaruh QR halaman lanjut ke halaman 1.
+ */
+export function calibrateMiniCardQrStage(stageEl, item) {
+  if (!stageEl || !item) return;
+  const isSah = (item.verificationStatus === 'sah' || item.isVerifiedSah) && item.verificationStatus !== 'revoked';
+  if (!isSah || !item.qrDataUrl) return;
+  const rawPlacement = item.qrPlacement || item.documentSnapshot?.qrPlacement || null;
+  if (rawPlacement?.customPositioned) return;
+
+  const stack = stageEl.querySelector('.outgoing-preview-stack');
+  const totalPages = Math.max(1, Number(stack?.dataset?.totalPages) || 1);
+  const qrStage = stageEl.querySelector('.floating-qr-stage[data-qr-page="0"]');
+  if (!qrStage) return;
+
+  const school = store.getEffectiveSchoolForDocument(item.documentSnapshot || item) || store.getState().schoolProfile || {};
+  const basePlacement = rawPlacement
+    ? normalizeQrPlacement(rawPlacement, totalPages)
+    : findPreferredSignatureQrPlacement(item.documentSnapshot, totalPages, school);
+  if (basePlacement.pageIndex !== 0) {
+    qrStage.innerHTML = '';
+    return;
+  }
+
+  const targetSizePx = Math.max(76, Number(basePlacement.sizePx) || 94);
+  const calibrated = calibratePlacementFromDom([qrStage], { ...basePlacement, sizePx: targetSizePx }, targetSizePx, {
+    docModel: item.documentSnapshot || null,
+    school,
+    preserveExplicitSize: Boolean(rawPlacement?.sizePx)
+  });
+  qrStage.innerHTML = buildFloatingQrElementHtml({
+    qrDataUrl: item.qrDataUrl,
+    placement: calibrated,
+    signerRole: item.signerRole || 'kepala_sekolah',
+    principalName: school.principalName || '',
+    signerName: item.signerName || '',
+    school,
+    interactive: false,
+    pageCount: totalPages
+  });
+}
+
+/**
+ * Susun payload spesifikasi miniature dokumen halaman-1 untuk Card View (dipakai Surat Keluar & Gudang Surat).
+ */
+export function buildDocumentMiniThumbSpec(item, { signatureMode = 'auto', needsHydrate = false, badgeText = '' } = {}) {
+  if (!item) {
+    return {
+      renderedHtml: '',
+      paperSize: 'a4',
+      orientation: 'portrait',
+      totalPages: 1,
+      needsHydrate: false,
+      badgeText: ''
+    };
+  }
+  const renderedHtml = renderReadOnlyDocumentHtml(item, {
+    signatureMode,
+    isForPrint: false,
+    firstPageOnly: true
+  });
+  const doc = item.documentSnapshot || item.document || null;
+  const snapOpts = item.smartPagesSnapshot?.letterOptions || {};
+  const defaultOpts = store.getLetterOptions();
+  const paperSize = String(doc?.paperSize || doc?.pageSetup?.paperSize || snapOpts.paperSize || defaultOpts.paperSize || 'a4').toLowerCase();
+  const orientation = String(doc?.orientation || doc?.pageSetup?.orientation || snapOpts.orientation || defaultOpts.orientation || 'portrait').toLowerCase();
+  const pageMatch = /data-total-pages="(\d+)"/.exec(renderedHtml);
+  const totalPages = Math.max(1, Number(pageMatch?.[1]) || 1);
+  return {
+    renderedHtml,
+    paperSize,
+    orientation,
+    totalPages,
+    needsHydrate,
+    badgeText
+  };
+}
+
+function buildOutgoingMiniThumbSpec(item) {
+  const needsHydrate = Boolean(
+    getStoredAuthToken() && (
+      (item.hasExternalSnapshot && !item.smartPagesSnapshot?.pages?.length) ||
+      (item.hasArchivedPdf && !item.archivedPdfBase64)
+    )
+  );
+  const badgeText = item.isCombinedMailMerge
+    ? `${item.mergeCount || item.snapshotPageCount || ''} Surat`
+    : ((item.hasArchivedPdf || item.archiveFormat === 'pdf') ? 'PDF 1:1' : '');
+  return buildDocumentMiniThumbSpec(item, {
+    signatureMode: 'auto',
+    needsHydrate,
+    badgeText
+  });
 }

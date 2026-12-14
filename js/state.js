@@ -65,6 +65,47 @@ const STORE_CHAT_SESSIONS = 'chat_sessions';
 const CHAT_SESSIONS_LS_KEY = 'ai_chat_sessions_v1';
 const ACTIVE_CHAT_LS_KEY = 'ai_active_chat_id_v1';
 const CHAT_AUTO_APPLY_LS_KEY = 'ai_chat_auto_apply_v1';
+const SMART_DRAFT_LS_PREFIX = 'active_smart_draft_v1__';
+
+export function hasMeaningfulSmartContent(smartDoc) {
+  if (!smartDoc || typeof smartDoc !== 'object') return false;
+  if (smartDoc.pendingDocModel && Array.isArray(smartDoc.pendingDocModel.blocks) && smartDoc.pendingDocModel.blocks.length > 0) {
+    return true;
+  }
+  const pages = Array.isArray(smartDoc.pages) ? smartDoc.pages : [];
+  if (pages.length > 1) return true;
+  return pages.some((p) => {
+    const html = String(p?.html || '');
+    if (!html) return false;
+    if (/<(table|img|ul|ol|hr|blockquote|figure)\b/i.test(html)) return true;
+    const plain = html
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/\u00a0/g, ' ')
+      .trim();
+    return plain.length > 0;
+  });
+}
+
+export function pickPreferredSmartDraft(remoteSmart, localSmart) {
+  const hasRemote = Boolean(remoteSmart && typeof remoteSmart === 'object');
+  const hasLocal = Boolean(localSmart && typeof localSmart === 'object');
+  if (!hasRemote && !hasLocal) return null;
+  if (!hasRemote) return localSmart;
+  if (!hasLocal) return remoteSmart;
+
+  const remoteTs = Date.parse(remoteSmart.updatedAt || '') || 0;
+  const localTs = Date.parse(localSmart.updatedAt || '') || 0;
+  if (localTs > remoteTs) return localSmart;
+  if (remoteTs > localTs) return remoteSmart;
+
+  const remoteEmpty = Boolean(remoteSmart.isBlankDraft) && !hasMeaningfulSmartContent(remoteSmart);
+  const localEmpty = Boolean(localSmart.isBlankDraft) && !hasMeaningfulSmartContent(localSmart);
+  if (localEmpty && !remoteEmpty && hasMeaningfulSmartContent(remoteSmart)) return remoteSmart;
+  if (remoteEmpty && !localEmpty && hasMeaningfulSmartContent(localSmart)) return localSmart;
+  if (hasMeaningfulSmartContent(localSmart) && !hasMeaningfulSmartContent(remoteSmart)) return localSmart;
+  return remoteSmart;
+}
 
 // Nilai awal form surat keterangan (SMK IT Al-Hawari)
 const INITIAL_FORM_DATA = {
@@ -896,11 +937,26 @@ class StateStore {
     this.state = { ...this.state, ...nextState };
     this.notify();
 
+    if (nextState.smartDocument && typeof nextState.smartDocument === 'object') {
+      const meaningful = hasMeaningfulSmartContent(nextState.smartDocument);
+      const normalizedSmart = {
+        ...nextState.smartDocument,
+        isBlankDraft: meaningful ? false : Boolean(nextState.smartDocument.isBlankDraft),
+        updatedAt: !this.suppressCloudSync
+          ? (nextState.smartDocument.updatedAt || new Date().toISOString())
+          : (nextState.smartDocument.updatedAt || '')
+      };
+      this.state = { ...this.state, smartDocument: normalizedSmart };
+    }
+
     if (nextState.document) {
       this.saveToIndexedDb(STORE_PROJECTS, this._projectKey('active_document'), this.state.document);
     }
     if (nextState.smartDocument !== undefined) {
+      this._saveSmartDraftLocalSync(this.state.smartDocument, this.state.activeSmartVaultId);
       this.saveToIndexedDb(STORE_PROJECTS, this._projectKey('active_smart_document'), this.state.smartDocument);
+    } else if (nextState.activeSmartVaultId !== undefined && !this.suppressCloudSync && this.state.smartDocument) {
+      this._saveSmartDraftLocalSync(this.state.smartDocument, this.state.activeSmartVaultId);
     }
     if (nextState.schoolProfile) {
       const persistedProfile = {
@@ -1297,6 +1353,12 @@ class StateStore {
         Array.isArray(ws.outgoingLetters) ? ws.outgoingLetters : [],
         this.state.outgoingLetters
       );
+      const remoteSmartDoc = priv?.smartDocument ? upgradeDraftDocStNomor(priv.smartDocument, unitId) : null;
+      const syncLocalRec = resolvedUser?.id ? this._loadSmartDraftLocalSync(`u_${unitId}__usr_${resolvedUser.id}`) : null;
+      const localSmartDoc = syncLocalRec?.smartDocument ? upgradeDraftDocStNomor(syncLocalRec.smartDocument, unitId) : null;
+      const preferredSmartDoc = pickPreferredSmartDraft(remoteSmartDoc, localSmartDoc);
+      const localWonOverRemote = Boolean(preferredSmartDoc && localSmartDoc && preferredSmartDoc === localSmartDoc && preferredSmartDoc !== remoteSmartDoc);
+
       const nextPatch = {
         authUser: resolvedUser,
         activeUnitId: unitId,
@@ -1319,10 +1381,12 @@ class StateStore {
         generalDocFolders: Array.isArray(ws.generalDocFolders) ? ws.generalDocFolders : [],
         letterOptions: finalOpts,
         document: nextDoc,
-        smartDocument: priv?.smartDocument ? upgradeDraftDocStNomor(priv.smartDocument, unitId) : null,
+        smartDocument: preferredSmartDoc,
         activeUploadedDocx: null,
         activeVaultId: priv?.activeVaultId || null,
-        activeSmartVaultId: priv?.activeSmartVaultId || null,
+        activeSmartVaultId: localWonOverRemote
+          ? (syncLocalRec?.activeSmartVaultId ?? priv?.activeSmartVaultId ?? null)
+          : (priv?.activeSmartVaultId || null),
         pendingKepsekRevision: null,
         chatSessions: scopedChatSessions || [],
         activeChatId: scopedActiveChatId || '',
@@ -1352,9 +1416,14 @@ class StateStore {
       }
       this.syncActiveDocumentNumberToNextOutgoing(false);
 
-      // Bila cloud pribadi masih kosong, cek cadangan lokal akun+unit ini di IndexedDB
-      if (!priv && resolvedUser?.id) {
-        this._restorePrivateWorkspaceFromIdbIfEmpty(unitId, resolvedUser.id, normalizedSchool, finalOpts);
+      // Bila cloud pribadi masih kosong atau IndexedDB memiliki draf Word Pro lebih baru, rekonsiliasi secara aman
+      if (resolvedUser?.id) {
+        this._restorePrivateWorkspaceFromIdbIfEmpty(unitId, resolvedUser.id, normalizedSchool, finalOpts, {
+          hasRemotePrivate: Boolean(priv)
+        });
+      }
+      if (localWonOverRemote) {
+        setTimeout(() => this.queuePrivateWorkspaceSync(false), 300);
       }
     } finally {
       this.suppressCloudSync = false;
@@ -3632,7 +3701,47 @@ class StateStore {
     });
   }
 
-  async _restorePrivateWorkspaceFromIdbIfEmpty(unitId, userId, schoolProfile, fallbackOpts) {
+  _saveSmartDraftLocalSync(smartDoc, activeSmartVaultId = null) {
+    if (typeof localStorage === 'undefined') return;
+    const scope = this.getPrivateStorageScope();
+    const key = `${SMART_DRAFT_LS_PREFIX}${scope}`;
+    try {
+      if (!smartDoc || typeof smartDoc !== 'object') {
+        localStorage.removeItem(key);
+        return;
+      }
+      const cleanSchool = smartDoc.schoolProfile ? stripLargeProfileMedia(smartDoc.schoolProfile) : undefined;
+      const compactSmart = {
+        ...smartDoc,
+        ...(cleanSchool ? { schoolProfile: cleanSchool } : {})
+      };
+      const serialized = JSON.stringify({
+        smartDocument: compactSmart,
+        activeSmartVaultId: activeSmartVaultId || null,
+        updatedAt: compactSmart.updatedAt || new Date().toISOString()
+      });
+      if (serialized.length <= 1_800_000) {
+        localStorage.setItem(key, serialized);
+      }
+    } catch {
+      // Abaikan jika kuota localStorage penuh; IndexedDB tetap menyimpan salinan lengkap
+    }
+  }
+
+  _loadSmartDraftLocalSync(scope) {
+    if (typeof localStorage === 'undefined' || !scope) return null;
+    try {
+      const raw = localStorage.getItem(`${SMART_DRAFT_LS_PREFIX}${scope}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  async _restorePrivateWorkspaceFromIdbIfEmpty(unitId, userId, schoolProfile, fallbackOpts, { hasRemotePrivate = false } = {}) {
     if (!this.db || !unitId || !userId) return;
     const scope = `u_${normalizeUnitId(unitId)}__usr_${userId}`;
     if (this.getPrivateStorageScope() !== scope) return;
@@ -3648,7 +3757,7 @@ class StateStore {
     if (this.getPrivateStorageScope() !== scope) return;
 
     const patch = {};
-    if (docRec && typeof docRec === 'object' && !docRec.isBlankDraft) {
+    if (!hasRemotePrivate && docRec && typeof docRec === 'object' && !docRec.isBlankDraft) {
       patch.document = upgradeDraftDocStNomor({
         ...docRec,
         blocks: (docRec.blocks || []).map(b => (
@@ -3656,14 +3765,23 @@ class StateStore {
         ))
       }, unitId);
     }
-    if (smartRec && Array.isArray(smartRec.pages)) {
-      patch.smartDocument = upgradeDraftDocStNomor(smartRec, unitId);
+    if (smartRec && typeof smartRec === 'object' && (Array.isArray(smartRec.pages) || smartRec.pendingDocModel)) {
+      const upgradedIdbSmart = upgradeDraftDocStNomor(smartRec, unitId);
+      const preferred = pickPreferredSmartDraft(this.state.smartDocument, upgradedIdbSmart);
+      if (preferred === upgradedIdbSmart && upgradedIdbSmart !== this.state.smartDocument) {
+        patch.smartDocument = upgradedIdbSmart;
+        if (refsRec && typeof refsRec === 'object') {
+          patch.activeSmartVaultId = refsRec.activeSmartVaultId || null;
+        }
+      }
     }
-    if (refsRec && typeof refsRec === 'object') {
+    if (!hasRemotePrivate && refsRec && typeof refsRec === 'object') {
       patch.activeVaultId = refsRec.activeVaultId || null;
-      patch.activeSmartVaultId = refsRec.activeSmartVaultId || null;
+      if (patch.activeSmartVaultId === undefined) {
+        patch.activeSmartVaultId = refsRec.activeSmartVaultId || null;
+      }
     }
-    if (Array.isArray(chatsRec) && chatsRec.length > 0 && (!this.state.chatSessions || this.state.chatSessions.length === 0)) {
+    if (!hasRemotePrivate && Array.isArray(chatsRec) && chatsRec.length > 0 && (!this.state.chatSessions || this.state.chatSessions.length === 0)) {
       patch.chatSessions = chatsRec;
       if (typeof activeChatRec === 'string' && activeChatRec) {
         patch.activeChatId = activeChatRec;
@@ -3675,6 +3793,9 @@ class StateStore {
         this.setState(patch, false);
       } finally {
         this.suppressCloudSync = false;
+      }
+      if (patch.smartDocument) {
+        this.queuePrivateWorkspaceSync(false);
       }
     }
   }

@@ -716,33 +716,55 @@ export function extractTableFromGrid(grid = [], forcedHeaderRowIndex = null) {
   };
 }
 
-function parseHtmlOrSpreadsheetMlGrid(rawText = '') {
-  const text = String(rawText || '');
-  // 1. Excel SpreadsheetML 2003 (<Worksheet><Table><Row><Cell><Data>)
-  if (/<(?:[a-z0-9_]+:)?Row\b/i.test(text) && /<(?:[a-z0-9_]+:)?Cell\b/i.test(text)) {
-    const grid = [];
-    const rowRe = /<(?:[a-z0-9_]+:)?Row\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_]+:)?Row>/gi;
-    const cellRe = /<(?:[a-z0-9_]+:)?Cell\b([^>]*)>([\s\S]*?)<\/(?:[a-z0-9_]+:)?Cell>/gi;
-    let rm;
-    while ((rm = rowRe.exec(text)) !== null) {
-      const cells = [];
-      let col = 0;
-      cellRe.lastIndex = 0;
-      let cm;
-      while ((cm = cellRe.exec(rm[1])) !== null) {
-        const idxAttr = parseXmlAttr(cm[1], 'Index');
-        if (idxAttr) col = Math.max(0, parseInt(idxAttr, 10) - 1);
-        const dataMatch = cm[2].match(/<(?:[a-z0-9_]+:)?Data\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_]+:)?Data>/i);
-        const rawVal = dataMatch ? decodeXmlEntities(dataMatch[1]).replace(/<[^>]+>/g, '').trim() : '';
-        cells[col] = rawVal;
-        col++;
-      }
-      if (cells.some(c => String(c || '').trim() !== '')) grid.push(cells.map(c => String(c || '').trim()));
+function parseSpreadsheetMlRows(xmlFragment = '') {
+  const grid = [];
+  const rowRe = /<(?:[a-z0-9_]+:)?Row\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_]+:)?Row>/gi;
+  const cellRe = /<(?:[a-z0-9_]+:)?Cell\b([^>]*)>([\s\S]*?)<\/(?:[a-z0-9_]+:)?Cell>/gi;
+  let rm;
+  while ((rm = rowRe.exec(xmlFragment)) !== null) {
+    const cells = [];
+    let col = 0;
+    cellRe.lastIndex = 0;
+    let cm;
+    while ((cm = cellRe.exec(rm[1])) !== null) {
+      const idxAttr = parseXmlAttr(cm[1], 'Index');
+      if (idxAttr) col = Math.max(0, parseInt(idxAttr, 10) - 1);
+      const dataMatch = cm[2].match(/<(?:[a-z0-9_]+:)?Data\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_]+:)?Data>/i);
+      const rawVal = dataMatch ? decodeXmlEntities(dataMatch[1]).replace(/<[^>]+>/g, '').trim() : '';
+      cells[col] = rawVal;
+      col++;
     }
-    if (grid.length > 0) return grid;
+    if (cells.some(c => String(c || '').trim() !== '')) {
+      grid.push(cells.map(c => String(c || '').trim()));
+    }
+  }
+  return grid;
+}
+
+function parseHtmlOrSpreadsheetMlSheets(rawText = '') {
+  const text = String(rawText || '');
+  // 1. Excel SpreadsheetML 2003 multi-worksheet (<Worksheet ss:Name="...">)
+  if (/<(?:[a-z0-9_]+:)?Worksheet\b/i.test(text) && /<(?:[a-z0-9_]+:)?Row\b/i.test(text)) {
+    const wsRe = /<(?:[a-z0-9_]+:)?Worksheet\b([^>]*)>([\s\S]*?)<\/(?:[a-z0-9_]+:)?Worksheet>/gi;
+    const sheets = [];
+    let wm;
+    while ((wm = wsRe.exec(text)) !== null) {
+      const wsName = parseXmlAttr(wm[1], 'Name') || `Sheet ${sheets.length + 1}`;
+      const grid = parseSpreadsheetMlRows(wm[2]);
+      if (grid.length > 0) {
+        sheets.push({ name: wsName, grid });
+      }
+    }
+    if (sheets.length > 0) return sheets;
   }
 
-  // 2. HTML <table> (.xls export dari web/aplikasi sekolah)
+  // 2. Excel SpreadsheetML 2003 tanpa wrapper <Worksheet>
+  if (/<(?:[a-z0-9_]+:)?Row\b/i.test(text) && /<(?:[a-z0-9_]+:)?Cell\b/i.test(text)) {
+    const grid = parseSpreadsheetMlRows(text);
+    if (grid.length > 0) return [{ name: 'Sheet1', grid }];
+  }
+
+  // 3. HTML <table> (.xls export dari web/aplikasi sekolah)
   if (/<tr\b/i.test(text) && /<t[dh]\b/i.test(text)) {
     const grid = [];
     const trRe = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
@@ -758,10 +780,15 @@ function parseHtmlOrSpreadsheetMlGrid(rawText = '') {
       }
       if (cells.some(Boolean)) grid.push(cells);
     }
-    if (grid.length > 0) return grid;
+    if (grid.length > 0) return [{ name: 'Sheet1', grid }];
   }
 
   return null;
+}
+
+function parseHtmlOrSpreadsheetMlGrid(rawText = '') {
+  const sheets = parseHtmlOrSpreadsheetMlSheets(rawText);
+  return sheets?.[0]?.grid || null;
 }
 
 export async function parseSpreadsheetInput(input, fileName = '') {
@@ -823,13 +850,33 @@ export async function parseSpreadsheetInput(input, fileName = '') {
       }
     }
     if (fallbackText && !fallbackText.startsWith('PK')) {
-      const structuredGrid = parseHtmlOrSpreadsheetMlGrid(fallbackText);
-      const grid = structuredGrid || parseDelimitedText(fallbackText);
+      const structuredSheets = parseHtmlOrSpreadsheetMlSheets(fallbackText);
+      if (Array.isArray(structuredSheets) && structuredSheets.length > 0) {
+        const builtSheets = structuredSheets.map(s => ({
+          name: s.name,
+          grid: s.grid,
+          ...extractTableFromGrid(s.grid)
+        }));
+        const hasAnyRecords = builtSheets.some(s => (s.headers?.length || 0) > 0 && (s.records?.length || 0) > 0);
+        if (hasAnyRecords) {
+          const bestSheet = builtSheets.reduce(
+            (best, s) => ((s.records?.length || 0) > (best?.records?.length || 0) ? s : best),
+            builtSheets[0]
+          );
+          return {
+            sourceType: 'xls',
+            fileName: fileName || input?.name || 'data.xls',
+            sheets: builtSheets,
+            activeSheetName: bestSheet?.name || builtSheets[0].name
+          };
+        }
+      }
+      const grid = parseHtmlOrSpreadsheetMlGrid(fallbackText) || parseDelimitedText(fallbackText);
       const extracted = extractTableFromGrid(grid);
       if (extracted.headers.length > 0 && extracted.records.length > 0) {
         return {
-          sourceType: structuredGrid ? 'xls' : 'csv',
-          fileName: fileName || input?.name || 'data.xls',
+          sourceType: 'csv',
+          fileName: fileName || input?.name || 'data.csv',
           sheets: [{ name: 'Sheet1', grid, ...extracted }],
           activeSheetName: 'Sheet1'
         };

@@ -723,6 +723,43 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
     session.fieldMappings = syncFieldMappings(session.fieldMappings, session.template, sheet.headers || []);
   };
 
+  const switchActiveSpreadsheetSheet = (nextSheetName, { switchToPreview = false, skipCanvasSync = false } = {}) => {
+    const nextSheet = (session.sheets || []).find(s => s.name === nextSheetName);
+    if (!nextSheet) return false;
+    if (!skipCanvasSync && session.rightViewMode === 'canvas') {
+      syncMasterPagesFromDom();
+    }
+    session.activeSheetName = nextSheet.name;
+    session.rowSearchQuery = '';
+    session.filterClass = '';
+    session.filterUnit = '';
+    session.previewIndex = 0;
+    session.authorizedBatchKey = '';
+
+    const headers = nextSheet.headers || [];
+    const headerSet = new Set(headers);
+    const analyzed = heuristicAnalyzeColumns(headers, nextSheet.records || []);
+    if (!session.template.recipientField || !headerSet.has(session.template.recipientField)) {
+      session.template.recipientField = analyzed.recipientField;
+    }
+    if (session.template.groupByField && !headerSet.has(session.template.groupByField)) {
+      session.template.groupByField = analyzed.groupByField;
+    }
+    const curTblCfg = session.template.tableConfig || {};
+    const hasMatchingTableCols = Array.isArray(curTblCfg.breakdownItems) && curTblCfg.breakdownItems.some(it => headerSet.has(it?.field))
+      || Array.isArray(curTblCfg.columns) && curTblCfg.columns.some(c => headerSet.has(c?.field))
+      || Array.isArray(curTblCfg.identityRows) && curTblCfg.identityRows.some(r => headerSet.has(r?.field));
+    if (session.template.masterMode !== 'canvas_html' || !hasMatchingTableCols) {
+      session.template.tableConfig = analyzed.tableConfig;
+    }
+    session.fieldMappings = syncFieldMappings(session.fieldMappings, session.template, headers);
+    syncMasterCanvasSignature(session, { preserveLayout: true });
+    if (switchToPreview) {
+      session.rightViewMode = 'preview';
+    }
+    return true;
+  };
+
   const getFilteredRecords = (sheet) => {
     const q = String(session.rowSearchQuery || '').trim().toLowerCase();
     const clsCol = (sheet.headers || []).find(h => /kelas|rombel/i.test(h));
@@ -1800,61 +1837,135 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
 
   const openFullDataGridModal = () => {
     document.getElementById('mm-full-grid-modal')?.remove();
-    const sheet = getActiveSheet(session);
-    const headers = sheet.headers || [];
+    const initialSheet = getActiveSheet(session);
+    const allSheets = Array.isArray(session.sheets) && session.sheets.length > 0 ? session.sheets : [initialSheet];
+    let previewSheetName = initialSheet.name;
     const overlay = document.createElement('div');
     overlay.id = 'mm-full-grid-modal';
     overlay.className = 'mm-modal-overlay';
 
     let modalSearch = session.rowSearchQuery || '';
-    const renderModalTable = () => {
+    const getPreviewSheet = () => allSheets.find(s => s.name === previewSheetName) || initialSheet;
+
+    const renderModalBodyAndFooter = () => {
+      const sheet = getPreviewSheet();
+      const headers = sheet.headers || [];
+      const records = Array.isArray(sheet.records) ? sheet.records : [];
+      const isDifferentSheet = sheet.name !== session.activeSheetName;
+
+      const titleTextEl = overlay.querySelector('#mm-fg-title-text');
+      if (titleTextEl) {
+        titleTextEl.textContent = `Pratinjau Data ${allSheets.length > 1 ? `(${allSheets.length} Sheet) ` : ''}— ${session.fileName} › ${sheet.name}`;
+      }
+
+      overlay.querySelectorAll('[data-fg-sheet]').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.fgSheet === sheet.name);
+      });
+
+      const noticeEl = overlay.querySelector('#mm-fg-sheet-notice');
+      if (noticeEl) {
+        if (isDifferentSheet) {
+          noticeEl.classList.remove('hidden');
+          noticeEl.innerHTML = `${uiIcon('eye', 13)} <span>Anda sedang mempratinjau sheet <strong>${esc(sheet.name)}</strong> (${records.length} baris, ${headers.length} kolom). Klik <strong>Gunakan Sheet Ini</strong> atau <strong>Pratinjau Surat</strong> untuk menerapkannya ke Mail Merge.</span>`;
+        } else {
+          noticeEl.classList.add('hidden');
+          noticeEl.innerHTML = '';
+        }
+      }
+
+      const theadTr = overlay.querySelector('#mm-fg-thead-row');
+      if (theadTr) {
+        theadTr.innerHTML = `
+          <th style="width:34px;text-align:center;">✓</th>
+          <th style="width:44px;">No</th>
+          ${headers.map(h => `<th>${esc(h)}</th>`).join('')}
+        `;
+      }
+
       const q = modalSearch.trim().toLowerCase();
-      const rows = (sheet.records || []).filter(r => {
+      const rows = records.filter(r => {
         if (!q) return true;
         return headers.some(h => String(r?.[h] ?? '').toLowerCase().includes(q));
       });
-      const selectedCount = (sheet.records || []).filter(r => r._included !== false).length;
+      const selectedCount = records.filter(r => r._included !== false).length;
       const countEl = overlay.querySelector('#mm-fg-count');
-      if (countEl) countEl.textContent = `${selectedCount} dipilih dari ${sheet.records.length} baris (${headers.length} kolom)`;
+      if (countEl) countEl.textContent = `Sheet "${sheet.name}": ${selectedCount} dipilih dari ${records.length} baris (${headers.length} kolom)`;
 
       const tbody = overlay.querySelector('#mm-fg-tbody');
-      if (!tbody) return;
-      const maxRender = 400;
-      const slice = rows.slice(0, maxRender);
-      tbody.innerHTML = slice.map((r, idx) => `
-        <tr class="${r._included === false ? 'is-unchecked' : ''}">
-          <td style="width:34px;text-align:center;">
-            <input type="checkbox" class="mm-fg-chk" data-rowid="${esc(r._rowId)}" ${r._included !== false ? 'checked' : ''} />
-          </td>
-          <td style="width:44px;color:#64748B;">${r._rowNum || (idx + 1)}</td>
-          ${headers.map(h => `<td title="${esc(r[h] ?? '')}">${esc(r[h] ?? '')}</td>`).join('')}
-        </tr>
-      `).join('') + (rows.length > maxRender
-        ? `<tr><td colspan="${headers.length + 2}" style="text-align:center;color:#64748B;padding:10px;">Menampilkan ${maxRender} baris pertama dari ${rows.length} hasil. Gunakan kotak pencarian untuk mempersempit tampilan.</td></tr>`
-        : '');
+      if (tbody) {
+        if (headers.length === 0 || records.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="${Math.max(3, headers.length + 2)}" style="text-align:center;color:#64748B;padding:24px;">Sheet "${esc(sheet.name)}" kosong atau belum memiliki tabel data.</td></tr>`;
+        } else {
+          const maxRender = 400;
+          const slice = rows.slice(0, maxRender);
+          tbody.innerHTML = (slice.length === 0
+            ? `<tr><td colspan="${headers.length + 2}" style="text-align:center;color:#64748B;padding:20px;">Tidak ada baris yang cocok dengan pencarian "${esc(modalSearch)}".</td></tr>`
+            : slice.map((r, idx) => `
+                <tr class="${r._included === false ? 'is-unchecked' : ''}">
+                  <td style="width:34px;text-align:center;">
+                    <input type="checkbox" class="mm-fg-chk" data-rowid="${esc(r._rowId)}" ${r._included !== false ? 'checked' : ''} />
+                  </td>
+                  <td style="width:44px;color:#64748B;">${r._rowNum || (idx + 1)}</td>
+                  ${headers.map(h => `<td title="${esc(r[h] ?? '')}">${esc(r[h] ?? '')}</td>`).join('')}
+                </tr>
+              `).join('')
+          ) + (rows.length > maxRender
+            ? `<tr><td colspan="${headers.length + 2}" style="text-align:center;color:#64748B;padding:10px;">Menampilkan ${maxRender} baris pertama dari ${rows.length} hasil. Gunakan kotak pencarian untuk mempersempit tampilan.</td></tr>`
+            : '');
 
-      tbody.querySelectorAll('.mm-fg-chk').forEach(chk => {
-        chk.addEventListener('change', () => {
-          const rec = sheet.records.find(x => x._rowId === chk.dataset.rowid);
-          if (rec) rec._included = chk.checked;
-          chk.closest('tr')?.classList.toggle('is-unchecked', !chk.checked);
-          const sc = sheet.records.filter(x => x._included !== false).length;
-          if (countEl) countEl.textContent = `${sc} dipilih dari ${sheet.records.length} baris (${headers.length} kolom)`;
-        });
-      });
+          tbody.querySelectorAll('.mm-fg-chk').forEach(chk => {
+            chk.addEventListener('change', () => {
+              const rec = records.find(x => x._rowId === chk.dataset.rowid);
+              if (rec) rec._included = chk.checked;
+              chk.closest('tr')?.classList.toggle('is-unchecked', !chk.checked);
+              const sc = records.filter(x => x._included !== false).length;
+              if (countEl) countEl.textContent = `Sheet "${sheet.name}": ${sc} dipilih dari ${records.length} baris (${headers.length} kolom)`;
+            });
+          });
+        }
+      }
+
+      const useBtn = overlay.querySelector('#mm-fg-use-sheet');
+      const prevLetterBtn = overlay.querySelector('#mm-fg-use-preview-letter');
+      const doneBtn = overlay.querySelector('#mm-fg-done');
+      if (useBtn) {
+        useBtn.classList.toggle('hidden', !isDifferentSheet);
+        useBtn.textContent = `Gunakan Sheet "${sheet.name}"`;
+      }
+      if (prevLetterBtn) {
+        prevLetterBtn.classList.toggle('hidden', allSheets.length <= 1 && session.rightViewMode === 'preview');
+        prevLetterBtn.innerHTML = `${uiIcon('eye', 14)} <span>${isDifferentSheet ? 'Pratinjau Surat Sheet Ini' : 'Pratinjau Surat'}</span>`;
+      }
+      if (doneBtn) {
+        doneBtn.classList.toggle('mm-btn-primary', !isDifferentSheet);
+      }
     };
+
+    const sheetTabsHtml = allSheets.length > 1
+      ? `<div class="mm-sheet-tabs-bar" role="tablist" aria-label="Daftar Sheet Excel">
+          ${allSheets.map(s => `
+            <button type="button" role="tab" class="mm-sheet-tab-btn ${s.name === previewSheetName ? 'is-active' : ''}" data-fg-sheet="${esc(s.name)}" title="Pratinjau isi sheet ${esc(s.name)}">
+              ${uiIcon('spreadsheet', 12)}
+              <span>${esc(s.name)}</span>
+              <span class="mm-sheet-tab-count">${s.records?.length || 0}</span>
+            </button>
+          `).join('')}
+        </div>`
+      : '';
 
     overlay.innerHTML = `
       <div class="mm-modal-card is-wide">
         <div class="mm-modal-head">
-          <h3 class="mm-modal-title">${uiIcon('spreadsheet', 16)} <span>Data Lengkap — ${esc(session.fileName)} (${esc(sheet.name)})</span></h3>
+          <h3 class="mm-modal-title">${uiIcon('spreadsheet', 16)} <span id="mm-fg-title-text">Data Lengkap — ${esc(session.fileName)} (${esc(initialSheet.name)})</span></h3>
           <button type="button" class="mm-btn mm-btn-icon" id="mm-fg-close" aria-label="Tutup">${uiIcon('x', 14)}</button>
         </div>
         <div class="mm-modal-body">
+          ${sheetTabsHtml}
+          <div id="mm-fg-sheet-notice" class="mm-sheet-info-banner hidden"></div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div class="mm-search-wrap" style="flex:1;min-width:240px;">
               ${uiIcon('search', 14)}
-              <input type="search" id="mm-fg-search" class="mm-input mm-search-input" value="${esc(modalSearch)}" placeholder="Cari di seluruh kolom dataset..." />
+              <input type="search" id="mm-fg-search" class="mm-input mm-search-input" value="${esc(modalSearch)}" placeholder="Cari di seluruh kolom sheet aktif..." />
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <button type="button" class="mm-btn mm-btn-sm" id="mm-fg-all">Pilih Semua</button>
@@ -1864,19 +1975,19 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
           <div class="mm-full-grid-wrap">
             <table class="mm-full-grid">
               <thead>
-                <tr>
-                  <th style="width:34px;text-align:center;">✓</th>
-                  <th style="width:44px;">No</th>
-                  ${headers.map(h => `<th>${esc(h)}</th>`).join('')}
-                </tr>
+                <tr id="mm-fg-thead-row"></tr>
               </thead>
               <tbody id="mm-fg-tbody"></tbody>
             </table>
           </div>
         </div>
-        <div class="mm-modal-foot" style="justify-content:space-between;">
+        <div class="mm-modal-foot" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
           <span id="mm-fg-count" style="font-size:12px;font-weight:600;color:#2563EB;"></span>
-          <button type="button" class="mm-btn mm-btn-primary" id="mm-fg-done">Selesai & Terapkan</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="mm-btn hidden" id="mm-fg-use-preview-letter">${uiIcon('eye', 14)} <span>Pratinjau Surat Sheet Ini</span></button>
+            <button type="button" class="mm-btn mm-btn-primary hidden" id="mm-fg-use-sheet">Gunakan Sheet Ini</button>
+            <button type="button" class="mm-btn mm-btn-primary" id="mm-fg-done">Selesai &amp; Terapkan</button>
+          </div>
         </div>
       </div>
     `;
@@ -1888,19 +1999,47 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
     overlay.addEventListener('click', e => { if (e.target === overlay) closeAndRefresh(); });
     overlay.querySelector('#mm-fg-close').onclick = closeAndRefresh;
     overlay.querySelector('#mm-fg-done').onclick = closeAndRefresh;
+    overlay.querySelector('#mm-fg-use-sheet').onclick = () => {
+      const targetName = getPreviewSheet().name;
+      switchActiveSpreadsheetSheet(targetName);
+      overlay.remove();
+      showToast(`Sheet aktif diubah ke "${targetName}" (${getActiveSheet(session).records.length} baris).`, 'success');
+      renderFull();
+    };
+    overlay.querySelector('#mm-fg-use-preview-letter').onclick = () => {
+      const targetName = getPreviewSheet().name;
+      if (targetName !== session.activeSheetName) {
+        switchActiveSpreadsheetSheet(targetName, { switchToPreview: true });
+      } else {
+        if (session.rightViewMode === 'canvas') syncMasterPagesFromDom();
+        session.rightViewMode = 'preview';
+      }
+      overlay.remove();
+      showToast(`Menampilkan pratinjau surat untuk sheet "${targetName}".`, 'success');
+      renderFull();
+    };
+    overlay.querySelectorAll('[data-fg-sheet]').forEach(tabBtn => {
+      tabBtn.onclick = () => {
+        previewSheetName = tabBtn.dataset.fgSheet || previewSheetName;
+        modalSearch = '';
+        const sInp = overlay.querySelector('#mm-fg-search');
+        if (sInp) sInp.value = '';
+        renderModalBodyAndFooter();
+      };
+    });
     overlay.querySelector('#mm-fg-search').addEventListener('input', e => {
       modalSearch = e.target.value;
-      renderModalTable();
+      renderModalBodyAndFooter();
     });
     overlay.querySelector('#mm-fg-all').onclick = () => {
-      sheet.records.forEach(r => { r._included = true; });
-      renderModalTable();
+      getPreviewSheet().records.forEach(r => { r._included = true; });
+      renderModalBodyAndFooter();
     };
     overlay.querySelector('#mm-fg-none').onclick = () => {
-      sheet.records.forEach(r => { r._included = false; });
-      renderModalTable();
+      getPreviewSheet().records.forEach(r => { r._included = false; });
+      renderModalBodyAndFooter();
     };
-    renderModalTable();
+    renderModalBodyAndFooter();
   };
 
   const openPasteDataModal = () => {
@@ -3472,7 +3611,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
                       </div>
                       <div class="mm-file-meta">
                         <div class="mm-file-name" title="${esc(session.fileName)}">${esc(session.fileName)}</div>
-                        <div class="mm-file-sub">${headers.length} kolom &bull; ${sheet.records.length} baris</div>
+                        <div class="mm-file-sub">${session.sheets.length > 1 ? `${session.sheets.length} sheet &bull; ` : ''}${headers.length} kolom &bull; ${sheet.records.length} baris</div>
                       </div>
                       <button type="button" class="mm-file-status-dot ${quality.ok ? '' : 'is-warn'}" id="mm-btn-open-diag" title="${quality.ok ? 'Dataset valid dan siap digabungkan' : `${quality.issueCount} catatan validasi — klik untuk melihat detail`}" style="border:0;cursor:pointer;">
                         ${uiIcon(quality.ok ? 'check' : 'alertTriangle', 11)}
@@ -3482,9 +3621,10 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
                     ${session.sheets.length > 1 ? `
                       <div class="mm-sheet-select-row">
                         <span>Sheet:</span>
-                        <select id="mm-select-sheet" class="mm-select" style="height:25px;font-size:11px;">
+                        <select id="mm-select-sheet" class="mm-select" style="height:25px;font-size:11px;flex:1;min-width:0;">
                           ${session.sheets.map(s => `<option value="${esc(s.name)}" ${s.name === sheet.name ? 'selected' : ''}>${esc(s.name)} (${s.records.length})</option>`).join('')}
                         </select>
+                        <button type="button" class="mm-btn mm-btn-xs" id="mm-btn-preview-sheets" title="Pratinjau isi seluruh sheet &amp; pilih sheet aktif">${uiIcon('eye', 11)} <span>Sheet</span></button>
                       </div>
                     ` : ''}
 
@@ -3842,6 +3982,11 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
             <!-- Preview Recipient Navigator Bar (Preview Mode Only) -->
             <div class="mm-preview-nav-bar no-print ${session.rightViewMode === 'preview' ? '' : 'hidden'}" id="mm-preview-nav-bar">
               <div class="mm-pnav-group">
+                ${session.sheets.length > 1 ? `
+                  <select id="mm-select-preview-sheet" class="mm-select mm-pnav-sheet" title="Pilih Sheet Excel untuk pratinjau surat" aria-label="Pilih sheet Excel pratinjau">
+                    ${session.sheets.map(s => `<option value="${esc(s.name)}" ${s.name === sheet.name ? 'selected' : ''}>Sheet: ${esc(s.name)} (${s.records.length})</option>`).join('')}
+                  </select>
+                ` : ''}
                 <button type="button" class="mm-btn mm-btn-xs mm-btn-icon" id="mm-btn-first-preview" title="Penerima Pertama" aria-label="Penerima Pertama">${uiIcon('chevronsLeft', 13)}</button>
                 <button type="button" class="mm-btn mm-btn-xs mm-btn-icon" id="mm-btn-prev-preview" title="Penerima Sebelumnya" aria-label="Sebelumnya">${uiIcon('chevronLeft', 13)}</button>
                 <input type="number" id="mm-preview-jump" class="mm-input mm-pnav-jump" min="1" max="${Math.max(1, units.length)}" value="${units.length > 0 ? session.previewIndex + 1 : 0}" title="Lompat ke nomor penerima" />
@@ -4122,7 +4267,15 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
         const { parsed } = await runParseSpreadsheetInWorker({ file, fileName: file.name });
         applyNewSpreadsheet(parsed, { autoAnalyze: true });
         const loaded = getActiveSheet(session);
-        showToast(`File "${file.name}" terbaca (${loaded.records.length} baris, ${loaded.headers.length} kolom).`, 'success');
+        const sheetTotal = Array.isArray(parsed?.sheets) ? parsed.sheets.length : 1;
+        if (sheetTotal > 1) {
+          showToast(
+            `File "${file.name}" terbaca (${sheetTotal} sheet terdeteksi). Sheet aktif: "${loaded.name}" (${loaded.records.length} baris). Klik "Lihat Data" untuk pratinjau sheet lain.`,
+            'success'
+          );
+        } else {
+          showToast(`File "${file.name}" terbaca (${loaded.records.length} baris, ${loaded.headers.length} kolom).`, 'success');
+        }
         renderFull();
       } catch (err) {
         showToast(err.message || 'Gagal membaca file Excel/CSV.', 'error');
@@ -4151,6 +4304,7 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
       renderFull();
     });
     container.querySelector('#mm-btn-view-full-data')?.addEventListener('click', openFullDataGridModal);
+    container.querySelector('#mm-btn-preview-sheets')?.addEventListener('click', openFullDataGridModal);
     container.querySelector('#mm-btn-source-more')?.addEventListener('click', (e) => {
       e.stopPropagation();
       const dd = container.querySelector('#mm-source-dropdown');
@@ -4207,15 +4361,18 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
     });
 
     container.querySelector('#mm-select-sheet')?.addEventListener('change', (e) => {
-      session.activeSheetName = e.target.value;
-      const nextSheet = getActiveSheet(session);
-      const analyzed = heuristicAnalyzeColumns(nextSheet.headers, nextSheet.records);
-      session.template.recipientField = analyzed.recipientField;
-      session.template.groupByField = analyzed.groupByField;
-      session.template.tableConfig = analyzed.tableConfig;
-      session.fieldMappings = syncFieldMappings([], session.template, nextSheet.headers || []);
-      session.previewIndex = 0;
-      renderFull();
+      if (switchActiveSpreadsheetSheet(e.target.value)) {
+        const loaded = getActiveSheet(session);
+        showToast(`Sheet aktif diganti ke "${loaded.name}" (${loaded.records.length} baris).`, 'info');
+        renderFull();
+      }
+    });
+    container.querySelector('#mm-select-preview-sheet')?.addEventListener('change', (e) => {
+      if (switchActiveSpreadsheetSheet(e.target.value, { switchToPreview: true })) {
+        const loaded = getActiveSheet(session);
+        showToast(`Menampilkan pratinjau sheet "${loaded.name}" (${loaded.records.length} baris).`, 'info');
+        renderFull();
+      }
     });
 
     // Section 2 & Inspector: Field Mapping Select + Insert Token + Drag Start

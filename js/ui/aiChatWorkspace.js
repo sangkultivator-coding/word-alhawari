@@ -38,6 +38,12 @@ import { aiJsonToSmartDocModel, docModelToSmartPages } from './smartWordCanvas.j
 import { extractClipboardImageFiles } from '../letters/imageMedia.js';
 import { uiIcon } from './icons.js';
 import { getPersistedPanelPrefs, saveCopilotPinned } from './workspaceShellHelper.js';
+import {
+  loadAiWorkspaceUiPrefs,
+  saveAiWorkspaceUiPrefs,
+  renderRichMarkdownHtml,
+  AIWS_RIGHT_QUICK_ACTIONS
+} from './aiChatWorkspaceUi.js';
 
 const chatImageThumbMap = new Map();
 function rememberChatThumb(attId, dataUrl) {
@@ -473,6 +479,7 @@ function initChatController(rootEl, config = {}) {
   const isFull = config.mode === 'full';
   for (const existing of [...connectedControllers]) {
     if (!existing.isConnected() || existing.rootEl === rootEl || (isFull && existing.mode === 'full')) {
+      try { existing.destroy?.(); } catch {}
       connectedControllers.delete(existing);
     }
   }
@@ -499,6 +506,62 @@ function initChatController(rootEl, config = {}) {
   let lastFailedPrompt = '';
   const expandedDiffIds = new Set();
 
+  // State UI lokal khusus halaman penuh AI Asisten (terisolasi dari Word Pro drawer)
+  let uiPrefs = isFull ? loadAiWorkspaceUiPrefs() : null;
+  let settingsPopoverOpen = false;
+  let templatePopoverOpen = false;
+  let openContextMenuSessionId = '';
+  let draftPromptText = '';
+  let isUserNearBottom = true;
+  let scrollBottomBtnEl = null;
+
+  const updateFullUiPrefs = (patch = {}) => {
+    if (!isFull) return;
+    uiPrefs = saveAiWorkspaceUiPrefs({ ...uiPrefs, ...patch });
+  };
+
+  const syncVisualViewportInset = () => {
+    if (!isFull || typeof window === 'undefined' || !rootEl?.style) return;
+    const vv = window.visualViewport;
+    if (!vv) {
+      rootEl.style.setProperty('--aiws-vv-bottom', '0px');
+      return;
+    }
+    const keyboardOverlap = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+    rootEl.style.setProperty('--aiws-vv-bottom', `${keyboardOverlap}px`);
+  };
+
+  const handleGlobalDocClick = (e) => {
+    if (!controllerHandle.isConnected()) {
+      controllerHandle.destroy();
+      return;
+    }
+    if (!isFull) return;
+    let needsRender = false;
+    if (openContextMenuSessionId && !e.target?.closest?.('.aiws-ctx-wrap')) {
+      openContextMenuSessionId = '';
+      needsRender = true;
+    }
+    if (settingsPopoverOpen && !e.target?.closest?.('.aiws-settings-host')) {
+      settingsPopoverOpen = false;
+      needsRender = true;
+    }
+    if (templatePopoverOpen && !e.target?.closest?.('.aiws-tpl-pop-host')) {
+      templatePopoverOpen = false;
+      needsRender = true;
+    }
+    if (needsRender) renderAll();
+  };
+
+  if (isFull && typeof document !== 'undefined') {
+    document.addEventListener('click', handleGlobalDocClick);
+  }
+  if (isFull && typeof window !== 'undefined' && window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncVisualViewportInset);
+    window.visualViewport.addEventListener('scroll', syncVisualViewportInset);
+    syncVisualViewportInset();
+  }
+
   const controllerHandle = {
     mode: isFull ? 'full' : 'drawer',
     rootEl,
@@ -509,6 +572,15 @@ function initChatController(rootEl, config = {}) {
         if (activeTab && activeTab !== 'ai-chat') return false;
       }
       return true;
+    },
+    destroy: () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('click', handleGlobalDocClick);
+      }
+      if (typeof window !== 'undefined' && window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', syncVisualViewportInset);
+        window.visualViewport.removeEventListener('scroll', syncVisualViewportInset);
+      }
     },
     refresh: () => renderAll(),
     focusWithSelection: (selText = '') => {
@@ -855,19 +927,31 @@ function initChatController(rootEl, config = {}) {
   function renderMessagesHtml(session) {
     const msgs = Array.isArray(session?.messages) ? session.messages : [];
     const initials = getUserInitials();
+    const lastAssistantId = [...msgs].reverse().find(m => m.role === 'assistant' && !m.isError)?.id || '';
 
     if (msgs.length === 0 && !isGenerating) {
+      const starterChips = CHAT_QUICK_TEMPLATES.slice(0, 4).map(t => `
+        <button type="button" class="aiws-starter-chip" data-tpl-prompt="${esc(t.prompt)}">
+          ${renderQuickTplIcon(t.icon)}
+          <span>${esc(t.title)}</span>
+        </button>
+      `).join('');
       return `
-        <div class="aichat-welcome">
-          <div class="aichat-welcome-badge">${uiIcon('sparkle', 20)}</div>
-          <h3>AI Asisten Persuratan Sekolah</h3>
-          <p>
-            Diskusikan redaksi surat, periksa kaidah PUEBI, atur tata letak Word/margin/nomor halaman, atau susun surat dinas resmi multi-halaman langsung dari percakapan ini.
-          </p>
-          <div class="aichat-welcome-tips">
-            <span>Mengingat konteks obrolan multi-turn</span>
-            <span>Mendukung lampiran gambar &amp; PDF</span>
-            <span>Pratinjau &amp; konfirmasi perubahan sebelum diterapkan</span>
+        <div class="aiws-welcome">
+          <div class="aiws-welcome-head">
+            <span class="aiws-welcome-badge">${uiIcon('sparkle', 20)}</span>
+            <div>
+              <h3>AI Asisten Persuratan &amp; Dokumen Sekolah</h3>
+              <p>Susun surat dinas resmi, periksa kaidah PUEBI, analisa berkas atau folder, dan buat laporan panjang langsung terhubung ke Word Pro.</p>
+            </div>
+          </div>
+          <div class="aiws-starter-row">
+            ${starterChips}
+          </div>
+          <div class="aiws-welcome-hints">
+            <span>Konteks multi-turn aktif</span>
+            <span>Mendukung PDF, Word, Excel, PPTX &amp; Gambar OCR</span>
+            <span>Pratinjau &amp; konfirmasi sebelum mengubah Word Pro</span>
           </div>
         </div>
       `;
@@ -877,7 +961,7 @@ function initChatController(rootEl, config = {}) {
       const timeTxt = formatTimeOnly(m.timestamp);
       if (m.role === 'user') {
         const attHtml = Array.isArray(m.attachments) && m.attachments.length > 0
-          ? `<div class="aichat-msg-atts">${m.attachments.map(a => {
+          ? `<div class="aiws-msg-atts">${m.attachments.map(a => {
               const thumb = chatImageThumbMap.get(a.id);
               return thumb
                 ? `<div class="aichat-att-thumb-pill"><img src="${esc(thumb)}" alt="${esc(a.name)}" /><span>${esc(a.name)}</span></div>`
@@ -885,25 +969,42 @@ function initChatController(rootEl, config = {}) {
             }).join('')}</div>`
           : '';
         return `
-          <div class="aichat-msg-row is-user">
-            <div class="aichat-bubble is-user">
+          <div class="aiws-msg-row is-user">
+            <div class="aiws-bubble is-user">
               ${attHtml}
-              <div class="aichat-bubble-text">${formatRichInlineText(m.text)}</div>
-              <div class="aichat-bubble-meta">
+              <div class="aiws-user-text">${formatRichInlineText(m.text)}</div>
+              <div class="aiws-user-meta">
                 <span>${esc(timeTxt)}</span>
+                <span class="aiws-user-check" aria-hidden="true">${uiIcon('check', 12)}</span>
               </div>
             </div>
-            <div class="aichat-avatar is-user">${esc(initials)}</div>
+            <div class="aiws-avatar is-user" title="Pengguna">${esc(initials)}</div>
+          </div>
+        `;
+      }
+
+      if (m.isError) {
+        return `
+          <div class="aiws-msg-row is-assistant">
+            <div class="aiws-avatar is-bot" title="AI Asisten">${uiIcon('sparkle', 16)}</div>
+            <div class="aiws-msg-body">
+              <div class="aiws-error-card">
+                <div class="aiws-error-head">${uiIcon('alertTriangle', 15)} <strong>Gagal Memproses Permintaan</strong></div>
+                <p>${esc(m.text)}</p>
+                ${m.followUpQuestion ? `<small>${esc(m.followUpQuestion)}</small>` : ''}
+                ${lastFailedPrompt ? `<div class="aiws-error-actions"><button type="button" class="aiws-btn-sec" data-chat-act="retry-last">${uiIcon('refresh', 13)} Coba Kirim Ulang</button></div>` : ''}
+              </div>
+            </div>
           </div>
         `;
       }
 
       const checklistHtml = Array.isArray(m.checklist) && m.checklist.length > 0
-        ? `<ul class="aichat-checklist">${m.checklist.map(item => `<li><span class="aichat-check-badge">${uiIcon('check', 12)}</span><span>${formatRichInlineText(item)}</span></li>`).join('')}</ul>`
+        ? `<ul class="aiws-checklist">${m.checklist.map(item => `<li><span class="aichat-check-badge">${uiIcon('check', 12)}</span><span>${formatRichInlineText(item)}</span></li>`).join('')}</ul>`
         : '';
 
       const followHtml = m.followUpQuestion
-        ? `<div class="aichat-followup">${formatRichInlineText(m.followUpQuestion)}</div>`
+        ? `<div class="aiws-followup">${renderRichMarkdownHtml(m.followUpQuestion)}</div>`
         : '';
 
       let actionBarHtml = '';
@@ -915,16 +1016,16 @@ function initChatController(rootEl, config = {}) {
         if (diffOpen) {
           const items = computeDryRunChangesForMessage(m.action, session.targetWorkspace);
           diffHtml = `
-            <div class="aichat-diff-box">
-              <div class="aichat-diff-title">${isCreate ? 'Ringkasan Draf Surat Siap Diterapkan' : 'Rincian Perubahan (Sebelum → Sesudah)'}</div>
+            <div class="aichat-diff-box aiws-diff-box">
+              <div class="aichat-diff-title">${isCreate ? 'Ringkasan Draf Dokumen Siap Diterapkan' : 'Rincian Perubahan (Sebelum → Sesudah)'}</div>
               ${items.length === 0
                 ? '<div class="aichat-diff-empty">Semua struktur blok &amp; format siap diperbarui.</div>'
-                : items.slice(0, 10).map(ch => `
+                : items.slice(0, 12).map(ch => `
                     <div class="aichat-diff-row">
                       <strong>${esc(ch.targetLabel || 'Bagian')}</strong>
                       <div class="aichat-diff-vals">
-                        ${ch.before && ch.before !== '-' ? `<span class="diff-old">${esc(String(ch.before).slice(0, 75))}</span> → ` : ''}
-                        <span class="diff-new">${esc(String(ch.after || '').slice(0, 95))}</span>
+                        ${ch.before && ch.before !== '-' ? `<span class="diff-old">${esc(String(ch.before).slice(0, 90))}</span> → ` : ''}
+                        <span class="diff-new">${esc(String(ch.after || '').slice(0, 110))}</span>
                       </div>
                     </div>
                   `).join('')}
@@ -936,40 +1037,36 @@ function initChatController(rootEl, config = {}) {
           const hasUndo = sharedUndoMap.has(m.id);
           const appliedWsLabel = m.action.appliedWorkspace === 'canvas' ? 'di Lembar Kerja' : 'di Word Pro';
           actionBarHtml = `
-            <div class="aichat-action-bar">
-              <span class="aichat-applied-pill">${uiIcon('check', 13)} Sudah Diterapkan ${appliedWsLabel}</span>
-              <button type="button" class="aichat-btn-sec" data-msg-act="toggle-diff" data-msg-id="${esc(m.id)}">${uiIcon('eye', 13)} ${diffOpen ? 'Tutup Rincian' : 'Lihat Perubahan'}</button>
-              ${hasUndo ? `<button type="button" class="aichat-btn-sec" data-msg-act="undo" data-msg-id="${esc(m.id)}">${uiIcon('rotateCcw', 13)} Undo AI Edit</button>` : ''}
-              <button type="button" class="aichat-btn-sec" data-msg-act="open-editor" data-ws="${esc(m.action.appliedWorkspace || 'smart-canvas')}">Buka Editor</button>
+            <div class="aiws-doc-action-bar">
+              <span class="aiws-applied-pill">${uiIcon('check', 13)} Sudah Diterapkan ${appliedWsLabel}</span>
+              <button type="button" class="aiws-btn-sec" data-msg-act="toggle-diff" data-msg-id="${esc(m.id)}">${uiIcon('eye', 13)} ${diffOpen ? 'Tutup Rincian' : 'Lihat Perubahan'}</button>
+              ${hasUndo ? `<button type="button" class="aiws-btn-sec" data-msg-act="undo" data-msg-id="${esc(m.id)}">${uiIcon('rotateCcw', 13)} Undo AI Edit</button>` : ''}
+              <button type="button" class="aiws-btn-sec" data-msg-act="open-editor" data-ws="${esc(m.action.appliedWorkspace || 'smart-canvas')}">${uiIcon('externalLink', 13)} Buka Editor</button>
             </div>
             ${diffHtml}
           `;
         } else if (status === 'no_changes') {
           actionBarHtml = `
-            <div class="aichat-action-bar">
-              <span class="aichat-neutral-pill">${uiIcon('info', 13)} Tidak ada perubahan dokumen</span>
+            <div class="aiws-doc-action-bar">
+              <span class="aiws-neutral-pill">${uiIcon('alertTriangle', 13)} Tidak ada bagian dokumen yang berubah</span>
+              <button type="button" class="aiws-btn-sec" data-msg-act="retry-comprehensive" data-msg-id="${esc(m.id)}">${uiIcon('wand', 13)} Edit Ulang Menyeluruh</button>
             </div>
           `;
         } else if (status === 'rejected') {
           actionBarHtml = `
-            <div class="aichat-action-bar">
-              <span class="aichat-muted-pill">${uiIcon('close', 13)} Ditolak</span>
+            <div class="aiws-doc-action-bar">
+              <span class="aiws-muted-pill">${uiIcon('x', 13)} Perubahan ditolak</span>
             </div>
           `;
         } else {
           actionBarHtml = `
-            <div class="aichat-action-bar">
-              ${isCreate ? `
-                <button type="button" class="aichat-btn-primary" data-msg-act="apply" data-msg-id="${esc(m.id)}" data-ws="smart-canvas">
-                  ${uiIcon('check', 13)} <span>Terapkan ke Word Pro</span>
-                </button>
-              ` : `
-                <button type="button" class="aichat-btn-primary" data-msg-act="apply" data-msg-id="${esc(m.id)}" data-ws="smart-canvas">
-                  ${uiIcon('check', 13)} <span>Terapkan Perubahan AI</span>
-                </button>
-              `}
-              <button type="button" class="aichat-btn-sec" data-msg-act="reject" data-msg-id="${esc(m.id)}">${uiIcon('x', 13)} Tolak</button>
-              <button type="button" class="aichat-btn-sec" data-msg-act="toggle-diff" data-msg-id="${esc(m.id)}">${uiIcon('eye', 13)} ${diffOpen ? 'Tutup' : 'Bandingkan'}</button>
+            <div class="aiws-doc-action-bar">
+              <button type="button" class="aiws-btn-primary" data-msg-act="apply" data-msg-id="${esc(m.id)}" data-ws="smart-canvas">
+                ${uiIcon(isCreate ? 'doc' : 'check', 14)}
+                <span>${isCreate ? 'Buat di Word Pro' : 'Terapkan Perubahan AI'}</span>
+              </button>
+              <button type="button" class="aiws-btn-sec" data-msg-act="toggle-diff" data-msg-id="${esc(m.id)}">${uiIcon('eye', 13)} ${diffOpen ? 'Tutup Rincian' : 'Lihat Pratinjau'}</button>
+              <button type="button" class="aiws-btn-sec is-danger-ghost" data-msg-act="reject" data-msg-id="${esc(m.id)}">${uiIcon('x', 13)} Tolak</button>
             </div>
             ${diffHtml}
           `;
@@ -980,14 +1077,14 @@ function initChatController(rootEl, config = {}) {
       if (m.letterOutline && typeof m.letterOutline === 'object') {
         const out = m.letterOutline;
         outlineHtml = `
-          <div class="aichat-outline-card">
+          <div class="aiws-outline-card">
             <div class="aichat-outline-head">
               <strong>Kerangka: ${esc(out.letterTitle || 'Surat Resmi')}</strong>
             </div>
             ${out.tujuan ? `<div class="aichat-outline-meta">Tujuan: <strong>${esc(out.tujuan)}</strong></div>` : ''}
             ${Array.isArray(out.mainPoints) && out.mainPoints.length > 0 ? `<ul class="aichat-outline-list">${out.mainPoints.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
             <div class="aichat-outline-actions">
-              <button type="button" class="aichat-btn-primary" data-outline-draft="${esc(m.id)}">${uiIcon('sparkle', 13)} Buatkan Draf Lengkap</button>
+              <button type="button" class="aiws-btn-primary" data-outline-draft="${esc(m.id)}">${uiIcon('sparkle', 13)} Buatkan Draf Lengkap</button>
             </div>
           </div>
         `;
@@ -998,42 +1095,49 @@ function initChatController(rootEl, config = {}) {
         : '';
 
       return `
-        <div class="aichat-msg-row is-assistant">
-          <div class="aichat-avatar is-bot" title="${esc(m.modelLabel || 'AI Asisten')}">${uiIcon('sparkle', 15)}</div>
-          <div class="aichat-bubble is-assistant">
-            <div class="aichat-bubble-text">${formatRichInlineText(m.text)}</div>
-            ${checklistHtml}
-            ${outlineHtml}
-            ${followHtml}
-            ${quickRepliesHtml}
-            <div class="aichat-bubble-meta is-bot">
-              <span>${esc(timeTxt)}${m.modelLabel ? ` • ${esc(m.modelLabel)}` : ''}</span>
-              <button type="button" class="cp-msg-tool-btn" data-msg-act="copy" data-msg-id="${esc(m.id)}" title="Salin">${uiIcon('copy', 12)}</button>
+        <div class="aiws-msg-row is-assistant">
+          <div class="aiws-avatar is-bot" title="${esc(m.modelLabel || 'AI Asisten')}">${uiIcon('sparkle', 16)}</div>
+          <div class="aiws-msg-body">
+            <div class="aiws-bubble is-assistant">
+              <div class="aiws-md-content">${renderRichMarkdownHtml(m.text)}</div>
+              ${checklistHtml}
+              ${outlineHtml}
+              ${followHtml}
+              ${actionBarHtml}
+              ${quickRepliesHtml}
+              <div class="aiws-msg-footer">
+                <span class="aiws-msg-time">${esc(timeTxt)}${m.modelLabel ? ` &bull; ${esc(m.modelLabel)}` : ''}</span>
+                <div class="aiws-msg-tools">
+                  <button type="button" class="aiws-tool-btn" data-msg-act="copy" data-msg-id="${esc(m.id)}" title="Salin respons" aria-label="Salin respons">${uiIcon('copy', 13)} <span>Salin</span></button>
+                  ${m.id === lastAssistantId ? `<button type="button" class="aiws-tool-btn" data-chat-act="regenerate" title="Buat ulang respons terakhir" aria-label="Buat ulang">${uiIcon('refresh', 13)} <span>Ulangi</span></button>` : ''}
+                </div>
+              </div>
             </div>
-            ${actionBarHtml}
           </div>
         </div>
       `;
     });
 
     if (isGenerating) {
-      const progLabel = generationProgress?.label || 'AI sedang menganalisis konteks surat & menyusun respons...';
+      const progLabel = generationProgress?.label || 'AI sedang menganalisis konteks & menyusun respons...';
       const progPct = Number.isFinite(generationProgress?.percent) ? Math.max(4, Math.min(100, generationProgress.percent)) : 0;
       parts.push(`
-        <div class="aichat-msg-row is-assistant">
-          <div class="aichat-avatar is-bot">${uiIcon('sparkle', 15)}</div>
-          <div class="aichat-bubble is-assistant is-typing">
-            <div class="aichat-typing-dots"><span></span><span></span><span></span></div>
-            <div style="flex:1;min-width:0;">
-              <span class="aichat-typing-label" data-progress-label="1">${esc(progLabel)}</span>
-              ${progPct > 0 ? `
-                <div class="aichat-progress-wrap" style="margin-top:6px;">
-                  <div class="aichat-progress-track"><div class="aichat-progress-fill" data-progress-fill="1" style="width:${progPct}%;"></div></div>
-                  <span class="aichat-progress-pct" data-progress-pct="1">${progPct}%</span>
-                </div>
-              ` : ''}
+        <div class="aiws-msg-row is-assistant">
+          <div class="aiws-avatar is-bot">${uiIcon('sparkle', 16)}</div>
+          <div class="aiws-msg-body">
+            <div class="aiws-bubble is-assistant is-typing">
+              <div class="aichat-typing-dots"><span></span><span></span><span></span></div>
+              <div class="aiws-typing-meta">
+                <span class="aichat-typing-label" data-progress-label="1">${esc(progLabel)}</span>
+                ${progPct > 0 ? `
+                  <div class="aichat-progress-wrap">
+                    <div class="aichat-progress-track"><div class="aichat-progress-fill" data-progress-fill="1" style="width:${progPct}%;"></div></div>
+                    <span class="aichat-progress-pct" data-progress-pct="1">${progPct}%</span>
+                  </div>
+                ` : ''}
+              </div>
+              <button type="button" class="aichat-btn-stop" data-chat-act="abort">${uiIcon('stopSquare', 12)} Hentikan</button>
             </div>
-            <button type="button" class="aichat-btn-stop" data-chat-act="abort">${uiIcon('stopSquare', 12)} Hentikan</button>
           </div>
         </div>
       `);
@@ -1048,87 +1152,207 @@ function initChatController(rootEl, config = {}) {
     const pinnedList = filtered.filter(s => s.pinned && currentFolder !== CHAT_FOLDERS.TRASH && currentFolder !== CHAT_FOLDERS.ARCHIVED);
     const otherList = filtered.filter(s => !pinnedList.includes(s));
 
-    const renderSessionRow = (s) => {
-      const isActive = activeSession && s.id === activeSession.id;
-      const timeLabel = formatChatTimestamp(s.updatedAt || s.createdAt);
-      return `
-        <div class="aichat-session-item ${isActive ? 'is-active' : ''}" data-session-id="${esc(s.id)}">
-          <button type="button" class="aichat-session-main" data-select-session="${esc(s.id)}" title="${esc(s.title)}">
-            <span class="aichat-session-title">${s.pinned ? `${uiIcon('pin', 11)} ` : ''}${esc(s.title)}</span>
-            <span class="aichat-session-time">${esc(timeLabel)}${isActive ? '<i class="aichat-active-dot"></i>' : ''}</span>
-          </button>
-          <div class="aichat-session-actions">
-            ${s.trashed ? `
-              <button type="button" data-sess-act="restore" data-session-id="${esc(s.id)}" title="Pulihkan">${uiIcon('rotateCcw', 12)}</button>
-              <button type="button" data-sess-act="purge" data-session-id="${esc(s.id)}" title="Hapus Permanen">${uiIcon('x', 12)}</button>
-            ` : `
-              <button type="button" data-sess-act="pin" data-session-id="${esc(s.id)}" title="${s.pinned ? 'Lepas Pin' : 'Pin Chat'}">${uiIcon('pin', 12)}</button>
-              <button type="button" data-sess-act="rename" data-session-id="${esc(s.id)}" title="Ganti Judul">${uiIcon('edit', 12)}</button>
-              <button type="button" data-sess-act="trash" data-session-id="${esc(s.id)}" title="Hapus">${uiIcon('trash', 12)}</button>
-            `}
+    if (!isFull) {
+      const renderSessionRow = (s) => {
+        const isActive = activeSession && s.id === activeSession.id;
+        const timeLabel = formatChatTimestamp(s.updatedAt || s.createdAt);
+        return `
+          <div class="aichat-session-item ${isActive ? 'is-active' : ''}" data-session-id="${esc(s.id)}">
+            <button type="button" class="aichat-session-main" data-select-session="${esc(s.id)}" title="${esc(s.title)}">
+              <span class="aichat-session-title">${s.pinned ? `${uiIcon('pin', 11)} ` : ''}${esc(s.title)}</span>
+              <span class="aichat-session-time">${esc(timeLabel)}${isActive ? '<i class="aichat-active-dot"></i>' : ''}</span>
+            </button>
+            <div class="aichat-session-actions">
+              ${s.trashed ? `
+                <button type="button" data-sess-act="restore" data-session-id="${esc(s.id)}" title="Pulihkan">${uiIcon('rotateCcw', 12)}</button>
+                <button type="button" data-sess-act="purge" data-session-id="${esc(s.id)}" title="Hapus Permanen">${uiIcon('x', 12)}</button>
+              ` : `
+                <button type="button" data-sess-act="pin" data-session-id="${esc(s.id)}" title="${s.pinned ? 'Lepas Pin' : 'Pin Chat'}">${uiIcon('pin', 12)}</button>
+                <button type="button" data-sess-act="rename" data-session-id="${esc(s.id)}" title="Ganti Judul">${uiIcon('edit', 12)}</button>
+                <button type="button" data-sess-act="trash" data-session-id="${esc(s.id)}" title="Hapus">${uiIcon('trash', 12)}</button>
+              `}
+            </div>
           </div>
-        </div>
-      `;
-    };
+        `;
+      };
 
-    const foldersHtml = [
+      const foldersHtml = [
+        { id: CHAT_FOLDERS.ALL, label: 'Semua Chat', icon: 'messageSquare', count: stats.allCount },
+        { id: CHAT_FOLDERS.PINNED, label: 'Dipin', icon: 'pin', count: stats.pinnedCount },
+        { id: CHAT_FOLDERS.RECENT, label: 'Terbaru', icon: 'clock', count: stats.recentCount },
+        { id: CHAT_FOLDERS.ARCHIVED, label: 'Arsip', icon: 'archive', count: stats.archivedCount },
+        { id: CHAT_FOLDERS.TRASH, label: 'Sampah', icon: 'trash', count: stats.trashCount }
+      ].map(f => `
+        <button type="button" class="aichat-folder-btn ${currentFolder === f.id ? 'is-active' : ''}" data-folder="${f.id}">
+          <span class="aichat-folder-lead">${uiIcon(f.icon, 13)}<span>${f.label}</span></span>
+          ${f.count > 0 ? `<span class="aichat-folder-badge">${f.count}</span>` : ''}
+        </button>
+      `).join('');
+
+      return `
+        <aside class="aichat-sidebar ${mobileSidebarOpen ? 'is-open' : ''}">
+          <div class="aichat-sidebar-top">
+            <button type="button" class="aichat-new-btn" data-chat-act="new-chat">
+              ${uiIcon('plus', 15)} <span>Chat Baru</span>
+            </button>
+            <div class="aichat-search-wrap">
+              <input type="search" class="aichat-search-input" data-chat-search="1" value="${esc(searchQuery)}" placeholder="Cari percakapan..." aria-label="Cari percakapan">
+            </div>
+            <nav class="aichat-folders-nav">
+              ${foldersHtml}
+            </nav>
+          </div>
+
+          <div class="aichat-sessions-scroll">
+            ${pinnedList.length > 0 ? `
+              <div class="aichat-section-group">
+                <div class="aichat-section-head">Chat Dipin</div>
+                ${pinnedList.map(renderSessionRow).join('')}
+              </div>
+            ` : ''}
+            <div class="aichat-section-group">
+              <div class="aichat-section-head">${currentFolder === CHAT_FOLDERS.TRASH ? 'Kotak Sampah' : currentFolder === CHAT_FOLDERS.ARCHIVED ? 'Diarsipkan' : 'Riwayat Terbaru'}</div>
+              ${otherList.length > 0
+                ? otherList.map(renderSessionRow).join('')
+                : '<div class="aichat-empty-list">Belum ada percakapan di kategori ini.</div>'}
+            </div>
+          </div>
+
+          <div class="aichat-memory-card">
+            <div class="aichat-memory-row">
+              <span class="aichat-memory-icon">${uiIcon('archive', 16)}</span>
+              <div>
+                <strong>Memori &amp; Riwayat</strong>
+                <small>${stats.totalSaved} chat tersimpan &bull; ${stats.pinnedCount} dipin</small>
+              </div>
+            </div>
+            <div class="aichat-memory-bar"><span style="width:${stats.quotaPct}%"></span></div>
+          </div>
+        </aside>
+        ${mobileSidebarOpen ? '<div class="aichat-sidebar-backdrop" data-chat-act="close-sidebar"></div>' : ''}
+      `;
+    }
+
+    const folderItems = [
       { id: CHAT_FOLDERS.ALL, label: 'Semua Chat', icon: 'messageSquare', count: stats.allCount },
       { id: CHAT_FOLDERS.PINNED, label: 'Dipin', icon: 'pin', count: stats.pinnedCount },
       { id: CHAT_FOLDERS.RECENT, label: 'Terbaru', icon: 'clock', count: stats.recentCount },
       { id: CHAT_FOLDERS.ARCHIVED, label: 'Arsip', icon: 'archive', count: stats.archivedCount },
       { id: CHAT_FOLDERS.TRASH, label: 'Sampah', icon: 'trash', count: stats.trashCount }
-    ].map(f => `
-      <button type="button" class="aichat-folder-btn ${currentFolder === f.id ? 'is-active' : ''}" data-folder="${f.id}">
-        <span class="aichat-folder-lead">${uiIcon(f.icon, 13)}<span>${f.label}</span></span>
-        ${f.count > 0 ? `<span class="aichat-folder-badge">${f.count}</span>` : ''}
+    ];
+
+    const renderFullSessionRow = (s) => {
+      const isActive = activeSession && s.id === activeSession.id;
+      const timeLabel = formatChatTimestamp(s.updatedAt || s.createdAt);
+      const isCtxOpen = openContextMenuSessionId === s.id;
+      return `
+        <div class="aiws-session-item ${isActive ? 'is-active' : ''}" data-session-id="${esc(s.id)}">
+          <button type="button" class="aiws-session-main" data-select-session="${esc(s.id)}" title="${esc(s.title)}">
+            <span class="aiws-session-lead-icon">${uiIcon(s.pinned ? 'pin' : 'messageSquare', 13)}</span>
+            <span class="aiws-session-title">${esc(s.title)}</span>
+            <span class="aiws-session-time">${esc(timeLabel)}</span>
+          </button>
+          <div class="aiws-ctx-wrap">
+            <button type="button" class="aiws-session-more-btn ${isCtxOpen ? 'is-open' : ''}" data-sess-menu="${esc(s.id)}" title="Aksi percakapan" aria-label="Aksi percakapan">
+              ${uiIcon('moreHorizontal', 14)}
+            </button>
+            ${isCtxOpen ? `
+              <div class="aiws-ctx-menu" role="menu">
+                ${s.trashed ? `
+                  <button type="button" data-sess-act="restore" data-session-id="${esc(s.id)}">${uiIcon('rotateCcw', 13)} <span>Pulihkan Chat</span></button>
+                  <button type="button" class="is-danger" data-sess-act="purge" data-session-id="${esc(s.id)}">${uiIcon('trash', 13)} <span>Hapus Permanen</span></button>
+                ` : `
+                  <button type="button" data-sess-act="pin" data-session-id="${esc(s.id)}">${uiIcon('pin', 13)} <span>${s.pinned ? 'Lepas Pin' : 'Pin Percakapan'}</span></button>
+                  <button type="button" data-sess-act="rename" data-session-id="${esc(s.id)}">${uiIcon('edit', 13)} <span>Ganti Judul</span></button>
+                  <button type="button" data-sess-act="${s.archived ? 'unarchive' : 'archive'}" data-session-id="${esc(s.id)}">${uiIcon('archive', 13)} <span>${s.archived ? 'Keluarkan dari Arsip' : 'Arsipkan'}</span></button>
+                  <button type="button" class="is-danger" data-sess-act="trash" data-session-id="${esc(s.id)}">${uiIcon('trash', 13)} <span>Pindah ke Sampah</span></button>
+                `}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    };
+
+    const foldersHtml = folderItems.map(f => `
+      <button type="button" class="aiws-folder-btn ${currentFolder === f.id ? 'is-active' : ''}" data-folder="${f.id}" title="${esc(f.label)}">
+        <span class="aiws-folder-lead">${uiIcon(f.icon, 15)}<span class="aiws-sb-label">${f.label}</span></span>
+        ${f.count > 0 ? `<span class="aiws-folder-badge aiws-sb-label">${f.count}</span>` : ''}
       </button>
     `).join('');
 
+    const isCollapsed = Boolean(uiPrefs?.sidebarCollapsed) && !mobileSidebarOpen;
+    const isFocusHidden = Boolean(uiPrefs?.focusMode);
+    const hasSearchFilter = Boolean(searchQuery.trim());
+
     return `
-      <aside class="aichat-sidebar ${mobileSidebarOpen ? 'is-open' : ''}">
-        <div class="aichat-sidebar-top">
-          <button type="button" class="aichat-new-btn" data-chat-act="new-chat">
-            ${uiIcon('plus', 15)} <span>Chat Baru</span>
-          </button>
-          <div class="aichat-search-wrap">
-            <input type="search" class="aichat-search-input" data-chat-search="1" value="${esc(searchQuery)}" placeholder="Cari percakapan..." aria-label="Cari percakapan">
+      <aside class="aiws-sidebar ${isCollapsed ? 'is-collapsed' : ''} ${mobileSidebarOpen ? 'is-open' : ''} ${isFocusHidden ? 'is-focus-hidden' : ''}" aria-label="Sidebar Riwayat Percakapan">
+        <div class="aiws-sidebar-top">
+          <div class="aiws-sidebar-action-row">
+            <button type="button" class="aiws-new-btn" data-chat-act="new-chat" title="Mulai Percakapan Baru">
+              ${uiIcon('plus', 16)} <span class="aiws-sb-label">Chat Baru</span>
+            </button>
+            <button type="button" class="aiws-sb-collapse-btn" data-chat-act="toggle-sidebar-collapse" title="${isCollapsed ? 'Buka Sidebar Riwayat' : 'Ciutkan Sidebar Riwayat'}" aria-label="${isCollapsed ? 'Buka Sidebar' : 'Ciutkan Sidebar'}">
+              ${uiIcon(isCollapsed ? 'chevronRight' : 'chevronLeft', 16)}
+            </button>
           </div>
-          <nav class="aichat-folders-nav">
+          ${isCollapsed ? `
+            <button type="button" class="aiws-rail-icon-btn" data-chat-act="expand-focus-search" title="Cari Percakapan" aria-label="Cari Percakapan">
+              ${uiIcon('search', 16)}
+            </button>
+          ` : `
+            <div class="aiws-search-wrap">
+              <span class="aiws-search-ico">${uiIcon('search', 14)}</span>
+              <input type="search" class="aiws-search-input" data-chat-search="1" value="${esc(searchQuery)}" placeholder="Cari percakapan..." aria-label="Cari percakapan">
+              ${hasSearchFilter ? `<button type="button" class="aiws-search-clear" data-chat-act="clear-search" title="Hapus pencarian" aria-label="Hapus pencarian">${uiIcon('x', 12)}</button>` : ''}
+            </div>
+          `}
+          <nav class="aiws-folders-nav">
             ${foldersHtml}
           </nav>
         </div>
 
-        <div class="aichat-sessions-scroll">
-          ${pinnedList.length > 0 ? `
-            <div class="aichat-section-group">
-              <div class="aichat-section-head">Chat Dipin</div>
-              ${pinnedList.map(renderSessionRow).join('')}
+        <div class="aiws-sessions-scroll">
+          ${!isCollapsed ? `
+            ${pinnedList.length > 0 ? `
+              <div class="aiws-section-group">
+                <div class="aiws-section-head">Chat Dipin</div>
+                ${pinnedList.map(renderFullSessionRow).join('')}
+              </div>
+            ` : ''}
+            <div class="aiws-section-group">
+              <div class="aiws-section-head">${currentFolder === CHAT_FOLDERS.TRASH ? 'Kotak Sampah' : currentFolder === CHAT_FOLDERS.ARCHIVED ? 'Diarsipkan' : 'Riwayat Percakapan'}</div>
+              ${otherList.length > 0
+                ? otherList.map(renderFullSessionRow).join('')
+                : `<div class="aiws-empty-list">${hasSearchFilter
+                    ? `Tidak ditemukan chat untuk "${esc(searchQuery)}". <button type="button" class="aichat-link-btn" data-chat-act="clear-search">Reset</button>`
+                    : 'Belum ada percakapan di kategori ini.'}</div>`}
             </div>
           ` : ''}
-          <div class="aichat-section-group">
-            <div class="aichat-section-head">${currentFolder === CHAT_FOLDERS.TRASH ? 'Kotak Sampah' : currentFolder === CHAT_FOLDERS.ARCHIVED ? 'Diarsipkan' : 'Riwayat Terbaru'}</div>
-            ${otherList.length > 0
-              ? otherList.map(renderSessionRow).join('')
-              : '<div class="aichat-empty-list">Belum ada percakapan di kategori ini.</div>'}
-          </div>
         </div>
 
-        <div class="aichat-memory-card">
-          <div class="aichat-memory-row">
-            <span class="aichat-memory-icon">${uiIcon('archive', 16)}</span>
-            <div>
+        <div class="aiws-memory-card" title="Memori &amp; Riwayat: ${stats.totalSaved} chat tersimpan (${stats.quotaPct}%)">
+          <div class="aiws-memory-row">
+            <span class="aiws-memory-icon">${uiIcon('archive', 16)}</span>
+            <div class="aiws-sb-label">
               <strong>Memori &amp; Riwayat</strong>
               <small>${stats.totalSaved} chat tersimpan &bull; ${stats.pinnedCount} dipin</small>
             </div>
           </div>
-          <div class="aichat-memory-bar"><span style="width:${stats.quotaPct}%"></span></div>
+          <div class="aiws-memory-bar aiws-sb-label"><span style="width:${stats.quotaPct}%"></span></div>
         </div>
       </aside>
-      ${mobileSidebarOpen ? '<div class="aichat-sidebar-backdrop" data-chat-act="close-sidebar"></div>' : ''}
+      ${mobileSidebarOpen ? '<div class="aiws-backdrop" data-chat-act="close-sidebar"></div>' : ''}
     `;
   }
 
   function renderAll() {
+    if (isFull) {
+      const curComposer = rootEl.querySelector('[data-chat-input="1"]');
+      if (curComposer) {
+        draftPromptText = curComposer.value;
+      }
+    }
     const activeSession = store.getActiveChatSession();
     const sessions = store.getChatSessions();
     const apiVault = store.getApiVault();
@@ -1225,88 +1449,273 @@ function initChatController(rootEl, config = {}) {
     `).join('');
 
     if (isFull) {
-      rootEl.innerHTML = `
-        <div class="aichat-page-shell">
-          <div class="aichat-hero-strip">
-            <div class="aichat-hero-lead">
-              <span class="aichat-hero-badge">${uiIcon('sparkle', 18)}</span>
-              <div>
-                <h2>AI Asisten Persuratan</h2>
-                <p>Asisten profesional untuk menyusun, meninjau, dan memperbaiki dokumen surat resmi sekolah.</p>
+      const vaultTemplates = (store.getState().letterVault || []).slice(0, 8);
+      const isRightOpen = Boolean(uiPrefs?.rightPanelOpen) && !uiPrefs?.focusMode;
+      const isFocus = Boolean(uiPrefs?.focusMode);
+      const isWide = uiPrefs?.widthMode === 'wide';
+
+      const tplPopoverHtml = templatePopoverOpen ? `
+        <div class="aiws-tpl-popover" role="dialog" aria-label="Pilih Saran Cepat atau Template">
+          <div class="aiws-tpl-pop-head">
+            <strong>Saran Cepat &amp; Template</strong>
+            <button type="button" class="aichat-link-btn" data-chat-act="open-vault">Buka Gudang →</button>
+          </div>
+          <div class="aiws-tpl-pop-grid">
+            ${CHAT_QUICK_TEMPLATES.map(t => `
+              <button type="button" class="aiws-tpl-pop-item" data-tpl-prompt="${esc(t.prompt)}">
+                ${renderQuickTplIcon(t.icon)}
+                <span>${esc(t.title)}</span>
+              </button>
+            `).join('')}
+          </div>
+          ${vaultTemplates.length > 0 ? `
+            <div class="aiws-tpl-pop-sub">Template Gudang Surat</div>
+            <div class="aiws-tpl-pop-vault">
+              ${vaultTemplates.slice(0, 5).map(v => {
+                const vLabel = v.title || v.name || 'Template';
+                return `
+                  <button type="button" class="aiws-tpl-pop-row" data-tpl-prompt="Buatkan surat baru dengan mengacu pada struktur dan gaya template Gudang Surat berjudul '${esc(vLabel)}'.">
+                    ${uiIcon('doc', 13)} <span>${esc(vLabel)}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+        </div>
+      ` : '';
+
+      const settingsPopoverHtml = settingsPopoverOpen ? `
+        <div class="aiws-settings-backdrop" data-chat-act="close-settings-sheet"></div>
+        <div class="aiws-settings-sheet" role="dialog" aria-label="Pengaturan AI Asisten">
+          <div class="aiws-sheet-head">
+            <strong>Pengaturan AI &amp; Workspace</strong>
+            <button type="button" class="aiws-icon-btn" data-chat-act="close-settings-sheet" aria-label="Tutup">${uiIcon('x', 16)}</button>
+          </div>
+          <div class="aiws-sheet-grid">
+            <label class="aiws-sheet-field">
+              <span>Model &amp; Provider AI</span>
+              <select class="aiws-sheet-select" data-chat-select="model">${modelOptionsHtml}</select>
+            </label>
+            <label class="aiws-sheet-field">
+              <span>Mode Interaksi AI</span>
+              <select class="aiws-sheet-select" data-chat-select="ai-mode">${aiModeOptionsHtml}</select>
+            </label>
+            <label class="aiws-sheet-field">
+              <span>Unit Sekolah</span>
+              <select class="aiws-sheet-select" data-chat-select="unit">${unitOptionsHtml}</select>
+            </label>
+            <label class="aiws-sheet-field">
+              <span>Target Dokumen</span>
+              <select class="aiws-sheet-select" data-chat-select="workspace">
+                <option value="smart-canvas" ${activeSession.targetWorkspace !== 'none' ? 'selected' : ''}>Target: Word Pro</option>
+                <option value="none" ${activeSession.targetWorkspace === 'none' ? 'selected' : ''}>Konsultasi Umum</option>
+              </select>
+            </label>
+            <label class="aiws-sheet-check">
+              <input type="checkbox" data-chat-toggle="auto-apply" ${autoApply ? 'checked' : ''}>
+              <span>Auto Terapkan ke Word Pro</span>
+            </label>
+            <div class="aiws-sheet-segs">
+              <button type="button" class="aiws-seg-btn ${!isWide ? 'is-active' : ''}" data-chat-act="set-width-normal">Tampilan Normal</button>
+              <button type="button" class="aiws-seg-btn ${isWide ? 'is-active' : ''}" data-chat-act="set-width-wide">Tampilan Lebar</button>
+            </div>
+            <button type="button" class="aiws-seg-btn ${isFocus ? 'is-active' : ''}" data-chat-act="toggle-focus-mode">
+              ${uiIcon(isFocus ? 'compress' : 'expand', 14)} <span>${isFocus ? 'Keluar Mode Fokus' : 'Aktifkan Mode Fokus'}</span>
+            </button>
+          </div>
+        </div>
+      ` : '';
+
+      const rightPanelHtml = isRightOpen ? `
+        <div class="aiws-right-backdrop" data-chat-act="close-right-panel"></div>
+        <aside class="aiws-right-panel" aria-label="Panel Aksi Cepat &amp; Template">
+          <div class="aiws-right-head">
+            <span class="aiws-right-title">${uiIcon('bolt', 15)} Aksi Cepat &amp; Template</span>
+            <button type="button" class="aiws-icon-btn" data-chat-act="close-right-panel" title="Tutup Panel Kanan" aria-label="Tutup Panel Kanan">
+              ${uiIcon('x', 15)}
+            </button>
+          </div>
+          <div class="aiws-right-scroll">
+            <div class="aiws-right-card">
+              <div class="aiws-right-sec-title">Aksi Cepat</div>
+              <div class="aiws-quick-act-list">
+                ${AIWS_RIGHT_QUICK_ACTIONS.map(act => `
+                  <button type="button" class="aiws-quick-act-btn" data-aiws-quick="${esc(act.id)}">
+                    <span class="aiws-quick-act-ico">${uiIcon(act.icon, 15)}</span>
+                    <span>${esc(act.label)}</span>
+                  </button>
+                `).join('')}
               </div>
             </div>
-            <div class="aichat-hero-ctx">
-              <span class="aichat-kb-pill">${uiIcon('archive', 13)} ${kbStats.totalKnowledgeCount} arsip &bull; ${kbStats.masterCount} master</span>
-              ${docSnapInfo.hasContent ? `<span class="aichat-doc-pill">${uiIcon('doc', 13)} ${esc(docSnapInfo.snapshot?.letterTitle || 'Dokumen Aktif')}</span>` : ''}
+
+            <div class="aiws-right-card">
+              <div class="aiws-right-sec-row">
+                <span class="aiws-right-sec-title">Saran Template Surat</span>
+              </div>
+              <div class="aiws-quick-act-list">
+                ${CHAT_QUICK_TEMPLATES.map(t => `
+                  <button type="button" class="aiws-quick-act-btn" data-tpl-prompt="${esc(t.prompt)}">
+                    <span class="aiws-quick-act-ico">${renderQuickTplIcon(t.icon)}</span>
+                    <span>${esc(t.title)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="aiws-right-card">
+              <div class="aiws-right-sec-row">
+                <span class="aiws-right-sec-title">Template Gudang (${vaultTemplates.length})</span>
+                <button type="button" class="aichat-link-btn" data-chat-act="open-vault">Semua &rarr;</button>
+              </div>
+              ${vaultTemplates.length > 0 ? `
+                <div class="aiws-vault-tpl-list">
+                  ${vaultTemplates.map(v => {
+                    const vLabel = v.title || v.name || 'Template Surat';
+                    return `
+                      <button type="button" class="aiws-vault-tpl-btn" data-tpl-prompt="Buatkan surat baru dengan mengacu pada struktur dan gaya template Gudang Surat berjudul '${esc(vLabel)}'." title="${esc(vLabel)}">
+                        <span class="aiws-doc-badge">W</span>
+                        <span>${esc(vLabel)}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              ` : '<div class="aiws-empty-list">Belum ada template tersimpan di Gudang Surat.</div>'}
             </div>
           </div>
+        </aside>
+      ` : '';
 
-          <div class="aichat-frame">
+      rootEl.innerHTML = `
+        <div class="aichat-page-shell aiws-page ${isFocus ? 'is-focus-mode' : ''}">
+          <div class="aiws-workspace">
             ${renderSidebarSessionsHtml(sessions, activeSession)}
 
-            <section class="aichat-main">
-              <header class="aichat-topbar">
-                <div class="aichat-topbar-left">
-                  <button type="button" class="aichat-mobile-menu-btn" data-chat-act="open-sidebar" title="Buka Riwayat Chat">${uiIcon('history', 14)} Riwayat</button>
-                  <label class="aichat-model-label">Model AI</label>
-                  <select class="aichat-model-select" data-chat-select="model">${modelOptionsHtml}</select>
-                  <span class="aichat-status-badge"><i class="aichat-status-dot"></i> Aktif</span>
+            <section class="aiws-main">
+              <header class="aiws-topbar">
+                <div class="aiws-topbar-left">
+                  <button type="button" class="aiws-mobile-hist-btn" data-chat-act="open-sidebar" title="Riwayat Percakapan" aria-label="Buka Riwayat Percakapan">
+                    ${uiIcon('history', 16)}
+                  </button>
+                  ${isFocus ? `
+                    <button type="button" class="aiws-focus-exit-btn" data-chat-act="toggle-focus-mode" title="Tampilkan Sidebar &amp; Panel">
+                      ${uiIcon('compress', 14)} <span>Keluar Fokus</span>
+                    </button>
+                  ` : ''}
+                  <span class="aiws-brand-mark" aria-hidden="true">${uiIcon('sparkle', 16)}</span>
+                  <div class="aiws-brand-meta">
+                    <h2>AI Asisten</h2>
+                    <span class="aiws-ctx-chip" title="${kbStats.totalKnowledgeCount} arsip &bull; ${kbStats.masterCount} master">
+                      ${docSnapInfo.hasContent ? esc(docSnapInfo.snapshot?.letterTitle || 'Dokumen Aktif') : `${kbStats.totalKnowledgeCount} arsip siap`}
+                    </span>
+                  </div>
                 </div>
-                <div class="aichat-topbar-right">
-                  <select class="aichat-ctx-select" data-chat-select="ai-mode">${aiModeOptionsHtml}</select>
-                  <select class="aichat-ctx-select" data-chat-select="unit">${unitOptionsHtml}</select>
-                  <select class="aichat-ctx-select" data-chat-select="workspace">
-                    <option value="smart-canvas" ${activeSession.targetWorkspace !== 'none' ? 'selected' : ''}>Target: Word Pro</option>
-                    <option value="none" ${activeSession.targetWorkspace === 'none' ? 'selected' : ''}>Konsultasi Umum</option>
-                  </select>
-                  <label class="aichat-autoapply-toggle" title="Jika aktif, AI langsung menerapkan perubahan ke editor sekaligus mencatat tombol Undo">
-                    <input type="checkbox" data-chat-toggle="auto-apply" ${autoApply ? 'checked' : ''}>
-                    <span>Auto Terapkan</span>
-                  </label>
+
+                <div class="aiws-topbar-right">
+                  <div class="aiws-model-group">
+                    <select class="aiws-select aiws-model-select" data-chat-select="model" aria-label="Pilih Model AI">${modelOptionsHtml}</select>
+                    <span class="aiws-status-pill ${isGenerating ? 'is-busy' : ''}"><i></i><span>${isGenerating ? 'Memproses' : 'Aktif'}</span></span>
+                  </div>
+
+                  <div class="aiws-desktop-controls">
+                    <select class="aiws-select" data-chat-select="ai-mode" aria-label="Mode AI">${aiModeOptionsHtml}</select>
+                    <select class="aiws-select" data-chat-select="unit" aria-label="Sekolah atau Unit">${unitOptionsHtml}</select>
+                    <select class="aiws-select" data-chat-select="workspace" aria-label="Target Dokumen">
+                      <option value="smart-canvas" ${activeSession.targetWorkspace !== 'none' ? 'selected' : ''}>Target: Word Pro</option>
+                      <option value="none" ${activeSession.targetWorkspace === 'none' ? 'selected' : ''}>Konsultasi Umum</option>
+                    </select>
+                    <label class="aiws-autoapply-pill" title="Jika aktif, AI langsung menerapkan perubahan ke editor sekaligus mencatat tombol Undo">
+                      <input type="checkbox" data-chat-toggle="auto-apply" ${autoApply ? 'checked' : ''}>
+                      <span>Auto Terapkan</span>
+                    </label>
+                  </div>
+
+                  <div class="aiws-toolbar-icons">
+                    <button type="button" class="aiws-icon-pill is-hide-sm ${isWide ? 'is-active' : ''}" data-chat-act="toggle-width-mode" title="${isWide ? 'Lebar Normal' : 'Mode Percakapan Lebar'}" aria-label="Ubah Lebar Percakapan">
+                      ${uiIcon('columns', 15)} <span class="aiws-pill-txt">${isWide ? 'Lebar' : 'Normal'}</span>
+                    </button>
+                    <button type="button" class="aiws-icon-pill is-hide-sm ${isFocus ? 'is-active' : ''}" data-chat-act="toggle-focus-mode" title="${isFocus ? 'Keluar Mode Fokus' : 'Mode Fokus'}" aria-label="Mode Fokus">
+                      ${uiIcon(isFocus ? 'compress' : 'expand', 15)} <span class="aiws-pill-txt">Fokus</span>
+                    </button>
+                    <button type="button" class="aiws-icon-pill ${isRightOpen ? 'is-active' : ''}" data-chat-act="toggle-right-panel" title="Panel Aksi Cepat &amp; Template" aria-label="Panel Aksi Cepat &amp; Template">
+                      ${uiIcon('bolt', 15)} <span class="aiws-pill-txt">Aksi</span>
+                    </button>
+                    <div class="aiws-settings-host">
+                      <button type="button" class="aiws-icon-pill aiws-settings-trigger ${settingsPopoverOpen ? 'is-active' : ''}" data-chat-act="toggle-settings-sheet" title="Pengaturan AI &amp; Workspace" aria-label="Pengaturan AI &amp; Workspace">
+                        ${uiIcon('settings', 16)}
+                      </button>
+                      ${settingsPopoverHtml}
+                    </div>
+                  </div>
                 </div>
               </header>
 
-              <div class="aichat-messages-scroll" data-chat-scroll="1">
-                ${renderMessagesHtml(activeSession)}
+              <div class="aiws-thread-wrap">
+                <div class="aiws-messages-scroll" data-chat-scroll="1">
+                  <div class="aiws-thread-inner ${isWide ? 'is-wide' : 'is-normal'}">
+                    ${renderMessagesHtml(activeSession)}
+                  </div>
+                </div>
+                <button type="button" class="aiws-scroll-bottom-btn ${!isUserNearBottom ? 'is-visible' : ''}" data-chat-act="scroll-bottom" title="Gulir ke pesan terbaru" aria-label="Gulir ke pesan terbaru">
+                  ${uiIcon('chevronDown', 16)} <span>Pesan Terbaru</span>
+                </button>
               </div>
 
-              <div class="aichat-bottom-dock">
-                <div class="aichat-quick-strip">
-                  <div class="aichat-quick-head">
-                    <span><strong>Saran Cepat &amp; Template</strong></span>
-                    <div class="aichat-quick-links">
-                      <button type="button" class="aichat-link-btn" data-chat-act="toggle-tpls">${templatesCollapsed ? 'Tampilkan' : 'Sembunyikan'}</button>
-                      <button type="button" class="aichat-link-btn" data-chat-act="open-vault">Buka Gudang</button>
+              <div class="aiws-composer-dock">
+                <div class="aiws-composer-inner ${isWide ? 'is-wide' : 'is-normal'}">
+                  ${renderVaultFolderPickerHtml()}
+                  ${pendingAttHtml}
+
+                  <div class="aiws-composer-card">
+                    <input type="file" accept="image/*,application/pdf,.pdf,.docx,.xlsx,.xls,.csv,.tsv,.pptx,.txt,.md,.json,.html" class="hidden" data-chat-file="1" multiple>
+                    <input type="file" webkitdirectory directory multiple class="hidden" data-chat-folder="1">
+                    <input type="file" accept="image/*" class="hidden" data-chat-image="1" multiple>
+
+                    <textarea rows="1" class="aiws-input" data-chat-input="1" spellcheck="false" placeholder="Ketik instruksi, buat surat, atau analisis dokumen..."></textarea>
+
+                    <div class="aiws-composer-bar">
+                      <div class="aiws-composer-left">
+                        <button type="button" class="aiws-cmp-btn" data-chat-act="attach" title="Lampirkan Berkas (PDF, Word, Excel, PPTX, Gambar)" aria-label="Lampirkan berkas">
+                          ${uiIcon('paperclip', 16)} <span>Lampiran</span>
+                        </button>
+                        <button type="button" class="aiws-cmp-btn" data-chat-act="attach-img" title="Lampirkan Foto / Gambar" aria-label="Lampirkan foto atau gambar">
+                          ${uiIcon('image', 16)}
+                        </button>
+                        <button type="button" class="aiws-cmp-btn" data-chat-act="attach-folder" title="Lampirkan Folder Lokal" aria-label="Lampirkan folder lokal">
+                          ${uiIcon('vault', 16)} <span>Folder</span>
+                        </button>
+                        <button type="button" class="aiws-cmp-btn ${vaultFolderPickerOpen ? 'is-active' : ''}" data-chat-act="toggle-vault-folder-picker" title="Muat Folder Gudang Dokumen / Drive" aria-label="Muat Folder Gudang Dokumen">
+                          ${uiIcon('archive', 16)}
+                        </button>
+                        <div class="aiws-tpl-pop-host">
+                          <button type="button" class="aiws-cmp-btn is-tpl ${templatePopoverOpen ? 'is-active' : ''}" data-chat-act="toggle-tpl-popover" title="Pilih Saran Cepat &amp; Template" aria-label="Pilih Template">
+                            ${uiIcon('layoutTemplate', 15)} <span>Template</span> ${uiIcon('chevronDown', 12)}
+                          </button>
+                          ${tplPopoverHtml}
+                        </div>
+                      </div>
+
+                      <div class="aiws-composer-right">
+                        ${isGenerating ? `
+                          <button type="button" class="aiws-stop-btn" data-chat-act="abort" title="Hentikan AI" aria-label="Hentikan AI">
+                            ${uiIcon('stopSquare', 14)} <span>Hentikan</span>
+                          </button>
+                        ` : `
+                          <button type="button" class="aiws-send-btn" data-chat-act="send" title="Kirim Pesan (Enter)" aria-label="Kirim Pesan">
+                            ${uiIcon('sendOut', 16)} <span class="aiws-send-label">Kirim</span>
+                          </button>
+                        `}
+                      </div>
                     </div>
                   </div>
-                  ${templatesCollapsed ? '' : `<div class="aichat-tpl-grid">${quickCardsHtml}</div>`}
-                </div>
 
-                ${renderVaultFolderPickerHtml()}
-                ${pendingAttHtml}
-
-                <div class="aichat-composer-card">
-                  <input type="file" accept="image/*,application/pdf,.pdf,.docx,.xlsx,.xls,.csv,.tsv,.pptx,.txt,.md,.json,.html" class="hidden" data-chat-file="1" multiple>
-                  <input type="file" webkitdirectory directory multiple class="hidden" data-chat-folder="1">
-                  <button type="button" class="aichat-attach-btn" data-chat-act="attach" title="Lampirkan Foto, PDF, Word, Excel, atau PPTX" aria-label="Lampirkan berkas">
-                    ${uiIcon('paperclip', 16)}
-                  </button>
-                  <button type="button" class="aichat-attach-btn" data-chat-act="attach-folder" title="Lampirkan Folder Lokal untuk Analisa Massal &amp; Laporan" aria-label="Lampirkan folder lokal">
-                    ${uiIcon('vault', 16)}
-                  </button>
-                  <button type="button" class="aichat-attach-btn ${vaultFolderPickerOpen ? 'is-active' : ''}" data-chat-act="toggle-vault-folder-picker" title="Muat Folder dari Gudang Dokumen" aria-label="Pilih folder Gudang Dokumen">
-                    ${uiIcon('archive', 16)}
-                  </button>
-                  <textarea rows="1" class="aichat-input" data-chat-input="1" spellcheck="false" placeholder="Ketik perintah surat, laporan (s.d. 100 hal.), atau analisa folder..."></textarea>
-                  <button type="button" class="aichat-send-btn" data-chat-act="send" ${isGenerating ? 'disabled' : ''} title="Kirim Pesan (Enter)" aria-label="Kirim Pesan">
-                    ${uiIcon('sendOut', 15)}
-                  </button>
-                </div>
-                <div class="aichat-hints-row">
-                  <span>Contoh: ${CHAT_HINT_EXAMPLES.join(', ')}</span>
+                  <div class="aiws-hints-row">
+                    <span>Contoh: ${esc(CHAT_HINT_EXAMPLES[0])} &bull; Enter kirim, Shift + Enter baris baru</span>
+                  </div>
                 </div>
               </div>
             </section>
+
+            ${rightPanelHtml}
           </div>
         </div>
       `;
@@ -1453,8 +1862,27 @@ function initChatController(rootEl, config = {}) {
 
     bindEvents();
     const scrollEl = rootEl.querySelector('[data-chat-scroll="1"]');
+    const inpEl = rootEl.querySelector('[data-chat-input="1"]');
+    if (inpEl && draftPromptText) {
+      inpEl.value = draftPromptText;
+      inpEl.style.height = 'auto';
+      inpEl.style.height = `${Math.min(168, inpEl.scrollHeight)}px`;
+    }
     if (scrollEl) {
-      scrollEl.scrollTop = scrollEl.scrollHeight;
+      scrollBottomBtnEl = rootEl.querySelector('[data-chat-act="scroll-bottom"]');
+      scrollEl.addEventListener('scroll', () => {
+        const near = (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight) < 84;
+        isUserNearBottom = near;
+        if (scrollBottomBtnEl) {
+          scrollBottomBtnEl.classList.toggle('is-visible', !near);
+        }
+      }, { passive: true });
+      if (isUserNearBottom) {
+        scrollEl.scrollTop = scrollEl.scrollHeight;
+      }
+      if (scrollBottomBtnEl) {
+        scrollBottomBtnEl.classList.toggle('is-visible', !isUserNearBottom);
+      }
     }
   }
 
@@ -1608,10 +2036,18 @@ function initChatController(rootEl, config = {}) {
       id, name, mimeType, sizeKb, kind, pageCount, extractionMethod, summaryLabel, needsOcr
     }));
 
-    if (inputEl && !overrideText) inputEl.value = '';
+    if (inputEl && !overrideText) {
+      inputEl.value = '';
+      draftPromptText = '';
+    } else if (isFull) {
+      draftPromptText = '';
+    }
     pendingAttachments = [];
     pendingFolderManifest = null;
     vaultFolderPickerOpen = false;
+    templatePopoverOpen = false;
+    settingsPopoverOpen = false;
+    isUserNearBottom = true;
     generationProgress = null;
 
     const userMsg = store.appendChatMessage(session.id, {
@@ -1845,13 +2281,98 @@ function initChatController(rootEl, config = {}) {
       }
     });
 
-    rootEl.querySelector('[data-chat-act="open-sidebar"]')?.addEventListener('click', () => {
-      mobileSidebarOpen = true;
+    rootEl.querySelectorAll('[data-chat-act="open-sidebar"]').forEach(btn => {
+      btn.onclick = () => {
+        mobileSidebarOpen = true;
+        renderAll();
+      };
+    });
+    rootEl.querySelectorAll('[data-chat-act="close-sidebar"]').forEach(btn => {
+      btn.onclick = () => {
+        mobileSidebarOpen = false;
+        renderAll();
+      };
+    });
+    rootEl.querySelector('[data-chat-act="toggle-sidebar-collapse"]')?.addEventListener('click', () => {
+      if (typeof window !== 'undefined' && window.innerWidth <= 1023 && mobileSidebarOpen) {
+        mobileSidebarOpen = false;
+      } else {
+        updateFullUiPrefs({ sidebarCollapsed: !uiPrefs?.sidebarCollapsed });
+      }
+      openContextMenuSessionId = '';
       renderAll();
     });
-    rootEl.querySelector('[data-chat-act="close-sidebar"]')?.addEventListener('click', () => {
-      mobileSidebarOpen = false;
+    rootEl.querySelector('[data-chat-act="expand-focus-search"]')?.addEventListener('click', () => {
+      updateFullUiPrefs({ sidebarCollapsed: false });
       renderAll();
+      rootEl.querySelector('[data-chat-search="1"]')?.focus();
+    });
+    rootEl.querySelectorAll('[data-chat-act="clear-search"]').forEach(btn => {
+      btn.onclick = () => {
+        searchQuery = '';
+        renderAll();
+        rootEl.querySelector('[data-chat-search="1"]')?.focus();
+      };
+    });
+    rootEl.querySelector('[data-chat-act="toggle-width-mode"]')?.addEventListener('click', () => {
+      updateFullUiPrefs({ widthMode: uiPrefs?.widthMode === 'wide' ? 'normal' : 'wide' });
+      renderAll();
+    });
+    rootEl.querySelector('[data-chat-act="set-width-normal"]')?.addEventListener('click', () => {
+      updateFullUiPrefs({ widthMode: 'normal' });
+      renderAll();
+    });
+    rootEl.querySelector('[data-chat-act="set-width-wide"]')?.addEventListener('click', () => {
+      updateFullUiPrefs({ widthMode: 'wide' });
+      renderAll();
+    });
+    rootEl.querySelectorAll('[data-chat-act="toggle-focus-mode"]').forEach(btn => {
+      btn.onclick = () => {
+        updateFullUiPrefs({ focusMode: !uiPrefs?.focusMode });
+        settingsPopoverOpen = false;
+        mobileSidebarOpen = false;
+        renderAll();
+      };
+    });
+    rootEl.querySelector('[data-chat-act="toggle-right-panel"]')?.addEventListener('click', () => {
+      updateFullUiPrefs({ rightPanelOpen: !uiPrefs?.rightPanelOpen });
+      templatePopoverOpen = false;
+      settingsPopoverOpen = false;
+      renderAll();
+    });
+    rootEl.querySelectorAll('[data-chat-act="close-right-panel"]').forEach(btn => {
+      btn.onclick = () => {
+        updateFullUiPrefs({ rightPanelOpen: false });
+        renderAll();
+      };
+    });
+    rootEl.querySelector('[data-chat-act="toggle-settings-sheet"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      settingsPopoverOpen = !settingsPopoverOpen;
+      templatePopoverOpen = false;
+      openContextMenuSessionId = '';
+      renderAll();
+    });
+    rootEl.querySelectorAll('[data-chat-act="close-settings-sheet"]').forEach(btn => {
+      btn.onclick = () => {
+        settingsPopoverOpen = false;
+        renderAll();
+      };
+    });
+    rootEl.querySelector('[data-chat-act="toggle-tpl-popover"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      templatePopoverOpen = !templatePopoverOpen;
+      settingsPopoverOpen = false;
+      openContextMenuSessionId = '';
+      renderAll();
+    });
+    rootEl.querySelector('[data-chat-act="scroll-bottom"]')?.addEventListener('click', () => {
+      const sc = rootEl.querySelector('[data-chat-scroll="1"]');
+      if (sc) {
+        sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' });
+        isUserNearBottom = true;
+        scrollBottomBtnEl?.classList.remove('is-visible');
+      }
     });
     rootEl.querySelector('[data-chat-act="toggle-drawer-history"]')?.addEventListener('click', () => {
       if (drawerWideOpen) {
@@ -1889,22 +2410,28 @@ function initChatController(rootEl, config = {}) {
       renderAll();
     });
 
-    rootEl.querySelector('[data-chat-act="abort"]')?.addEventListener('click', () => {
-      activeAbortController?.abort();
-      isGenerating = false;
-      renderAll();
+    rootEl.querySelectorAll('[data-chat-act="abort"]').forEach(btn => {
+      btn.onclick = () => {
+        activeAbortController?.abort();
+        isGenerating = false;
+        renderAll();
+      };
     });
 
-    rootEl.querySelector('[data-chat-act="retry-last"]')?.addEventListener('click', () => {
-      if (lastFailedPrompt) sendUserPrompt(lastFailedPrompt);
+    rootEl.querySelectorAll('[data-chat-act="retry-last"]').forEach(btn => {
+      btn.onclick = () => {
+        if (lastFailedPrompt) sendUserPrompt(lastFailedPrompt);
+      };
     });
 
-    rootEl.querySelector('[data-chat-act="regenerate"]')?.addEventListener('click', () => {
-      const sess = store.getActiveChatSession();
-      const lastUser = [...(sess?.messages || [])].reverse().find(m => m.role === 'user');
-      if (lastUser?.text) {
-        sendUserPrompt(lastUser.text);
-      }
+    rootEl.querySelectorAll('[data-chat-act="regenerate"]').forEach(btn => {
+      btn.onclick = () => {
+        const sess = store.getActiveChatSession();
+        const lastUser = [...(sess?.messages || [])].reverse().find(m => m.role === 'user');
+        if (lastUser?.text) {
+          sendUserPrompt(lastUser.text);
+        }
+      };
     });
 
     rootEl.querySelectorAll('[data-folder]').forEach(btn => {
@@ -1937,12 +2464,24 @@ function initChatController(rootEl, config = {}) {
       };
     });
 
+    rootEl.querySelectorAll('[data-sess-menu]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const sid = btn.dataset.sessMenu;
+        openContextMenuSessionId = openContextMenuSessionId === sid ? '' : sid;
+        renderAll();
+      };
+    });
+
     rootEl.querySelectorAll('[data-sess-act]').forEach(btn => {
       btn.onclick = (e) => {
         e.stopPropagation();
         const sid = btn.dataset.sessionId;
         const act = btn.dataset.sessAct;
+        openContextMenuSessionId = '';
         if (act === 'pin') store.togglePinChatSession(sid);
+        else if (act === 'archive') store.archiveChatSession(sid, true);
+        else if (act === 'unarchive') store.archiveChatSession(sid, false);
         else if (act === 'trash') store.trashChatSession(sid, true);
         else if (act === 'restore') store.trashChatSession(sid, false);
         else if (act === 'purge') store.deleteChatSessionPermanent(sid);
@@ -1957,34 +2496,47 @@ function initChatController(rootEl, config = {}) {
       };
     });
 
-    rootEl.querySelector('[data-chat-select="session"]')?.addEventListener('change', (e) => {
-      store.setActiveChatSession(e.target.value);
-      renderAll();
+    rootEl.querySelectorAll('[data-chat-select="session"]').forEach(sel => {
+      sel.addEventListener('change', (e) => {
+        store.setActiveChatSession(e.target.value);
+        renderAll();
+      });
     });
 
-    rootEl.querySelector('[data-chat-select="model"]')?.addEventListener('change', (e) => {
-      const apiId = e.target.value;
-      store.setActiveApi(apiId);
-      const sess = store.getActiveChatSession();
-      store.updateChatSession(sess.id, { activeModelId: apiId });
+    rootEl.querySelectorAll('[data-chat-select="model"]').forEach(sel => {
+      sel.addEventListener('change', (e) => {
+        const apiId = e.target.value;
+        store.setActiveApi(apiId);
+        const sess = store.getActiveChatSession();
+        store.updateChatSession(sess.id, { activeModelId: apiId });
+        rootEl.querySelectorAll('[data-chat-select="model"]').forEach(other => {
+          if (other !== sel) other.value = apiId;
+        });
+      });
     });
 
-    rootEl.querySelector('[data-chat-select="workspace"]')?.addEventListener('change', (e) => {
-      const sess = store.getActiveChatSession();
-      store.updateChatSession(sess.id, { targetWorkspace: e.target.value });
-      renderAll();
+    rootEl.querySelectorAll('[data-chat-select="workspace"]').forEach(sel => {
+      sel.addEventListener('change', (e) => {
+        const sess = store.getActiveChatSession();
+        store.updateChatSession(sess.id, { targetWorkspace: e.target.value });
+        renderAll();
+      });
     });
 
-    rootEl.querySelector('[data-chat-select="unit"]')?.addEventListener('change', (e) => {
-      const sess = store.getActiveChatSession();
-      store.updateChatSession(sess.id, { targetUnitPreference: e.target.value });
-      renderAll();
+    rootEl.querySelectorAll('[data-chat-select="unit"]').forEach(sel => {
+      sel.addEventListener('change', (e) => {
+        const sess = store.getActiveChatSession();
+        store.updateChatSession(sess.id, { targetUnitPreference: e.target.value });
+        renderAll();
+      });
     });
 
-    rootEl.querySelector('[data-chat-select="ai-mode"]')?.addEventListener('change', (e) => {
-      const sess = store.getActiveChatSession();
-      store.updateChatSession(sess.id, { aiInteractionMode: e.target.value });
-      renderAll();
+    rootEl.querySelectorAll('[data-chat-select="ai-mode"]').forEach(sel => {
+      sel.addEventListener('change', (e) => {
+        const sess = store.getActiveChatSession();
+        store.updateChatSession(sess.id, { aiInteractionMode: e.target.value });
+        renderAll();
+      });
     });
 
     rootEl.querySelectorAll('[data-quick-reply]').forEach(btn => {
@@ -1998,17 +2550,81 @@ function initChatController(rootEl, config = {}) {
       );
     });
 
-    rootEl.querySelector('[data-chat-toggle="auto-apply"]')?.addEventListener('change', (e) => {
-      store.setChatAutoApply(e.target.checked);
-      reviewBeforeApply = !e.target.checked;
+    rootEl.querySelectorAll('[data-chat-toggle="auto-apply"]').forEach(chk => {
+      chk.addEventListener('change', (e) => {
+        const checked = Boolean(e.target.checked);
+        store.setChatAutoApply(checked);
+        reviewBeforeApply = !checked;
+        rootEl.querySelectorAll('[data-chat-toggle="auto-apply"]').forEach(other => {
+          if (other !== chk) other.checked = checked;
+        });
+      });
     });
 
     rootEl.querySelectorAll('[data-tpl-prompt]').forEach(btn => {
       btn.onclick = () => {
+        const promptVal = btn.dataset.tplPrompt || '';
+        draftPromptText = promptVal;
+        if (templatePopoverOpen || (isFull && uiPrefs?.rightPanelOpen && typeof window !== 'undefined' && window.innerWidth < 1360)) {
+          templatePopoverOpen = false;
+          if (typeof window !== 'undefined' && window.innerWidth < 1360) {
+            updateFullUiPrefs({ rightPanelOpen: false });
+          }
+          renderAll();
+        }
         const inp = rootEl.querySelector('[data-chat-input="1"]');
         if (inp) {
-          inp.value = btn.dataset.tplPrompt || '';
+          inp.value = promptVal;
+          inp.style.height = 'auto';
+          inp.style.height = `${Math.min(168, inp.scrollHeight)}px`;
           inp.focus();
+        }
+      };
+    });
+
+    rootEl.querySelectorAll('[data-aiws-quick]').forEach(btn => {
+      btn.onclick = () => {
+        const actId = btn.dataset.aiwsQuick;
+        const act = AIWS_RIGHT_QUICK_ACTIONS.find(a => a.id === actId);
+        if (!act) return;
+        if (act.mode === 'nav_mail_merge') {
+          if (typeof config.onOpenEditorTab === 'function') config.onOpenEditorTab('mail-merge');
+          else document.querySelector('.nav-tab[data-tab="mail-merge"]')?.click();
+          return;
+        }
+        const closeNarrowRight = typeof window !== 'undefined' && window.innerWidth < 1360;
+        if (closeNarrowRight) {
+          updateFullUiPrefs({ rightPanelOpen: false });
+        }
+        if (act.mode === 'fill') {
+          draftPromptText = act.prompt;
+          if (closeNarrowRight) renderAll();
+          const inp = rootEl.querySelector('[data-chat-input="1"]');
+          if (inp) {
+            inp.value = act.prompt;
+            inp.style.height = 'auto';
+            inp.style.height = `${Math.min(168, inp.scrollHeight)}px`;
+            inp.focus();
+          }
+        } else if (act.mode === 'send_consult') {
+          sendUserPrompt(act.prompt, { forceExecutionMode: 'consult' });
+        } else {
+          sendUserPrompt(act.prompt);
+        }
+      };
+    });
+
+    rootEl.querySelectorAll('[data-copy-code="1"]').forEach(btn => {
+      btn.onclick = async () => {
+        const codeText = btn.closest('.aiws-code-wrap')?.querySelector('pre code')?.textContent || '';
+        if (!codeText) return;
+        try {
+          await navigator.clipboard.writeText(codeText);
+          const prevLabel = btn.textContent;
+          btn.textContent = 'Tersalin';
+          setTimeout(() => { btn.textContent = prevLabel || 'Salin kode'; }, 1500);
+        } catch {
+          showToast('Gagal menyalin blok kode.', 'warning');
         }
       };
     });
@@ -2260,6 +2876,11 @@ function initChatController(rootEl, config = {}) {
 
     const composerInput = rootEl.querySelector('[data-chat-input="1"]');
     if (composerInput) {
+      composerInput.addEventListener('input', () => {
+        draftPromptText = composerInput.value;
+        composerInput.style.height = 'auto';
+        composerInput.style.height = `${Math.min(168, composerInput.scrollHeight)}px`;
+      });
       composerInput.addEventListener('paste', async (e) => {
         const pastedImages = extractClipboardImageFiles(e.clipboardData);
         if (pastedImages.length > 0) {

@@ -19,14 +19,26 @@ import {
 import { extractDocumentMetadata, buildDocumentDownloadFilename } from '../letters/smartNaming.js';
 import { buildMetaAutoScanBarHtml, wireMetaAutoScanBar } from './vaultSaveHelper.js';
 import { buildDocModelFromSmartPagesData, docModelToSmartPages } from './smartWordCanvas.js';
-import { renderReadOnlyDocumentHtml, syncOutgoingPreviewContainer } from './outgoingLettersView.js';
+import {
+  renderReadOnlyDocumentHtml,
+  syncOutgoingPreviewContainer,
+  buildDocumentMiniThumbSpec
+} from './outgoingLettersView.js';
+import {
+  loadPersistedViewMode,
+  persistViewMode,
+  buildViewModeToggleHtml,
+  buildMiniatureDocumentThumbHtml,
+  mountMiniThumbLifecycle
+} from './documentThumbnailHelper.js';
 
+const VAULT_VIEW_MODE_KEY = 'docbuilder_vault_view_mode';
 let currentSearchQuery = '';
 let currentCategoryFilter = 'all';
 let filterOnlyAiRef = false;
 let filterOnlyMaster = false;
 let currentVaultSort = 'master_first';
-let currentVaultViewMode = 'grid';
+let currentVaultViewMode = loadPersistedViewMode(VAULT_VIEW_MODE_KEY, 'card');
 let selectedVaultTargetMode = 'ask'; // 'ask' | 'smp' | 'smk'
 
 /**
@@ -447,13 +459,8 @@ export function renderVaultView(container) {
             </button>
           </div>
 
-          <div class="vault-view-toggle-group">
-            <button type="button" class="vault-view-toggle-btn btn-vault-view-mode ${currentVaultViewMode === 'grid' ? 'active' : ''}" data-mode="grid" title="Tampilan Kartu Grid">
-              ${uiIcon('grid', 15)}
-            </button>
-            <button type="button" class="vault-view-toggle-btn btn-vault-view-mode ${currentVaultViewMode === 'list' ? 'active' : ''}" data-mode="list" title="Tampilan Daftar Tabel">
-              ${uiIcon('list', 15)}
-            </button>
+          <div class="vault-view-toggle-wrap">
+            ${buildViewModeToggleHtml({ activeMode: currentVaultViewMode === 'list' ? 'list' : 'card', attrName: 'data-vault-view' })}
           </div>
         </div>
 
@@ -487,6 +494,48 @@ export function renderVaultView(container) {
 
   bindVaultEvents(container);
   bindVaultCardActions(container);
+  syncVaultMiniThumbnails(container);
+}
+
+function toVaultPreviewRenderableItem(letter) {
+  return {
+    ...letter,
+    documentSnapshot: letter.document || null,
+    smartPagesSnapshot: letter.smartPagesSnapshot || null,
+    recipientName: letter.targetPerson || '-',
+    summary: letter.summary || ''
+  };
+}
+
+function buildVaultMiniThumbPayload(letter) {
+  const hasDoc = Boolean(letter?.document?.blocks?.length);
+  const hasSmartSnap = Boolean(Array.isArray(letter?.smartPagesSnapshot?.pages) && letter.smartPagesSnapshot.pages.length > 0);
+  const hasUploaded = Boolean(letter?.uploadedDocx);
+  const needsSmartSnap = Boolean(letter?.preferSmartCanvas) && !hasSmartSnap;
+  const needsHydrate = Boolean(letter?.hasExternalDetail && (!hasDoc || needsSmartSnap) && !hasUploaded);
+  const previewItem = toVaultPreviewRenderableItem(letter);
+  return buildDocumentMiniThumbSpec(previewItem, {
+    signatureMode: 'manual',
+    needsHydrate,
+    badgeText: letter?.isMasterTemplate ? 'Master' : ''
+  });
+}
+
+function syncVaultMiniThumbnails(container) {
+  if (!container || currentVaultViewMode === 'list') return;
+  const listArea = container.querySelector('#vault-cards-list-area');
+  if (!listArea) return;
+  mountMiniThumbLifecycle(listArea, {
+    renderFreshThumbHtml: (hydratedLetter) => {
+      const spec = buildVaultMiniThumbPayload(hydratedLetter);
+      return {
+        html: spec.renderedHtml,
+        sheetW: spec.paperSize === 'f4' ? (spec.orientation === 'landscape' ? 330 : 215) : (spec.orientation === 'landscape' ? 297 : 210),
+        sheetH: spec.paperSize === 'f4' ? (spec.orientation === 'landscape' ? 215 : 330) : (spec.orientation === 'landscape' ? 210 : 297)
+      };
+    },
+    hydrateItem: async (id) => ensureVaultLetterHydrated(id)
+  });
 }
 
 function buildVaultMasterLockBtnHtml(letter) {
@@ -647,7 +696,7 @@ function buildVaultCardsHtml(allLetters) {
 
   return `
     ${queryHeaderHtml}
-    <div class="vault-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 16px; margin-bottom: 24px;">
+    <div class="doc-preview-cards-grid vault-cards-grid">
       ${ranked.map(({ item: letter, isFuzzy }, idx) => {
         const isMaster = Boolean(letter.isMasterTemplate);
         const isLocked = Boolean(letter.isLockedTemplate || isMaster);
@@ -655,79 +704,70 @@ function buildVaultCardsHtml(allLetters) {
         const isImport = cat === 'Dokumen Impor';
         const isUndangan = cat === 'Surat Undangan';
         const chipClass = isImport ? 'status-chip-blue' : isUndangan ? 'status-chip-purple' : 'status-chip-green';
-        const thumbClass = isImport ? 'thumb-blue' : isUndangan ? 'thumb-purple' : 'thumb-green';
         const isTopMatch = hasActiveQuery && idx === 0;
+        const miniSpec = buildVaultMiniThumbPayload(letter);
+        const miniThumbHtml = buildMiniatureDocumentThumbHtml({
+          ...miniSpec,
+          docId: letter.id,
+          titleAttr: `Klik untuk pratinjau penuh 1:1: ${letter.title || 'Dokumen Gudang'}`
+        });
 
         return `
-          <div class="card vault-card vault-card-modern ${isMaster ? 'vault-card-master' : ''} ${isTopMatch ? 'is-top-match' : ''}">
-            <div>
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 6px; flex-wrap: wrap;">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <span class="status-chip ${chipClass}" style="font-size: 11px;">
-                    ${escapeHtml(cat)}
-                  </span>
-                  ${isTopMatch ? `<span class="status-chip status-chip-green" style="font-size: 10px;">${uiIcon('target', 11)}<span>Paling Dekat</span></span>` : (hasActiveQuery && isFuzzy ? `<span class="status-chip status-chip-blue" style="font-size: 10px;">${uiIcon('check', 11)}<span>Toleransi Typo</span></span>` : '')}
-                </div>
-                <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                  ${buildVaultMasterLockBtnHtml(letter)}
-                  ${buildVaultAiRefBtnHtml(letter)}
-                </div>
+          <article class="doc-gallery-card vault-gallery-card ${isMaster ? 'vault-card-master' : ''} ${isTopMatch ? 'is-top-match' : ''}" data-card-id="${escapeHtml(letter.id)}">
+            <div class="doc-gallery-card-media">
+              <div class="doc-gallery-top-badges">
+                <span class="status-chip ${chipClass}" style="font-size: 10px; padding: 1px 7px;">
+                  ${escapeHtml(cat)}
+                </span>
+                ${isTopMatch ? `<span class="status-chip status-chip-green" style="font-size: 10px; padding: 1px 6px;">${uiIcon('target', 10)}<span>Paling Dekat</span></span>` : (hasActiveQuery && isFuzzy ? `<span class="status-chip status-chip-blue" style="font-size: 10px; padding: 1px 6px;">${uiIcon('check', 10)}<span>Typo OK</span></span>` : '')}
               </div>
-
-              <div style="display: flex; align-items: flex-start; gap: 12px; margin-bottom: 11px;">
-                <div class="vault-doc-thumb ${thumbClass}">
-                  ${V_SVG_DOC(22)}
-                </div>
-                <div style="flex: 1; min-width: 0;">
-                  <strong style="font-size: 14px; font-weight: 800; color: #0f172a; display: block; line-height: 1.35; margin-bottom: 4px; overflow-wrap: anywhere;">
-                    ${escapeHtml(letter.title)}
-                  </strong>
-                  <div style="font-size: 11.5px; font-weight: 600; color: #334155; margin-bottom: 4px; word-break: break-word;">
-                    Nomor: ${escapeHtml(letter.nomorSurat || '-')}
-                  </div>
-                  ${letter.perihal && letter.perihal !== '-' && letter.perihal !== letter.title ? `<div style="font-size: 11.5px; color: #475569; margin-bottom: 5px; line-height: 1.35; overflow-wrap: anywhere;"><strong>Keperluan:</strong> ${escapeHtml(letter.perihal)}</div>` : ''}
-                  <div style="font-size: 11.5px; color: #64748b; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                    <span style="display: inline-flex; align-items: center; gap: 4px;">${V_SVG_CAL_12} ${escapeHtml(letter.tanggalSurat || '-')}</span>
-                    ${letter.targetPerson && letter.targetPerson !== '-' ? `<span style="display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere;">${V_SVG_USER_12} ${escapeHtml(letter.targetPerson)}</span>` : ''}
-                  </div>
-                </div>
+              <div class="btn-preview-vault-letter doc-card-thumb-trigger" data-id="${escapeHtml(letter.id)}" role="button" tabindex="0" aria-label="Pratinjau 1:1 ${escapeHtml(letter.title || 'Dokumen')}">
+                ${miniThumbHtml}
               </div>
-
-              <p class="vault-summary-box">
-                ${escapeHtml(letter.summary || 'Dokumen persuratan resmi sekolah.')}
-              </p>
             </div>
 
-            <div style="padding-top: 6px; border-top: 1px solid #f1f5f9; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-              <button class="btn btn-sm btn-primary btn-load-letter" data-id="${letter.id}" style="flex: 1; min-width: 105px; height: 34px; font-weight: 600; border-radius: 8px;">
+            <div class="doc-gallery-card-body">
+              <div class="vault-card-flag-row">
+                ${buildVaultMasterLockBtnHtml(letter)}
+                ${buildVaultAiRefBtnHtml(letter)}
+              </div>
+              <h3 class="doc-gallery-card-title" title="${escapeHtml(letter.title || '')}">${escapeHtml(letter.title || '-')}</h3>
+              <div class="doc-gallery-card-nomor" title="${escapeHtml(letter.nomorSurat || '-')}">${escapeHtml(letter.nomorSurat || '-')}</div>
+              ${letter.perihal && letter.perihal !== '-' && letter.perihal !== letter.title ? `<div class="vault-card-perihal" title="${escapeHtml(letter.perihal)}">${escapeHtml(letter.perihal)}</div>` : ''}
+              <div class="doc-gallery-card-meta">
+                <span class="doc-gallery-meta-item">${V_SVG_CAL_12}<span>${escapeHtml(letter.tanggalSurat || '-')}</span></span>
+                ${letter.targetPerson && letter.targetPerson !== '-' ? `<span class="doc-gallery-meta-item" title="${escapeHtml(letter.targetPerson)}">${V_SVG_USER_12}<span>${escapeHtml(letter.targetPerson)}</span></span>` : ''}
+              </div>
+            </div>
+
+            <div class="doc-gallery-card-actions">
+              <button class="btn btn-sm btn-primary btn-load-letter" data-id="${letter.id}" style="flex: 1; min-width: 96px;">
                 ${uiIcon('docClean', 13)}
-                <span>Buka di Word</span>
+                <span>Buka Word</span>
               </button>
-              <button class="btn btn-sm btn-secondary btn-preview-vault-letter" data-id="${letter.id}" title="Pratinjau 1:1 dokumen tersimpan" style="height: 34px; width: 34px; padding: 0; border-radius: 8px;">
+              <button class="btn btn-sm btn-secondary btn-square-sm btn-preview-vault-letter" data-id="${letter.id}" title="Pratinjau 1:1 dokumen tersimpan">
                 ${uiIcon('eye', 13)}
               </button>
-              <button class="btn btn-sm btn-secondary btn-vault-mail-merge" data-id="${letter.id}" title="Gunakan surat rapi ini sebagai template Mail Merge massal" style="height: 34px; padding: 0 10px; border-radius: 8px; font-weight: 600;">
+              <button class="btn btn-sm btn-secondary btn-square-sm btn-vault-mail-merge" data-id="${letter.id}" title="Jadikan template Mail Merge massal">
                 ${uiIcon('spreadsheet', 13)}
-                <span>Mail Merge</span>
               </button>
-              <button class="btn btn-sm btn-secondary btn-download-vault-letter" data-id="${letter.id}" title="Unduh berkas .docx" style="height: 34px; padding: 0 10px; border-radius: 8px; font-weight: 600;">
+              <button class="btn btn-sm btn-secondary btn-square-sm btn-download-vault-letter" data-id="${letter.id}" title="Unduh berkas .docx">
                 ${V_SVG_DL_13}
-                <span>.docx</span>
               </button>
-              <button class="btn btn-sm btn-secondary btn-rename-vault-letter" data-id="${letter.id}" title="Rapikan / Ubah Nama Dokumen (Format Sistem / Pindai AI)" style="height: 34px; width: 34px; padding: 0; border-radius: 8px;">
+              <button class="btn btn-sm btn-secondary btn-square-sm btn-rename-vault-letter" data-id="${letter.id}" title="Rapikan / Ubah Nama Dokumen">
                 ${uiIcon('edit', 13)}
               </button>
-              <button class="btn btn-sm btn-secondary btn-vault-history" data-id="${letter.id}" title="Riwayat Versi (${Array.isArray(letter.versionHistory) ? letter.versionHistory.length : 1} versi)" style="height: 34px; padding: 0 9px; border-radius: 8px; font-weight: 600;">
-                ${uiIcon('history', 13)}${Array.isArray(letter.versionHistory) && letter.versionHistory.length > 1 ? `<span>${letter.versionHistory.length}</span>` : ''}
+              <button class="btn btn-sm btn-secondary btn-square-sm btn-vault-history" data-id="${letter.id}" title="Riwayat Versi (${Array.isArray(letter.versionHistory) ? letter.versionHistory.length : 1} versi)">
+                ${uiIcon('history', 13)}
               </button>
-              <button class="btn btn-sm btn-secondary btn-duplicate-letter" data-id="${letter.id}" title="Duplikasi sebagai salinan baru (tanpa kunci)" style="height: 34px; width: 34px; padding: 0; border-radius: 8px;">
+              <button class="btn btn-sm btn-secondary btn-square-sm btn-duplicate-letter" data-id="${letter.id}" title="Duplikasi sebagai salinan baru">
                 ${V_SVG_COPY_13}
               </button>
-              <button class="btn btn-sm btn-secondary btn-delete-vault-letter" data-id="${letter.id}" data-locked="${isLocked ? '1' : '0'}" title="${isLocked ? 'Terkunci sebagai Master Template. Buka kunci bintang dahulu untuk menghapus.' : 'Hapus dari Gudang'}" style="height: 34px; width: 34px; padding: 0; border-radius: 8px; color: ${isLocked ? '#94a3b8' : '#dc2626'}; opacity: ${isLocked ? '0.68' : '1'};">
+              <button class="btn btn-sm btn-secondary btn-square-sm btn-delete-vault-letter" data-id="${letter.id}" data-locked="${isLocked ? '1' : '0'}" title="${isLocked ? 'Terkunci sebagai Master Template. Buka kunci bintang dahulu untuk menghapus.' : 'Hapus dari Gudang'}" style="color: ${isLocked ? '#94a3b8' : '#dc2626'}; opacity: ${isLocked ? '0.68' : '1'};">
                 ${isLocked ? uiIcon('lock', 13) : V_SVG_TRASH_13}
               </button>
             </div>
-          </div>
+          </article>
         `;
       }).join('')}
     </div>
@@ -744,6 +784,7 @@ function updateVaultCardsInPlace(container) {
   const allLetters = store.getLetterVault();
   listArea.innerHTML = buildVaultCardsHtml(allLetters);
   bindVaultCardActions(container);
+  syncVaultMiniThumbnails(container);
 }
 
 function bindVaultEvents(container) {
@@ -792,11 +833,15 @@ function bindVaultEvents(container) {
     };
   }
 
-  // 2c. Grid / List view toggle
-  container.querySelectorAll('.btn-vault-view-mode').forEach(btn => {
+  // 2c. List / Card view toggle
+  container.querySelectorAll('[data-vault-view]').forEach(btn => {
     btn.onclick = () => {
-      currentVaultViewMode = btn.dataset.mode || 'grid';
-      container.querySelectorAll('.btn-vault-view-mode').forEach(b => b.classList.toggle('active', b === btn));
+      const nextMode = btn.dataset.vaultView === 'list' ? 'list' : 'card';
+      if (nextMode === currentVaultViewMode) return;
+      currentVaultViewMode = persistViewMode(VAULT_VIEW_MODE_KEY, nextMode);
+      container.querySelectorAll('[data-vault-view]').forEach(b => {
+        b.classList.toggle('is-active', b.dataset.vaultView === currentVaultViewMode);
+      });
       updateVaultCardsInPlace(container);
     };
   });
@@ -1243,11 +1288,20 @@ function openVaultPreviewModal(letter, container) {
 
   // 8A. Pratinjau 1:1 Arsip Gudang
   container.querySelectorAll('.btn-preview-vault-letter').forEach(btn => {
-    btn.onclick = async () => {
+    const openPrev = async () => {
       const letter = await ensureVaultLetterHydrated(btn.dataset.id);
       if (!letter) return;
       openVaultPreviewModal(letter, container);
     };
+    btn.onclick = openPrev;
+    if (btn.classList.contains('doc-card-thumb-trigger')) {
+      btn.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          openPrev();
+        }
+      });
+    }
   });
 
   // 8. Buka di Halaman Kerja / Word Pro (Pilih Unit SMP/SMK & Editor tujuan)
