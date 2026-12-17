@@ -47,7 +47,9 @@ import {
   normalizeQrPlacement,
   findPreferredSignatureQrPlacement,
   calibratePlacementFromDom,
-  buildFloatingQrElementHtml
+  buildFloatingQrElementHtml,
+  mountInteractiveFloatingQr,
+  measureQrDomAnchor
 } from './qrFloatingHelper.js';
 import { renderQrVerificationView } from './verifyView.js';
 import { damerauLevenshtein } from './vaultView.js';
@@ -70,7 +72,8 @@ import {
   requestAccCloud,
   revokeOutgoingCloud,
   saveOutgoingPdfCloud,
-  syncDriveCloud
+  syncDriveCloud,
+  updateOutgoingQrPlacementCloud
 } from '../sync/workspaceClient.js';
 import { setLastKnownSyncRev } from '../sync/liveSync.js';
 import {
@@ -460,6 +463,49 @@ export function renderOutgoingLettersView(container) {
           </div>
           <button type="button" id="btn-close-out-modal" class="btn btn-sm btn-secondary" style="flex-shrink: 0;">${uiIcon('x', 13)}<span>Tutup</span></button>
         </div>
+        <div id="out-qr-edit-toolbar" class="hidden" style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;display:flex;flex-direction:column;gap:8px;flex-shrink:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#1e3a8a;">
+              ${uiIcon('qrCode', 14)}
+              <span><strong>Mode Atur Posisi QR &amp; Tata Letak:</strong> Seret QR atau atur jarak blok teks (isi kata/angka tetap terkunci permanen).</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="btn-out-qr-expand-ttd" class="btn btn-sm btn-secondary" title="Otomatis beri jarak ruang TTD secukupnya agar barcode tidak menimpa tulisan Kepala Sekolah atau Nama">${uiIcon('layoutTemplate', 12)}<span>Auto-Ruang TTD</span></button>
+              <button type="button" id="btn-out-qr-auto" class="btn btn-sm btn-secondary" title="Otomatis paskan posisi QR di celah TTD pejabat">${uiIcon('wand', 12)}<span>Auto-Paskan</span></button>
+              <button type="button" id="btn-out-layout-adjust" class="btn btn-sm btn-secondary" title="Klik teks/paragraf/TTD untuk menggeser jarak &amp; rata teks tanpa bisa menambah atau menghapus huruf">${uiIcon('sliders', 12)}<span>Atur Posisi Teks</span></button>
+              <select id="sel-out-qr-size" class="form-control" style="height:28px;font-size:11.5px;padding:0 8px;width:auto;" title="Ukuran Barcode QR">
+                <option value="60">Ekstra Kecil (60px)</option>
+                <option value="76">Kecil (76px)</option>
+                <option value="94">Standar (94px)</option>
+                <option value="110">Besar (110px)</option>
+              </select>
+              <select id="sel-out-qr-layer" class="form-control" style="height:28px;font-size:11.5px;padding:0 8px;width:auto;" title="Lapisan QR terhadap teks">
+                <option value="front">Depan Teks</option>
+                <option value="behind">Belakang Teks</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#1e293b;cursor:pointer;padding:0 4px;">
+                <input type="checkbox" id="chk-out-qr-caption" checked>
+                <span>Label Bawah</span>
+              </label>
+              <button type="button" id="btn-out-qr-cancel" class="btn btn-sm btn-secondary">Batal</button>
+              <button type="button" id="btn-out-qr-save" class="btn btn-sm btn-success" style="font-weight:700;">${uiIcon('check', 13)}<span>Simpan Tata Letak &amp; QR</span></button>
+            </div>
+          </div>
+          <div id="out-layout-block-bar" class="hidden" style="padding:6px 10px;border-radius:6px;background:#ffffff;border:1px solid #cbd5e1;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:11.5px;">
+            <span id="out-layout-selected-label" style="font-weight:600;color:#334155;">Klik bagian teks / paragraf / blok TTD di surat untuk mengatur posisinya (anti-ubah isi).</span>
+            <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="up" title="Kurangi jarak atas (-6px)">&uarr; Rapatkan</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="down" title="Tambah jarak atas (+6px)">&darr; Turunkan</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="left" title="Geser ke kiri (-12px)">&larr; Kiri</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="right" title="Geser ke kanan (+12px)">&rarr; Kanan</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="align-left" title="Rata Kiri">Rata Kiri</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="align-center" title="Rata Tengah">Tengah</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="align-right" title="Rata Kanan">Rata Kanan</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="align-justify" title="Rata Kanan-Kiri">Justify</button>
+              <button type="button" class="btn btn-sm btn-secondary" data-out-layout-act="reset" style="color:#b91c1c;" title="Kembalikan tata letak ke posisi awal">Reset</button>
+            </div>
+          </div>
+        </div>
         <div id="modal-out-body" style="flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px; background: #e2e8f0; border-radius: 8px; margin: 10px 0;"></div>
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid #e2e8f0; flex-shrink: 0;">
           <span style="font-size: 11.5px; color: #b91c1c; font-weight: 600; display:inline-flex; align-items:center; gap:5px;">
@@ -467,6 +513,7 @@ export function renderOutgoingLettersView(container) {
             <span>Arsip Surat Keluar ini terkunci dan tidak dapat diedit.</span>
           </span>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" id="btn-modal-out-edit-qr" class="btn btn-sm btn-primary hidden" title="Sesuaikan posisi atau ukuran Barcode QR tanpa mengubah isi surat">${uiIcon('qrCode', 13)}<span>Atur Posisi QR</span></button>
             <button type="button" id="btn-modal-out-clone" class="btn btn-sm btn-secondary">${uiIcon('copy', 13)}<span>Salin jadi Draf Baru</span></button>
             <button type="button" id="btn-modal-out-print" class="btn btn-sm btn-secondary">${uiIcon('printer', 13)}<span>Cetak</span></button>
             <button type="button" id="btn-modal-out-pdf" class="btn btn-sm btn-secondary">${uiIcon('filePdf', 13)}<span>Unduh PDF</span></button>
@@ -1136,6 +1183,18 @@ function bindOutgoingRowActions(container) {
   const btnModalPdf = container.querySelector('#btn-modal-out-pdf');
   const btnModalPrint = container.querySelector('#btn-modal-out-print');
   const btnModalClone = container.querySelector('#btn-modal-out-clone');
+  const btnModalEditQr = container.querySelector('#btn-modal-out-edit-qr');
+  const qrEditToolbar = container.querySelector('#out-qr-edit-toolbar');
+  const btnOutQrExpandTtd = container.querySelector('#btn-out-qr-expand-ttd');
+  const btnOutQrAuto = container.querySelector('#btn-out-qr-auto');
+  const btnOutLayoutAdjust = container.querySelector('#btn-out-layout-adjust');
+  const outLayoutBlockBar = container.querySelector('#out-layout-block-bar');
+  const outLayoutSelectedLabel = container.querySelector('#out-layout-selected-label');
+  const selOutQrSize = container.querySelector('#sel-out-qr-size');
+  const selOutQrLayer = container.querySelector('#sel-out-qr-layer');
+  const chkOutQrCaption = container.querySelector('#chk-out-qr-caption');
+  const btnOutQrCancel = container.querySelector('#btn-out-qr-cancel');
+  const btnOutQrSave = container.querySelector('#btn-out-qr-save');
 
   const qrModal = container.querySelector('#modal-outgoing-qr');
   const btnCloseQrModal = container.querySelector('#btn-close-qr-modal');
@@ -1407,27 +1466,39 @@ function bindOutgoingRowActions(container) {
         if (modal.dataset.activeId !== item.id || modal.classList.contains('hidden')) return;
       }
 
-      if (modalBody._previewResizeObserver) {
-        try { modalBody._previewResizeObserver.disconnect(); } catch {}
-        modalBody._previewResizeObserver = null;
-      }
-
-      if (item.archivedPdfBase64) {
-        try {
-          await renderPdfBase64ToCanvasGallery(item.archivedPdfBase64, modalBody, {
-            pageCountHint: item.archivedPdfPageCount || 1,
-            sizeBytes: item.archivedPdfSizeBytes || 0
-          });
-        } catch (pdfErr) {
-          console.warn('[Outgoing PDF Preview] Fallback ke HTML snapshot:', pdfErr);
-          modalBody.innerHTML = renderReadOnlyDocumentHtml(item);
+      const renderReadonlyPreviewBody = async (targetItem) => {
+        qrEditToolbar?.classList.add('hidden');
+        const isEditableQr = Boolean(
+          (targetItem.verificationStatus === 'sah' || targetItem.isVerifiedSah) &&
+          targetItem.verificationStatus !== 'revoked' &&
+          targetItem.qrDataUrl &&
+          !targetItem.isCombinedMailMerge
+        );
+        if (btnModalEditQr) {
+          btnModalEditQr.classList.toggle('hidden', !isEditableQr);
         }
-      } else {
-        modalBody.innerHTML = renderReadOnlyDocumentHtml(item);
 
+        if (modalBody._previewResizeObserver) {
+          try { modalBody._previewResizeObserver.disconnect(); } catch {}
+          modalBody._previewResizeObserver = null;
+        }
+
+        if (targetItem.archivedPdfBase64) {
+          try {
+            await renderPdfBase64ToCanvasGallery(targetItem.archivedPdfBase64, modalBody, {
+              pageCountHint: targetItem.archivedPdfPageCount || 1,
+              sizeBytes: targetItem.archivedPdfSizeBytes || 0
+            });
+            return;
+          } catch (pdfErr) {
+            console.warn('[Outgoing PDF Preview] Fallback ke HTML snapshot:', pdfErr);
+          }
+        }
+
+        modalBody.innerHTML = renderReadOnlyDocumentHtml(targetItem);
         const runPreviewSync = () => {
-          if (!modal || modal.classList.contains('hidden') || modal.dataset.activeId !== item.id) return;
-          syncOutgoingPreviewContainer(modalBody, item);
+          if (!modal || modal.classList.contains('hidden') || modal.dataset.activeId !== targetItem.id) return;
+          syncOutgoingPreviewContainer(modalBody, targetItem);
         };
         requestAnimationFrame(() => {
           runPreviewSync();
@@ -1439,7 +1510,417 @@ function bindOutgoingRowActions(container) {
           ro.observe(modalBody);
           modalBody._previewResizeObserver = ro;
         }
+      };
+
+      const enterQrRepositionMode = async () => {
+        item = await ensureOutgoingSnapshotLoaded(item);
+        if (modal.dataset.activeId !== item.id || modal.classList.contains('hidden')) return;
+
+        if (modalBody._previewResizeObserver) {
+          try { modalBody._previewResizeObserver.disconnect(); } catch {}
+          modalBody._previewResizeObserver = null;
+        }
+
+        btnModalEditQr?.classList.add('hidden');
+        qrEditToolbar?.classList.remove('hidden');
+
+        // Render HTML sheet 1:1 tanpa QR statis lalu pasang floating QR interaktif
+        modalBody.innerHTML = renderReadOnlyDocumentHtml({ ...item, qrDataUrl: '' }, { signatureMode: 'manual' });
+        const syncScaleOnly = () => {
+          if (!modal || modal.classList.contains('hidden') || modal.dataset.activeId !== item.id) return;
+          syncOutgoingPreviewContainer(modalBody, { ...item, qrDataUrl: '' });
+        };
+        syncScaleOnly();
+        if (typeof ResizeObserver !== 'undefined') {
+          const ro = new ResizeObserver(() => syncScaleOnly());
+          ro.observe(modalBody);
+          modalBody._previewResizeObserver = ro;
+        }
+
+        const stages = [...modalBody.querySelectorAll('.floating-qr-stage')];
+        const schoolEff = store.getEffectiveSchoolForDocument(item.documentSnapshot || item) || store.getState().schoolProfile || {};
+        const rawP = item.qrPlacement || item.documentSnapshot?.qrPlacement || findPreferredSignatureQrPlacement(item.documentSnapshot, stages.length, schoolEff);
+        let draftPlacement = normalizeQrPlacement(rawP, stages.length);
+        if (!draftPlacement.customPositioned && stages.length > 0) {
+          draftPlacement = calibratePlacementFromDom(stages, draftPlacement, draftPlacement.sizePx || 94, {
+            docModel: item.documentSnapshot || null,
+            school: schoolEff,
+            preserveExplicitSize: Boolean(rawP?.sizePx)
+          });
+        }
+
+        const syncControlsFromDraft = () => {
+          if (selOutQrSize) {
+            const targetOpt = ['60', '76', '94', '110'].includes(String(draftPlacement.sizePx)) ? String(draftPlacement.sizePx) : '94';
+            selOutQrSize.value = targetOpt;
+          }
+          if (selOutQrLayer) selOutQrLayer.value = draftPlacement.layer === 'behind' ? 'behind' : 'front';
+          if (chkOutQrCaption) chkOutQrCaption.checked = draftPlacement.showCaption !== false;
+        };
+        syncControlsFromDraft();
+
+        // Snapshot HTML asli halaman untuk Reset & menjaga keutuhan teks (hanya tata letak/spasi berubah)
+        const originalPageHtmls = [...modalBody.querySelectorAll('.outgoing-readonly-page')].map(el => el.innerHTML);
+        let layoutAdjustActive = false;
+        let selectedLayoutBlock = null;
+        let layoutDirty = false;
+
+        const clearSelectedLayoutHighlight = () => {
+          modalBody.querySelectorAll('.is-layout-selected').forEach(el => el.classList.remove('is-layout-selected'));
+          selectedLayoutBlock = null;
+        };
+
+        const setLayoutAdjustActive = (nextVal) => {
+          layoutAdjustActive = Boolean(nextVal);
+          btnOutLayoutAdjust?.classList.toggle('btn-primary', layoutAdjustActive);
+          btnOutLayoutAdjust?.classList.toggle('btn-secondary', !layoutAdjustActive);
+          outLayoutBlockBar?.classList.toggle('hidden', !layoutAdjustActive);
+          modalBody.querySelectorAll('.outgoing-readonly-page').forEach(pg => {
+            pg.classList.toggle('is-layout-adjust-mode', layoutAdjustActive);
+          });
+          if (!layoutAdjustActive) {
+            clearSelectedLayoutHighlight();
+          } else if (outLayoutSelectedLabel) {
+            outLayoutSelectedLabel.textContent = 'Klik teks / paragraf / blok TTD di bawah untuk geser atau tambah jarak.';
+          }
+        };
+        setLayoutAdjustActive(false);
+
+        modalBody.onclick = (ev) => {
+          if (!layoutAdjustActive) return;
+          if (ev.target.closest('.floating-qr-box, .floating-qr-stage')) return;
+          const pageEl = ev.target.closest('.outgoing-readonly-page');
+          if (!pageEl) return;
+          const candidate = ev.target.closest('.outgoing-readonly-page td, .outgoing-readonly-page th, .outgoing-readonly-page p, .outgoing-readonly-page h1, .outgoing-readonly-page h2, .outgoing-readonly-page h3, .outgoing-readonly-page h4, .outgoing-readonly-page ul, .outgoing-readonly-page ol, .outgoing-readonly-page div');
+          if (!candidate || candidate === pageEl) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          clearSelectedLayoutHighlight();
+          selectedLayoutBlock = candidate;
+          selectedLayoutBlock.classList.add('is-layout-selected');
+          if (outLayoutSelectedLabel) {
+            const previewTxt = String(selectedLayoutBlock.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 38) || selectedLayoutBlock.tagName;
+            outLayoutSelectedLabel.textContent = `Blok terpilih: "${previewTxt}${previewTxt.length >= 38 ? '...' : ''}"`;
+          }
+        };
+
+        const applyLayoutBlockAction = (act) => {
+          if (act === 'reset') {
+            clearSelectedLayoutHighlight();
+            modalBody.querySelectorAll('.outgoing-readonly-page').forEach((pg, idx) => {
+              if (originalPageHtmls[idx] !== undefined) pg.innerHTML = originalPageHtmls[idx];
+            });
+            layoutDirty = false;
+            showToast('Tata letak halaman dikembalikan ke kondisi awal.', 'info');
+            return;
+          }
+          if (!selectedLayoutBlock || !modalBody.contains(selectedLayoutBlock)) {
+            showToast('Klik dulu bagian teks atau blok TTD pada surat yang ingin diatur posisinya.', 'info');
+            return;
+          }
+          const cs = window.getComputedStyle(selectedLayoutBlock);
+          const curTop = parseFloat(selectedLayoutBlock.style.marginTop || cs.marginTop || '0') || 0;
+          const curLeft = parseFloat(selectedLayoutBlock.style.marginLeft || cs.marginLeft || '0') || 0;
+          const isTableCell = selectedLayoutBlock.tagName === 'TD' || selectedLayoutBlock.tagName === 'TH';
+          if (act === 'up' || act === 'down') {
+            const delta = act === 'down' ? 6 : -6;
+            if (isTableCell) {
+              const curPad = parseFloat(selectedLayoutBlock.style.paddingTop || cs.paddingTop || '0') || 0;
+              selectedLayoutBlock.style.paddingTop = `${Math.max(0, Math.round(curPad + delta))}px`;
+            } else {
+              selectedLayoutBlock.style.marginTop = `${Math.max(-12, Math.round(curTop + delta))}px`;
+            }
+          } else if (act === 'left' || act === 'right') {
+            const delta = act === 'right' ? 12 : -12;
+            if (isTableCell) {
+              const curPadL = parseFloat(selectedLayoutBlock.style.paddingLeft || cs.paddingLeft || '0') || 0;
+              selectedLayoutBlock.style.paddingLeft = `${Math.max(0, Math.round(curPadL + delta))}px`;
+            } else {
+              selectedLayoutBlock.style.marginLeft = `${Math.max(0, Math.round(curLeft + delta))}px`;
+            }
+          } else if (act === 'align-left') {
+            selectedLayoutBlock.style.textAlign = 'left';
+          } else if (act === 'align-center') {
+            selectedLayoutBlock.style.textAlign = 'center';
+          } else if (act === 'align-right') {
+            selectedLayoutBlock.style.textAlign = 'right';
+          } else if (act === 'align-justify') {
+            selectedLayoutBlock.style.textAlign = 'justify';
+          }
+          layoutDirty = true;
+        };
+
+        container.querySelectorAll('[data-out-layout-act]').forEach(btn => {
+          btn.onclick = () => applyLayoutBlockAction(btn.dataset.outLayoutAct);
+        });
+
+        const expandTtdSpaceForQr = () => {
+          const desiredSize = Number(selOutQrSize?.value || draftPlacement.sizePx || 94) || 94;
+          const targetGapPx = Math.max(96, desiredSize + 26);
+          const pages = [...modalBody.querySelectorAll('.outgoing-readonly-page')];
+          const signerHints = [
+            String(schoolEff?.principalName || '').split(',')[0].trim().toLowerCase(),
+            String(schoolEff?.tuName || '').split(',')[0].trim().toLowerCase(),
+            String(item.signerName || '').split(',')[0].trim().toLowerCase(),
+            'dian nurhamdani',
+            'yangyang budiman'
+          ].filter(s => s.length >= 5);
+
+          let adjusted = false;
+          for (let pIdx = pages.length - 1; pIdx >= 0 && !adjusted; pIdx -= 1) {
+            const pg = pages[pIdx];
+            // 1. Cek tabel TTD (.smart-sig-cell atau td berisi nama penandatangan / Kepala Sekolah)
+            const sigCells = [...pg.querySelectorAll('td')].filter(td => {
+              const t = String(td.textContent || '').toLowerCase();
+              return td.classList.contains('smart-sig-cell')
+                || (t.length <= 260 && (signerHints.some(h => t.includes(h)) || /kepala\s+sekolah|tata\s+usaha/i.test(t)));
+            });
+            if (sigCells.length > 0) {
+              const cell = sigCells[sigCells.length - 1];
+              const pChildren = [...cell.querySelectorAll('p, div')];
+              const nameEl = pChildren.find(el => signerHints.some(h => String(el.textContent || '').toLowerCase().includes(h)) || /\b(?:nip|nuptk)\b/i.test(el.textContent || ''));
+              if (nameEl) {
+                const curM = parseFloat(nameEl.style.marginTop || '0') || 0;
+                nameEl.style.marginTop = `${Math.max(Math.round(targetGapPx * 0.72), curM + 28)}px`;
+                adjusted = true;
+                break;
+              }
+              // Tambahkan baris kosong (<br>) di antara Kepala Sekolah dan nama bold/underline di dalam cell
+              const brNodes = [...cell.querySelectorAll('br')];
+              const boldNameEl = [...cell.querySelectorAll('strong, u, b')].find(el => signerHints.some(h => String(el.textContent || '').toLowerCase().includes(h)));
+              if (boldNameEl && brNodes.length > 0) {
+                const neededBrs = Math.max(2, Math.ceil(targetGapPx / 20) - 2);
+                const parent = boldNameEl.parentNode;
+                for (let k = 0; k < neededBrs; k += 1) {
+                  const sp = document.createElement('br');
+                  sp.setAttribute('data-qr-spacer', '1');
+                  parent.insertBefore(sp, boldNameEl);
+                }
+                adjusted = true;
+                break;
+              }
+            }
+
+            // 2. Cek blok paragraf bebas (<p> / <div>) penandatangan
+            const blocks = [...pg.children].filter(el => !el.closest('table'));
+            const nameIdx = blocks.findIndex(el => signerHints.some(h => String(el.textContent || '').toLowerCase().includes(h)));
+            if (nameIdx > 0) {
+              const nameEl = blocks[nameIdx];
+              const prevEl = blocks[nameIdx - 1];
+              const prevRect = prevEl.getBoundingClientRect();
+              const nameRect = nameEl.getBoundingClientRect();
+              const zoom = Number(modalBody.querySelector('.outgoing-preview-stack')?.style.getPropertyValue('--prev-scale')) || 1;
+              const currentGap = Math.max(0, (nameRect.top - prevRect.bottom) / Math.max(0.2, zoom));
+              const addPx = Math.max(24, Math.round(targetGapPx - currentGap));
+              const curMt = parseFloat(nameEl.style.marginTop || '0') || 0;
+              nameEl.style.marginTop = `${curMt + addPx}px`;
+              adjusted = true;
+              break;
+            }
+          }
+
+          if (adjusted) {
+            layoutDirty = true;
+            const resetBase = { ...draftPlacement, sizePx: desiredSize, customPositioned: false };
+            draftPlacement = calibratePlacementFromDom(stages, resetBase, desiredSize, {
+              docModel: item.documentSnapshot || null,
+              school: schoolEff,
+              preserveExplicitSize: true
+            });
+            draftPlacement.customPositioned = true;
+            syncControlsFromDraft();
+            remountInteractive();
+            showToast('✓ Ruang TTD diperluas & Barcode QR otomatis dipaskan ke tengah celah!', 'success');
+          } else {
+            showToast('Gunakan tombol "Atur Posisi Teks" untuk memilih baris nama pejabat lalu klik "↓ Turunkan".', 'info');
+          }
+        };
+
+        if (btnOutLayoutAdjust) {
+          btnOutLayoutAdjust.onclick = () => setLayoutAdjustActive(!layoutAdjustActive);
+        }
+        if (btnOutQrExpandTtd) {
+          btnOutQrExpandTtd.onclick = expandTtdSpaceForQr;
+        }
+
+        const remountInteractive = () => {
+          mountInteractiveFloatingQr({
+            stages,
+            verification: {
+              isVerifiedSah: true,
+              verificationStatus: 'sah',
+              qrDataUrl: item.qrDataUrl,
+              signerRole: item.signerRole || 'kepala_sekolah',
+              signerName: item.signerName || ''
+            },
+            rawPlacement: draftPlacement,
+            docModel: item.documentSnapshot || null,
+            school: schoolEff,
+            getZoomScale: () => Number(modalBody.querySelector('.outgoing-preview-stack')?.style.getPropertyValue('--prev-scale')) || 1,
+            onPlacementChange: (nextP) => {
+              draftPlacement = { ...nextP };
+              syncControlsFromDraft();
+            }
+          });
+        };
+
+        requestAnimationFrame(() => {
+          syncScaleOnly();
+          remountInteractive();
+        });
+
+        if (btnOutQrAuto) {
+          btnOutQrAuto.onclick = () => {
+            const resetBase = { ...draftPlacement, customPositioned: false };
+            draftPlacement = calibratePlacementFromDom(stages, resetBase, draftPlacement.sizePx || 94, {
+              docModel: item.documentSnapshot || null,
+              school: schoolEff,
+              preserveExplicitSize: true
+            });
+            draftPlacement.customPositioned = true;
+            syncControlsFromDraft();
+            remountInteractive();
+            showToast('Barcode QR dipaskan otomatis ke ruang TTD.', 'info');
+          };
+        }
+        if (selOutQrSize) {
+          selOutQrSize.onchange = () => {
+            draftPlacement = { ...draftPlacement, sizePx: Number(selOutQrSize.value) || 94, customPositioned: true };
+            remountInteractive();
+          };
+        }
+        if (selOutQrLayer) {
+          selOutQrLayer.onchange = () => {
+            draftPlacement = { ...draftPlacement, layer: selOutQrLayer.value === 'behind' ? 'behind' : 'front', customPositioned: true };
+            remountInteractive();
+          };
+        }
+        if (chkOutQrCaption) {
+          chkOutQrCaption.onchange = () => {
+            draftPlacement = { ...draftPlacement, showCaption: Boolean(chkOutQrCaption.checked), customPositioned: true };
+            remountInteractive();
+          };
+        }
+        if (btnOutQrCancel) {
+          btnOutQrCancel.onclick = () => {
+            modalBody.onclick = null;
+            setLayoutAdjustActive(false);
+            void renderReadonlyPreviewBody(item);
+          };
+        }
+        if (btnOutQrSave) {
+          btnOutQrSave.onclick = async () => {
+            btnOutQrSave.disabled = true;
+            try {
+              setLayoutAdjustActive(false);
+              modalBody.onclick = null;
+              clearSelectedLayoutHighlight();
+
+              const domAnchor = measureQrDomAnchor(stages, draftPlacement);
+              const finalPlacement = normalizeQrPlacement({
+                ...draftPlacement,
+                customPositioned: true,
+                ...(domAnchor ? { domAnchor } : {})
+              }, stages.length);
+              const nowIso = new Date().toISOString();
+              const sheetEls = [...modalBody.querySelectorAll('.smart-paper-sheet')];
+              const capturedPages = sheetEls.map((sh, idx) => {
+                const pgEl = sh.querySelector('.outgoing-readonly-page');
+                const origPage = Array.isArray(item.smartPagesSnapshot?.pages) ? item.smartPagesSnapshot.pages[idx] : null;
+                return {
+                  ...(origPage || { id: `out-page-${idx + 1}` }),
+                  html: pgEl ? pgEl.innerHTML : (origPage?.html || '<p><br></p>')
+                };
+              });
+              const updatedSmartSnap = layoutDirty && capturedPages.length > 0
+                ? {
+                    ...(item.smartPagesSnapshot || {}),
+                    letterOptions: item.smartPagesSnapshot?.letterOptions || store.getLetterOptions(),
+                    pages: capturedPages
+                  }
+                : null;
+              const nextDocSnap = item.documentSnapshot && typeof item.documentSnapshot === 'object'
+                ? { ...item.documentSnapshot, qrPlacement: finalPlacement }
+                : item.documentSnapshot;
+              let updatedItem = {
+                ...item,
+                qrPlacement: finalPlacement,
+                qrPlacementUpdatedAt: nowIso,
+                ...(updatedSmartSnap ? { smartPagesSnapshot: updatedSmartSnap } : {}),
+                ...(nextDocSnap ? { documentSnapshot: nextDocSnap } : {})
+              };
+              store.upsertOutgoingLetterFromCloud(updatedItem);
+
+              if (getStoredAuthToken()) {
+                const cloudQrRes = await updateOutgoingQrPlacementCloud(
+                  item.id,
+                  finalPlacement,
+                  resolveOutgoingUnitId(item),
+                  updatedSmartSnap ? { smartPagesSnapshot: updatedSmartSnap } : {}
+                );
+                if (!cloudQrRes?.ok) {
+                  throw new Error(cloudQrRes?.error || 'Gagal menyimpan tata letak ke server.');
+                }
+                if (cloudQrRes.item) {
+                  updatedItem = store.upsertOutgoingLetterFromCloud({
+                    ...updatedItem,
+                    ...cloudQrRes.item,
+                    qrPlacement: finalPlacement,
+                    ...(updatedSmartSnap && !cloudQrRes.item.smartPagesSnapshot ? { smartPagesSnapshot: updatedSmartSnap } : {}),
+                    ...(nextDocSnap ? { documentSnapshot: nextDocSnap } : {})
+                  });
+                  if (cloudQrRes.syncRev) setLastKnownSyncRev(cloudQrRes.syncRev);
+                }
+              }
+
+              if (updatedItem.hasArchivedPdf && updatedItem.documentSnapshot) {
+                try {
+                  const frozen = await buildFrozenOutgoingVectorPdf({
+                    docModel: updatedItem.documentSnapshot,
+                    qrDataUrl: updatedItem.qrDataUrl || '',
+                    qrPlacement: finalPlacement,
+                    pageSheetEls: sheetEls,
+                    signerRole: updatedItem.signerRole || 'kepala_sekolah',
+                    signerName: updatedItem.signerName || '',
+                    school: schoolEff,
+                    entryBase: updatedItem
+                  });
+                  if (frozen?.pdfBase64) {
+                    store.saveOutgoingPdfCache(updatedItem.id, { pdfBase64: frozen.pdfBase64, ...frozen.archivedPdfMeta });
+                    updatedItem = { ...updatedItem, archivedPdfBase64: frozen.pdfBase64, ...(frozen.archivedPdfMeta || {}) };
+                    if (getStoredAuthToken()) {
+                      const savePdfRes = await saveOutgoingPdfCloud({
+                        outgoingId: updatedItem.id,
+                        pdfBase64: frozen.pdfBase64,
+                        archivedPdfMeta: frozen.archivedPdfMeta
+                      }, resolveOutgoingUnitId(updatedItem));
+                      if (savePdfRes?.ok && savePdfRes.item) {
+                        updatedItem = store.upsertOutgoingLetterFromCloud({ ...savePdfRes.item, archivedPdfBase64: frozen.pdfBase64 });
+                        if (savePdfRes.syncRev) setLastKnownSyncRev(savePdfRes.syncRev);
+                      }
+                    }
+                  }
+                } catch (pdfRebuildErr) {
+                  console.warn('[Outgoing QR Reposition] Gagal rebuild PDF 1:1:', pdfRebuildErr);
+                }
+              }
+
+              item = updatedItem;
+              await renderReadonlyPreviewBody(item);
+              updateOutgoingListInPlace(container);
+              showToast('✓ Posisi Barcode QR berhasil dirapikan & disimpan (isi surat tetap terkunci).', 'success');
+            } finally {
+              btnOutQrSave.disabled = false;
+            }
+          };
+        }
+      };
+
+      if (btnModalEditQr) {
+        btnModalEditQr.onclick = () => void enterQrRepositionMode();
       }
+
+      await renderReadonlyPreviewBody(item);
 
       if (btnModalPrint) {
         btnModalPrint.onclick = () => promptOutgoingActionWithChoice(item, 'print', container);

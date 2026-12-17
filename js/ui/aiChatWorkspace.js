@@ -490,6 +490,15 @@ function initChatController(rootEl, config = {}) {
   let drawerHistoryOpen = false;
   let drawerWideOpen = !isFull && Boolean(drawerWideStateMap.get(drawerKey));
   let activeModeTab = drawerModeTabMap.get(drawerKey) || 'create'; // 'create' | 'edit' | 'analyze' | 'template'
+  let cpContextExpanded = false;
+  let savedDrawerWidthPx = (() => {
+    try {
+      const v = Number(localStorage.getItem('docbuilder_copilot_width_px'));
+      return v >= 300 && v <= 600 ? v : 370;
+    } catch {
+      return 370;
+    }
+  })();
   let activeContextScope = drawerContextMap.get(drawerKey) || 'whole'; // 'whole' | 'page' | 'selection' | 'attached' | 'template' | 'school'
   let pinnedSelectionText = '';
   let isPanelPinned = getPersistedPanelPrefs().copilotPinned;
@@ -1670,25 +1679,28 @@ function initChatController(rootEl, config = {}) {
                     <input type="file" webkitdirectory directory multiple class="hidden" data-chat-folder="1">
                     <input type="file" accept="image/*" class="hidden" data-chat-image="1" multiple>
 
-                    <textarea rows="1" class="aiws-input" data-chat-input="1" spellcheck="false" placeholder="Ketik instruksi, buat surat, atau analisis dokumen..."></textarea>
+                    <div class="aiws-input-wrap">
+                      <textarea rows="1" class="aiws-input" data-chat-input="1" spellcheck="false" placeholder="Tulis perintah untuk AI..."></textarea>
+                      <div class="aiws-composer-helper ${draftPromptText.trim() ? 'hidden' : ''}" data-chat-helper="1">Contoh: Buat surat, proposal, laporan, atau analisis data.</div>
+                    </div>
 
                     <div class="aiws-composer-bar">
                       <div class="aiws-composer-left">
                         <button type="button" class="aiws-cmp-btn" data-chat-act="attach" title="Lampirkan Berkas (PDF, Word, Excel, PPTX, Gambar)" aria-label="Lampirkan berkas">
-                          ${uiIcon('paperclip', 16)} <span>Lampiran</span>
+                          ${uiIcon('paperclip', 18)}
                         </button>
                         <button type="button" class="aiws-cmp-btn" data-chat-act="attach-img" title="Lampirkan Foto / Gambar" aria-label="Lampirkan foto atau gambar">
-                          ${uiIcon('image', 16)}
+                          ${uiIcon('image', 18)}
                         </button>
                         <button type="button" class="aiws-cmp-btn" data-chat-act="attach-folder" title="Lampirkan Folder Lokal" aria-label="Lampirkan folder lokal">
-                          ${uiIcon('vault', 16)} <span>Folder</span>
+                          ${uiIcon('vault', 18)}
                         </button>
                         <button type="button" class="aiws-cmp-btn ${vaultFolderPickerOpen ? 'is-active' : ''}" data-chat-act="toggle-vault-folder-picker" title="Muat Folder Gudang Dokumen / Drive" aria-label="Muat Folder Gudang Dokumen">
-                          ${uiIcon('archive', 16)}
+                          ${uiIcon('archive', 18)}
                         </button>
                         <div class="aiws-tpl-pop-host">
                           <button type="button" class="aiws-cmp-btn is-tpl ${templatePopoverOpen ? 'is-active' : ''}" data-chat-act="toggle-tpl-popover" title="Pilih Saran Cepat &amp; Template" aria-label="Pilih Template">
-                            ${uiIcon('layoutTemplate', 15)} <span>Template</span> ${uiIcon('chevronDown', 12)}
+                            ${uiIcon('layoutTemplate', 17)} <span class="aiws-cmp-btn-label">Template</span> ${uiIcon('chevronDown', 12)}
                           </button>
                           ${tplPopoverHtml}
                         </div>
@@ -1697,19 +1709,15 @@ function initChatController(rootEl, config = {}) {
                       <div class="aiws-composer-right">
                         ${isGenerating ? `
                           <button type="button" class="aiws-stop-btn" data-chat-act="abort" title="Hentikan AI" aria-label="Hentikan AI">
-                            ${uiIcon('stopSquare', 14)} <span>Hentikan</span>
+                            ${uiIcon('stopSquare', 15)} <span>Hentikan</span>
                           </button>
                         ` : `
-                          <button type="button" class="aiws-send-btn" data-chat-act="send" title="Kirim Pesan (Enter)" aria-label="Kirim Pesan">
-                            ${uiIcon('sendOut', 16)} <span class="aiws-send-label">Kirim</span>
+                          <button type="button" class="aiws-send-btn" data-chat-act="send" title="Kirim Pesan (Enter)" aria-label="Kirim Pesan" ${(!draftPromptText.trim() && pendingAttachments.length === 0) ? 'disabled' : ''}>
+                            ${uiIcon('sendOut', 18)}
                           </button>
                         `}
                       </div>
                     </div>
-                  </div>
-
-                  <div class="aiws-hints-row">
-                    <span>Contoh: ${esc(CHAT_HINT_EXAMPLES[0])} &bull; Enter kirim, Shift + Enter baris baru</span>
                   </div>
                 </div>
               </div>
@@ -1724,6 +1732,11 @@ function initChatController(rootEl, config = {}) {
       const shouldRestoreDrawerFocus = document.activeElement?.getAttribute?.('data-chat-input') === '1'
         && rootEl.contains(document.activeElement);
       rootEl.classList.toggle('is-drawer-wide', drawerWideOpen);
+      if (!drawerWideOpen && savedDrawerWidthPx) {
+        rootEl.style.width = `${savedDrawerWidthPx}px`;
+      } else if (drawerWideOpen) {
+        rootEl.style.width = '';
+      }
 
       const contextLabel = COPILOT_CONTEXT_LABELS[activeContextScope] || 'Seluruh Dokumen';
       const contextExtra = activeContextScope === 'selection' && pinnedSelectionText
@@ -1733,6 +1746,7 @@ function initChatController(rootEl, config = {}) {
             : '');
 
       rootEl.innerHTML = `
+        <div class="cp-resize-handle" data-cp-resize="1" title="Seret untuk mengubah lebar panel AI Copilot"></div>
         <header class="cp-header">
           <div class="cp-header-lead">
             <span class="cp-brand-icon">${uiIcon('sparkle', 17)}</span>
@@ -1794,15 +1808,23 @@ function initChatController(rootEl, config = {}) {
               <option value="school" ${activeContextScope === 'school' ? 'selected' : ''}>Data Sekolah</option>
             </select>
           </div>
-          <div class="cp-context-banner">
-            <span class="cp-context-banner-lead" title="Konteks yang sedang digunakan AI">
-              ${uiIcon('layers', 12)}
-              <span>Konteks: ${esc(contextLabel)}${esc(contextExtra)}</span>
-            </span>
-            <label class="cp-review-toggle" title="Tampilkan pratinjau perbandingan sebelum menerapkan perubahan AI ke dokumen">
-              <input type="checkbox" data-chat-toggle="review-before" ${reviewBeforeApply ? 'checked' : ''}>
-              <span>Tinjau Dulu</span>
-            </label>
+          <div class="cp-context-collapsible ${cpContextExpanded ? 'is-open' : ''}">
+            <button type="button" class="cp-context-summary-btn" data-chat-act="toggle-cp-context" aria-expanded="${cpContextExpanded ? 'true' : 'false'}" title="Klik untuk melihat detail konteks &amp; opsi Tinjau Dulu">
+              <span class="cp-context-banner-lead">
+                ${uiIcon('layers', 12)}
+                <span>Konteks aktif &middot; ${esc(contextLabel)}${esc(contextExtra)}</span>
+              </span>
+              ${uiIcon('chevronDown', 12)}
+            </button>
+            ${cpContextExpanded ? `
+              <div class="cp-context-detail">
+                <div class="cp-context-detail-note">Ruang lingkup: <strong>${esc(contextLabel)}</strong>${esc(contextExtra)}</div>
+                <label class="cp-review-toggle" title="Tampilkan pratinjau perbandingan sebelum menerapkan perubahan AI ke dokumen">
+                  <input type="checkbox" data-chat-toggle="review-before" ${reviewBeforeApply ? 'checked' : ''}>
+                  <span>Tinjau Dulu sebelum terapkan ke editor</span>
+                </label>
+              </div>
+            ` : ''}
           </div>
         </div>
 
@@ -1826,23 +1848,33 @@ function initChatController(rootEl, config = {}) {
                 <input type="file" accept="image/*,application/pdf,.pdf,.docx,.xlsx,.xls,.csv,.tsv,.pptx,.txt,.md,.json,.html" class="hidden" data-chat-file="1" multiple>
                 <input type="file" webkitdirectory directory multiple class="hidden" data-chat-folder="1">
                 <input type="file" accept="image/*" class="hidden" data-chat-image="1" multiple>
-                <button type="button" class="ws-icon-btn-sm" data-chat-act="attach" title="Lampirkan Berkas (PDF/Word/Excel/PPTX/Gambar)" aria-label="Lampirkan Berkas">
-                  ${uiIcon('paperclip', 15)}
-                </button>
-                <button type="button" class="ws-icon-btn-sm" data-chat-act="attach-img" title="Lampirkan Gambar / Foto" aria-label="Lampirkan Gambar">
-                  ${uiIcon('image', 15)}
-                </button>
-                <button type="button" class="ws-icon-btn-sm" data-chat-act="attach-folder" title="Lampirkan Folder Lokal untuk Analisa Laporan" aria-label="Lampirkan Folder">
-                  ${uiIcon('vault', 15)}
-                </button>
-                <button type="button" class="ws-icon-btn-sm ${vaultFolderPickerOpen ? 'is-active' : ''}" data-chat-act="toggle-vault-folder-picker" title="Muat Folder dari Gudang Dokumen" aria-label="Folder Gudang">
-                  ${uiIcon('archive', 15)}
-                </button>
-                <textarea rows="2" class="cp-composer-input" data-chat-input="1" spellcheck="false"
-                  placeholder="${activeModeTab === 'create' ? 'Contoh: Buat surat atau proposal/laporan s.d. 100 hal...' : activeModeTab === 'analyze' ? 'Tanyakan analisis berkas/folder atau buat laporan...' : 'Ketik instruksi edit, hapus, atau rapikan dokumen...'}"></textarea>
-                ${isGenerating
-                  ? `<button type="button" class="cp-stop-btn" data-chat-act="abort" title="Hentikan Generasi AI" aria-label="Hentikan">${uiIcon('stopSquare', 14)}</button>`
-                  : `<button type="button" class="cp-send-btn" data-chat-act="send" title="Kirim ke AI Copilot (Enter)" aria-label="Kirim">${uiIcon('sendOut', 15)}</button>`}
+
+                <div class="aiws-input-wrap">
+                  <textarea rows="1" class="cp-composer-input" data-chat-input="1" spellcheck="false" placeholder="Tulis perintah untuk AI (buat surat, edit, analisis)..."></textarea>
+                </div>
+
+                <div class="cp-composer-bar">
+                  <div class="aiws-composer-left">
+                    <button type="button" class="cp-tool-btn" data-chat-act="attach" title="Lampirkan Berkas (PDF/Word/Excel/PPTX/Gambar)" aria-label="Lampirkan Berkas">
+                      ${uiIcon('paperclip', 15)}
+                    </button>
+                    <button type="button" class="cp-tool-btn" data-chat-act="attach-img" title="Lampirkan Gambar / Foto" aria-label="Lampirkan Gambar">
+                      ${uiIcon('image', 15)}
+                    </button>
+                    <button type="button" class="cp-tool-btn" data-chat-act="attach-folder" title="Lampirkan Folder Lokal untuk Analisa Laporan" aria-label="Lampirkan Folder">
+                      ${uiIcon('vault', 15)}
+                    </button>
+                    <button type="button" class="cp-tool-btn ${vaultFolderPickerOpen ? 'is-active' : ''}" data-chat-act="toggle-vault-folder-picker" title="Muat Folder dari Gudang Dokumen" aria-label="Folder Gudang">
+                      ${uiIcon('archive', 15)}
+                    </button>
+                  </div>
+
+                  <div class="aiws-composer-right">
+                    ${isGenerating
+                      ? `<button type="button" class="cp-stop-btn" data-chat-act="abort" title="Hentikan Generasi AI" aria-label="Hentikan">${uiIcon('stopSquare', 14)}</button>`
+                      : `<button type="button" class="cp-send-btn" data-chat-act="send" title="Kirim ke AI Copilot (Enter)" aria-label="Kirim" ${(!draftPromptText.trim() && pendingAttachments.length === 0) ? 'disabled' : ''}>${uiIcon('sendOut', 15)}</button>`}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -2395,6 +2427,38 @@ function initChatController(rootEl, config = {}) {
       renderAll();
     });
 
+    rootEl.querySelector('[data-chat-act="toggle-cp-context"]')?.addEventListener('click', () => {
+      cpContextExpanded = !cpContextExpanded;
+      renderAll();
+    });
+
+    const resizeHandle = rootEl.querySelector('[data-cp-resize="1"]');
+    if (resizeHandle) {
+      resizeHandle.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        const startX = ev.clientX;
+        const startW = rootEl.getBoundingClientRect().width || savedDrawerWidthPx || 370;
+        resizeHandle.classList.add('is-dragging');
+        const onMove = (moveEv) => {
+          const delta = startX - moveEv.clientX;
+          const maxAllowed = Math.min(600, Math.floor((window.innerWidth || 1280) * 0.58));
+          const nextW = Math.max(300, Math.min(maxAllowed, Math.round(startW + delta)));
+          savedDrawerWidthPx = nextW;
+          drawerWideOpen = false;
+          rootEl.classList.remove('is-drawer-wide');
+          rootEl.style.width = `${nextW}px`;
+        };
+        const onUp = () => {
+          resizeHandle.classList.remove('is-dragging');
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          try { localStorage.setItem('docbuilder_copilot_width_px', String(savedDrawerWidthPx)); } catch {}
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    }
+
     rootEl.querySelector('[data-chat-act="close-drawer"]')?.addEventListener('click', () => {
       config.onClose?.();
     });
@@ -2875,11 +2939,32 @@ function initChatController(rootEl, config = {}) {
     });
 
     const composerInput = rootEl.querySelector('[data-chat-input="1"]');
+    const helperEl = rootEl.querySelector('[data-chat-helper="1"]');
+    const sendBtnEl = rootEl.querySelector('[data-chat-act="send"]');
+    const syncComposerUiState = () => {
+      if (!composerInput) return;
+      const hasText = composerInput.value.trim().length > 0;
+      if (helperEl) {
+        helperEl.classList.toggle('hidden', hasText);
+      }
+      if (sendBtnEl) {
+        sendBtnEl.disabled = !hasText && pendingAttachments.length === 0;
+      }
+    };
+
     if (composerInput) {
+      if (draftPromptText && composerInput.value !== draftPromptText) {
+        composerInput.value = draftPromptText;
+      }
+      composerInput.style.height = 'auto';
+      composerInput.style.height = `${Math.min(220, Math.max(24, composerInput.scrollHeight))}px`;
+      syncComposerUiState();
+
       composerInput.addEventListener('input', () => {
         draftPromptText = composerInput.value;
         composerInput.style.height = 'auto';
-        composerInput.style.height = `${Math.min(168, composerInput.scrollHeight)}px`;
+        composerInput.style.height = `${Math.min(220, Math.max(24, composerInput.scrollHeight))}px`;
+        syncComposerUiState();
       });
       composerInput.addEventListener('paste', async (e) => {
         const pastedImages = extractClipboardImageFiles(e.clipboardData);
@@ -2900,6 +2985,13 @@ function initChatController(rootEl, config = {}) {
       });
       composerInput.addEventListener('keydown', (e) => {
         if (e.isComposing) return;
+        if (e.key === 'Escape' && (templatePopoverOpen || vaultFolderPickerOpen)) {
+          e.preventDefault();
+          templatePopoverOpen = false;
+          vaultFolderPickerOpen = false;
+          renderAll();
+          return;
+        }
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
           e.stopPropagation();

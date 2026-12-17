@@ -1639,3 +1639,58 @@ test('Alur Terpisah Tahap 1 (Terbitkan QR Dulu) -> Edit/Sesuaikan -> Tahap 2 (Ku
     }, false);
   }
 });
+
+test('Kalibrasi QR multi-baris TTD tidak menimpa baris tanggal/Kepala Sekolah & UI Atur Posisi QR Surat Keluar tersedia', () => {
+  const env = createMiniDomEnv();
+  const sheet = new env.MiniElement('div');
+  sheet.className = 'smart-paper-sheet';
+  sheet.offsetWidth = 794;
+  sheet.getBoundingClientRect = () => ({ left: 0, top: 0, right: 794, bottom: 1123, width: 794, height: 1123 });
+
+  const page = new env.MiniElement('div');
+  page.className = 'smart-editable-page';
+
+  // Satu blok <p> berisi tanggal di atas & "Kepala Sekolah," di bawah (jarak vertikal berbeda)
+  const titleBlock = new env.MiniElement('p');
+  titleBlock.textContent = 'Garut, 17 Desember 2026 Kepala Sekolah,';
+  titleBlock._rect = { left: 420, top: 700, right: 640, bottom: 742, width: 220, height: 42 };
+  titleBlock.childNodes = [
+    { nodeType: 3, nodeValue: 'Garut, 17 Desember 2026', parentElement: { tagName: 'SPAN', getBoundingClientRect: () => ({ left: 420, top: 700, right: 600, bottom: 718, width: 180, height: 18 }) } },
+    { nodeType: 3, nodeValue: 'Kepala Sekolah,', parentElement: { tagName: 'SPAN', getBoundingClientRect: () => ({ left: 420, top: 722, right: 560, bottom: 742, width: 140, height: 20 }) } }
+  ];
+
+  const nameBlock = new env.MiniElement('p');
+  nameBlock.textContent = 'Dian Nurhamdani, S.Pd.';
+  nameBlock._rect = { left: 420, top: 830, right: 610, bottom: 848, width: 190, height: 18 };
+  nameBlock.childNodes = [
+    { nodeType: 3, nodeValue: 'Dian Nurhamdani, S.Pd.', parentElement: nameBlock }
+  ];
+
+  page.appendChild(titleBlock);
+  page.appendChild(nameBlock);
+
+  const stage = new env.MiniElement('div');
+  stage.className = 'floating-qr-stage';
+  stage.dataset.qrPage = '0';
+  stage.offsetWidth = 794;
+  stage._rect = { left: 0, top: 0, right: 794, bottom: 1123, width: 794, height: 1123 };
+
+  sheet.appendChild(page);
+  sheet.appendChild(stage);
+
+  const outPlacement = calibratePlacementFromDom([stage], { pageIndex: 0, sizePx: 94, customPositioned: false }, 94, {
+    school: { principalName: 'Dian Nurhamdani, S.Pd.' }
+  });
+  const topPx = (outPlacement.yPct / 100) * 1123;
+  // "Garut, 17 Desember 2026" berakhir di y=718; QR wajib dimulai di bawah baris tanggal (>= 730px)
+  assert.ok(topPx >= 730, `QR harus berada di celah TTD di bawah Kepala Sekolah (topPx=${topPx.toFixed(1)}), bukan menimpa tanggal`);
+
+  const outgoingSrc = fs.readFileSync(new URL('../js/ui/outgoingLettersView.js', import.meta.url), 'utf8');
+  assert.match(outgoingSrc, /id="btn-modal-out-edit-qr"/);
+  assert.match(outgoingSrc, /id="out-qr-edit-toolbar"/);
+  assert.match(outgoingSrc, /id="btn-out-qr-expand-ttd"/);
+  assert.match(outgoingSrc, /id="btn-out-layout-adjust"/);
+  assert.match(outgoingSrc, /id="out-layout-block-bar"/);
+  assert.match(outgoingSrc, /updateOutgoingQrPlacementCloud/);
+  assert.match(outgoingSrc, /mountInteractiveFloatingQr/);
+});

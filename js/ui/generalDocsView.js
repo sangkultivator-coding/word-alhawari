@@ -30,6 +30,8 @@ import {
   filterAndSortGeneralDocs,
   formatGeneralDocSize,
   formatStorageCapacitySize,
+  suggestCategoryAndFolderForFiles,
+  scanGeneralDocsAnomalies,
   getGeneralDocMimeFromName,
   getGeneralDocTypeMeta,
   isCompressibleGeneralDoc,
@@ -411,6 +413,9 @@ export function renderGeneralDocsView(container) {
             <button type="button" id="btn-gd-new-folder" class="btn btn-sm doc-vault-btn-outline">
               ${uiIcon('vault', 14)}<span>+ Folder Baru</span>
             </button>
+            <button type="button" id="btn-gd-scan-organize" class="btn btn-sm doc-vault-btn-outline" title="Pindai seluruh berkas untuk mendeteksi isi folder tidak sesuai, salah kategori, atau nama belum rapi">
+              ${uiIcon('fileSearch', 14)}<span>Scan &amp; Rapikan</span>
+            </button>
             <button type="button" id="btn-gd-camera-capture" class="btn btn-sm doc-vault-btn-outline doc-vault-btn-camera">
               ${uiIcon('camera', 14)}<span>Foto Langsung</span>
             </button>
@@ -427,6 +432,9 @@ export function renderGeneralDocsView(container) {
           </button>
           <button type="button" id="btn-gd-mobile-upload" class="doc-vault-mobile-dock-btn is-upload">
             ${uiIcon('cloudUpload', 16)}<span>Unggah</span>
+          </button>
+          <button type="button" id="btn-gd-mobile-scan" class="doc-vault-mobile-dock-btn">
+            ${uiIcon('fileSearch', 16)}<span>Scan Rapikan</span>
           </button>
           <button type="button" id="btn-gd-mobile-folder" class="doc-vault-mobile-dock-btn">
             ${uiIcon('vault', 16)}<span>+ Folder</span>
@@ -893,6 +901,13 @@ export function renderGeneralDocsView(container) {
                 <span><strong>Auto-Rename Otomatis Sesuai Jenis File</strong> (PDF / WORD / EXCEL / PPT / FOTO / VIDEO — <em>kecuali .zip tetap nama asli</em>)</span>
               </label>
             </div>
+            <div class="doc-vault-upload-tools-row">
+              <label class="doc-vault-tool-check">
+                <input type="checkbox" id="gd-up-auto-organize" checked>
+                <span><strong>Otomatis Pilih Kategori &amp; Folder Sesuai Dokumen</strong> (pakai folder yang sudah ada jika cocok, atau buat folder baru otomatis)</span>
+              </label>
+              <span id="gd-up-auto-organize-note" style="font-size:11.5px;color:#15803d;font-weight:600;"></span>
+            </div>
           </div>
 
           <div id="gd-up-progress-wrap" class="hidden" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;">
@@ -1005,6 +1020,46 @@ export function renderGeneralDocsView(container) {
             <button type="submit" class="btn btn-sm doc-vault-btn-navy">${uiIcon('folder', 13)}<span>Terapkan ke Terpilih</span></button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- MODAL SCAN ANOMALI & RAPIKAN OTOMATIS GUDANG FILE -->
+    <div id="modal-scan-organize-docs" class="modal-overlay hidden">
+      <div class="modal-card modal-card-wide" style="max-width: 780px; width: 95%; max-height: 90vh; display: flex; flex-direction: column;">
+        <div class="modal-header" style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1px solid #e2e8f0;flex-shrink:0;">
+          <div>
+            <h3 style="margin:0;font-size:16px;color:#0f172a;display:flex;align-items:center;gap:7px;">
+              ${uiIcon('fileSearch', 17)}<span>Pemindaian Anomali &amp; Perapihan Otomatis Gudang File</span>
+            </h3>
+            <p style="margin:3px 0 0;font-size:12px;color:#64748b;">
+              Mendeteksi dokumen yang salah folder, kategori kurang tepat, atau nama file belum rapi. Perubahan hanya dijalankan setelah Anda setujui.
+            </p>
+          </div>
+          <button type="button" id="btn-close-gd-scan" class="btn btn-sm btn-secondary btn-square-sm" aria-label="Tutup">${uiIcon('x', 14)}</button>
+        </div>
+
+        <div id="gd-scan-summary-bar" style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;flex-shrink:0;"></div>
+
+        <div id="gd-scan-progress-wrap" class="hidden" style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:9px 12px;flex-shrink:0;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:#1d4ed8;margin-bottom:5px;">
+            <span id="gd-scan-progress-label">Merapikan berkas...</span>
+            <span id="gd-scan-progress-pct">0%</span>
+          </div>
+          <div style="height:7px;background:#dbeafe;border-radius:99px;overflow:hidden;">
+            <div id="gd-scan-progress-bar" style="height:100%;width:0%;background:#1e3a5f;transition:width 0.2s;"></div>
+          </div>
+        </div>
+
+        <div id="gd-scan-list" style="flex:1;min-height:140px;overflow-y:auto;margin:12px 0;display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:10px;border-top:1px solid #e2e8f0;flex-shrink:0;">
+          <span id="gd-scan-selected-info" style="font-size:12px;color:#475569;font-weight:600;">0 anomali disetujui</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btn-gd-scan-rescan" class="btn btn-sm btn-secondary">${uiIcon('refresh', 13)}<span>Pindai Ulang</span></button>
+            <button type="button" id="btn-cancel-gd-scan" class="btn btn-sm btn-secondary">Batal</button>
+            <button type="button" id="btn-gd-scan-apply" class="btn btn-sm doc-vault-btn-navy">${uiIcon('checkCircle', 13)}<span>Setujui &amp; Rapikan Terpilih</span></button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1706,6 +1761,62 @@ function bindGeneralDocsEvents(container, { canDelete, filtered, allDocs, driveR
   const autoCompressChk = container.querySelector('#gd-up-auto-compress');
   const compressPresetSel = container.querySelector('#gd-up-compress-preset');
   const autoRenameChk = container.querySelector('#gd-up-auto-rename');
+  const autoOrganizeChk = container.querySelector('#gd-up-auto-organize');
+  const autoOrganizeNoteEl = container.querySelector('#gd-up-auto-organize-note');
+  const categorySelEl = container.querySelector('#gd-up-category');
+  const folderInputMainEl = container.querySelector('#gd-up-folder');
+  const yearInputMainEl = container.querySelector('#gd-up-year');
+  let userEditedCategory = false;
+  let userEditedFolder = false;
+  categorySelEl?.addEventListener('change', () => { userEditedCategory = true; });
+  folderInputMainEl?.addEventListener('input', () => { userEditedFolder = true; });
+
+  const getExistingFolderNames = () => buildGeneralDocFolderSummaries(
+    store.getGeneralDocuments(),
+    store.getGeneralDocFolders()
+  ).map(f => f.name);
+
+  const applyAutoOrganizeForFiles = (filesList = [], { prefillFolder = '', force = false } = {}) => {
+    if (!autoOrganizeChk?.checked) {
+      if (autoOrganizeNoteEl) autoOrganizeNoteEl.textContent = '';
+      return;
+    }
+    const targetFiles = [...(filesList || [])];
+    if (targetFiles.length === 0) {
+      if (autoOrganizeNoteEl) autoOrganizeNoteEl.textContent = '';
+      return;
+    }
+    const yearVal = yearInputMainEl?.value || new Date().getFullYear();
+    const suggestion = suggestCategoryAndFolderForFiles(targetFiles, getExistingFolderNames(), yearVal);
+    if (categorySelEl && (force || !userEditedCategory) && suggestion.category) {
+      categorySelEl.value = suggestion.category;
+    }
+    if (folderInputMainEl && (force || !userEditedFolder) && !prefillFolder && suggestion.folder) {
+      folderInputMainEl.value = suggestion.folder;
+    }
+    if (autoOrganizeNoteEl && suggestion.folder) {
+      autoOrganizeNoteEl.textContent = suggestion.isExistingFolder
+        ? `✓ Pakai folder ada: "${suggestion.folder}"`
+        : `✨ Folder baru: "${suggestion.folder}"`;
+    }
+  };
+
+  autoOrganizeChk?.addEventListener('change', () => {
+    if (autoOrganizeChk.checked) {
+      userEditedCategory = false;
+      userEditedFolder = false;
+      const queuedFiles = uploadQueue.map(q => q.originalFile || q.file).filter(Boolean);
+      applyAutoOrganizeForFiles(queuedFiles, { force: true });
+    } else if (autoOrganizeNoteEl) {
+      autoOrganizeNoteEl.textContent = '';
+    }
+  });
+  yearInputMainEl?.addEventListener('change', () => {
+    if (autoOrganizeChk?.checked && !userEditedFolder && uploadQueue.length > 0) {
+      const queuedFiles = uploadQueue.map(q => q.originalFile || q.file).filter(Boolean);
+      applyAutoOrganizeForFiles(queuedFiles);
+    }
+  });
   const btnCompressAll = container.querySelector('#btn-gd-compress-all');
   const btnRestoreAll = container.querySelector('#btn-gd-restore-all');
 
@@ -1997,6 +2108,11 @@ function bindGeneralDocsEvents(container, { canDelete, filtered, allDocs, driveR
       const fallbackFld = prefillFolder || (docFolderFilter !== 'all' && docFolderFilter !== '__none__' ? docFolderFilter : '');
       if (fallbackFld) folderInputEl.value = fallbackFld;
     }
+    const allQueuedOrAdded = [
+      ...uploadQueue.map(q => q.originalFile || q.file).filter(Boolean),
+      ...files
+    ];
+    applyAutoOrganizeForFiles(allQueuedOrAdded, { prefillFolder });
     const defaultPreset = getGlobalPresetKey() === 'none' ? 'auto' : getGlobalPresetKey();
     const addedItems = [];
     for (const f of files) {
@@ -2165,6 +2281,10 @@ function bindGeneralDocsEvents(container, { canDelete, filtered, allDocs, driveR
       }
     }
     uploadQueue = [];
+    userEditedCategory = false;
+    userEditedFolder = false;
+    if (autoOrganizeNoteEl) autoOrganizeNoteEl.textContent = '';
+    if (folderInputMainEl) folderInputMainEl.value = '';
     renderUploadQueue();
   });
 
@@ -2285,12 +2405,12 @@ function bindGeneralDocsEvents(container, { canDelete, filtered, allDocs, driveR
           } else if (prepared.fileKind === 'image' && prepared.fileBase64 && prepared.fileSizeBytes <= 4 * 1024 * 1024) {
             rememberLocalImageThumb(savedItem.id, `data:${prepared.mimeType};base64,${prepared.fileBase64}`);
           }
-          if (effectiveFolder && (cloudRes.driveSync?.folderUrl || savedItem.driveFolderUrl)) {
+          if (effectiveFolder) {
             store.upsertGeneralDocFolderLocal({
               name: effectiveFolder,
               group: prepared.typeGroup,
               kategori,
-              driveFolderUrl: cloudRes.driveSync?.folderUrl || savedItem.driveFolderUrl
+              driveFolderUrl: cloudRes.driveSync?.folderUrl || savedItem.driveFolderUrl || ''
             });
           }
           if (prepared.fileSizeBytes <= 4 * 1024 * 1024) {
@@ -2321,6 +2441,13 @@ function bindGeneralDocsEvents(container, { canDelete, filtered, allDocs, driveR
             rememberLocalImageThumb(docId, `data:${prepared.mimeType};base64,${prepared.fileBase64}`);
           }
           store.upsertGeneralDocLocal(draftEntry);
+          if (effectiveFolder) {
+            store.upsertGeneralDocFolderLocal({
+              name: effectiveFolder,
+              group: prepared.typeGroup,
+              kategori
+            });
+          }
         }
 
         q.status = 'done';
@@ -2757,6 +2884,261 @@ function bindGeneralDocsEvents(container, { canDelete, filtered, allDocs, driveR
     closeMoveModal();
     renderGeneralDocsView(container);
     showToast(`${ids.length} dokumen berhasil dipindahkan.`, 'success');
+  });
+
+  // Scan Anomali & Rapikan Otomatis dengan Persetujuan
+  const scanModal = container.querySelector('#modal-scan-organize-docs');
+  const scanSummaryBar = container.querySelector('#gd-scan-summary-bar');
+  const scanListEl = container.querySelector('#gd-scan-list');
+  const scanSelectedInfoEl = container.querySelector('#gd-scan-selected-info');
+  const scanProgWrapEl = container.querySelector('#gd-scan-progress-wrap');
+  const scanProgLabelEl = container.querySelector('#gd-scan-progress-label');
+  const scanProgPctEl = container.querySelector('#gd-scan-progress-pct');
+  const scanProgBarEl = container.querySelector('#gd-scan-progress-bar');
+  const btnScanApply = container.querySelector('#btn-gd-scan-apply');
+  let activeScanReport = null;
+  let scanCheckedIds = new Set();
+  let isApplyingScanFixes = false;
+
+  const updateScanSelectedCounter = () => {
+    const count = scanCheckedIds.size;
+    if (scanSelectedInfoEl) {
+      scanSelectedInfoEl.textContent = `${count} berkas disetujui untuk dirapikan`;
+    }
+    if (btnScanApply) {
+      btnScanApply.disabled = isApplyingScanFixes || count === 0;
+    }
+  };
+
+  const runAndRenderScanModal = () => {
+    if (!scanModal) return;
+    const latestDocs = store.getGeneralDocuments();
+    const latestFolders = store.getGeneralDocFolders();
+    activeScanReport = scanGeneralDocsAnomalies(latestDocs, latestFolders, new Date().getFullYear());
+    scanCheckedIds = new Set(activeScanReport.anomalies.map(a => a.docId));
+
+    const newFldHtml = activeScanReport.newFoldersToCreate.length > 0
+      ? `<span style="font-size:11.5px;color:#0f766e;">&bull; Akan dibuat <strong>${activeScanReport.newFoldersToCreate.length}</strong> folder baru bila disetujui (${activeScanReport.newFoldersToCreate.map(f => `<code>${escapeHtml(f)}</code>`).join(', ')})</span>`
+      : '';
+
+    if (scanSummaryBar) {
+      if (activeScanReport.anomalyCount === 0) {
+        scanSummaryBar.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;color:#15803d;font-weight:700;font-size:13px;">
+            ${uiIcon('checkCircle', 16)}
+            <span>Dipindai ${activeScanReport.totalScanned} berkas — Tidak ditemukan anomali penyimpanan!</span>
+          </div>
+        `;
+      } else {
+        scanSummaryBar.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:3px;min-width:0;">
+            <div style="font-size:13px;font-weight:700;color:#0f172a;">
+              Dipindai ${activeScanReport.totalScanned} berkas &bull; Ditemukan <span style="color:#b45309;">${activeScanReport.anomalyCount} anomali</span>
+            </div>
+            ${newFldHtml}
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1e293b;cursor:pointer;">
+            <input type="checkbox" id="chk-gd-scan-select-all" checked>
+            <span>Pilih Semua (${activeScanReport.anomalyCount})</span>
+          </label>
+        `;
+      }
+    }
+
+    if (scanListEl) {
+      if (activeScanReport.anomalyCount === 0) {
+        scanListEl.innerHTML = `
+          <div style="padding:36px 20px;text-align:center;color:#475569;border:1px dashed #cbd5e1;border-radius:10px;background:#f8fafc;">
+            <div style="color:#16a34a;margin-bottom:8px;">${uiIcon('checkCircle', 28)}</div>
+            <div style="font-size:14px;font-weight:700;color:#0f172a;margin-bottom:4px;">Semua Berkas &amp; Folder Sudah Rapi</div>
+            <div style="font-size:12.5px;">Seluruh dokumen sudah sesuai kategori, berada di folder yang tepat, dan penamaan berkasnya sudah standar.</div>
+          </div>
+        `;
+      } else {
+        scanListEl.innerHTML = activeScanReport.anomalies.map((an) => {
+          const typeMeta = getGeneralDocTypeMeta(an.doc);
+          const folderChanged = an.recommendedFolder !== an.currentFolder;
+          const catChanged = an.recommendedCategory !== an.currentCategory;
+          const nameChanged = an.recommendedFileName !== an.currentFileName;
+          return `
+            <label class="gd-scan-item-row" style="display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid #dbe3eb;border-radius:10px;background:#ffffff;cursor:pointer;">
+              <input type="checkbox" class="chk-gd-scan-item" data-doc-id="${escapeHtml(an.docId)}" checked style="margin-top:3px;width:15px;height:15px;cursor:pointer;flex-shrink:0;">
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <div style="font-size:13px;font-weight:700;color:#0f172a;overflow-wrap:anywhere;">
+                    <span class="status-chip status-chip-blue" style="font-size:10px;padding:1px 6px;margin-right:4px;">${escapeHtml(typeMeta.extLabel)}</span>
+                    ${escapeHtml(an.doc.judul || an.currentFileName)}
+                  </div>
+                  <span style="font-size:11px;color:#64748b;font-family:Consolas,monospace;">${escapeHtml(an.doc.kodeDokumen || '')}</span>
+                </div>
+
+                <div style="display:flex;flex-wrap:wrap;gap:5px;">
+                  ${an.reasons.map(r => `<span class="status-chip status-chip-amber" style="font-size:11px;padding:2px 7px;">${uiIcon('alertTriangle', 11)}<span>${escapeHtml(r)}</span></span>`).join('')}
+                </div>
+
+                <div style="font-size:11.5px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px;padding:7px 9px;display:flex;flex-direction:column;gap:3px;">
+                  ${folderChanged ? `
+                    <div>
+                      <strong>Folder:</strong>
+                      <span style="color:#b91c1c;text-decoration:line-through;">${escapeHtml(an.currentFolder || 'Tanpa Folder')}</span>
+                      &rarr;
+                      <span style="color:#15803d;font-weight:700;">${escapeHtml(an.recommendedFolder)}</span>
+                      <span class="status-chip ${an.willCreateFolder ? 'status-chip-blue' : 'status-chip-green'}" style="font-size:10px;padding:1px 6px;margin-left:4px;">
+                        ${an.willCreateFolder ? 'Buat Folder Baru' : 'Pakai Folder Ada'}
+                      </span>
+                    </div>
+                  ` : ''}
+                  ${catChanged ? `
+                    <div>
+                      <strong>Kategori:</strong>
+                      <span style="color:#b91c1c;text-decoration:line-through;">${escapeHtml(an.currentCategory)}</span>
+                      &rarr;
+                      <span style="color:#15803d;font-weight:700;">${escapeHtml(an.recommendedCategory)}</span>
+                    </div>
+                  ` : ''}
+                  ${nameChanged ? `
+                    <div style="overflow-wrap:anywhere;">
+                      <strong>Nama Berkas:</strong>
+                      <span style="color:#64748b;">${escapeHtml(an.currentFileName)}</span>
+                      &rarr;
+                      <span style="color:#15803d;font-weight:700;">${escapeHtml(an.recommendedFileName)}</span>
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            </label>
+          `;
+        }).join('');
+      }
+    }
+
+    const selectAllScanChk = scanSummaryBar?.querySelector('#chk-gd-scan-select-all');
+    const syncScanAllChk = () => {
+      if (!selectAllScanChk || !activeScanReport) return;
+      selectAllScanChk.checked = activeScanReport.anomalyCount > 0 && scanCheckedIds.size === activeScanReport.anomalyCount;
+    };
+
+    selectAllScanChk?.addEventListener('change', () => {
+      const checked = Boolean(selectAllScanChk.checked);
+      scanListEl?.querySelectorAll('.chk-gd-scan-item').forEach(chk => {
+        chk.checked = checked;
+        if (checked) scanCheckedIds.add(chk.dataset.docId);
+        else scanCheckedIds.delete(chk.dataset.docId);
+      });
+      updateScanSelectedCounter();
+    });
+
+    scanListEl?.querySelectorAll('.chk-gd-scan-item').forEach(chk => {
+      chk.addEventListener('change', () => {
+        if (chk.checked) scanCheckedIds.add(chk.dataset.docId);
+        else scanCheckedIds.delete(chk.dataset.docId);
+        syncScanAllChk();
+        updateScanSelectedCounter();
+      });
+    });
+
+    scanProgWrapEl?.classList.add('hidden');
+    updateScanSelectedCounter();
+    scanModal.classList.remove('hidden');
+  };
+
+  const closeScanModal = () => {
+    if (isApplyingScanFixes) return;
+    scanModal?.classList.add('hidden');
+  };
+
+  container.querySelector('#btn-gd-scan-organize')?.addEventListener('click', runAndRenderScanModal);
+  container.querySelector('#btn-gd-mobile-scan')?.addEventListener('click', runAndRenderScanModal);
+  container.querySelector('#btn-gd-scan-rescan')?.addEventListener('click', () => {
+    if (!isApplyingScanFixes) runAndRenderScanModal();
+  });
+  container.querySelector('#btn-close-gd-scan')?.addEventListener('click', closeScanModal);
+  container.querySelector('#btn-cancel-gd-scan')?.addEventListener('click', closeScanModal);
+
+  btnScanApply?.addEventListener('click', async () => {
+    if (isApplyingScanFixes || !activeScanReport) return;
+    const targets = activeScanReport.anomalies.filter(a => scanCheckedIds.has(a.docId));
+    if (targets.length === 0) return;
+
+    isApplyingScanFixes = true;
+    btnScanApply.disabled = true;
+    scanProgWrapEl?.classList.remove('hidden');
+
+    const hasCloud = Boolean(getStoredAuthToken());
+    let okCount = 0;
+    let failCount = 0;
+    let latestFolders = null;
+
+    // 1. Daftarkan folder baru yang dibutuhkan terlebih dahulu
+    const foldersToRegister = new Map();
+    for (const an of targets) {
+      if (an.recommendedFolder) {
+        foldersToRegister.set(an.recommendedFolder.toLowerCase(), {
+          name: an.recommendedFolder,
+          group: an.doc.typeGroup || 'documents',
+          kategori: an.recommendedCategory || 'Umum / Lainnya'
+        });
+      }
+    }
+    for (const fldObj of foldersToRegister.values()) {
+      const resFolders = store.upsertGeneralDocFolderLocal(fldObj);
+      if (resFolders) latestFolders = resFolders;
+    }
+    if (hasCloud && latestFolders) {
+      try {
+        const fRes = await saveGeneralDocFoldersCloud(latestFolders);
+        if (fRes?.ok && Array.isArray(fRes.generalDocFolders)) {
+          store.setState({ generalDocFolders: fRes.generalDocFolders }, false);
+          store.saveGeneralDocFolders(fRes.generalDocFolders);
+        }
+      } catch {}
+    }
+
+    // 2. Terapkan perbaikan metadata per dokumen yang disetujui
+    for (let i = 0; i < targets.length; i++) {
+      const an = targets[i];
+      const pct = Math.round(((i + 0.5) / targets.length) * 100);
+      if (scanProgLabelEl) scanProgLabelEl.textContent = `Merapikan (${i + 1}/${targets.length}): ${an.doc.judul || an.currentFileName}...`;
+      if (scanProgPctEl) scanProgPctEl.textContent = `${pct}%`;
+      if (scanProgBarEl) scanProgBarEl.style.width = `${pct}%`;
+
+      const patch = {
+        kategori: an.recommendedCategory,
+        folder: an.recommendedFolder,
+        fileName: an.recommendedFileName
+      };
+
+      try {
+        if (hasCloud) {
+          const res = await updateGeneralDocCloud({ docId: an.docId, patch });
+          if (!res?.ok) throw new Error(res?.error || 'Gagal memperbarui dokumen');
+          if (Array.isArray(res.generalDocuments)) {
+            store.setState({ generalDocuments: res.generalDocuments }, false);
+            store.saveGeneralDocuments(res.generalDocuments);
+          } else {
+            store.upsertGeneralDocLocal({ ...an.doc, ...patch, updatedAt: new Date().toISOString() });
+          }
+          if (res.syncRev) setLastKnownSyncRev(res.syncRev);
+        } else {
+          store.upsertGeneralDocLocal({ ...an.doc, ...patch, updatedAt: new Date().toISOString() });
+        }
+        okCount += 1;
+      } catch {
+        failCount += 1;
+      }
+    }
+
+    if (scanProgPctEl) scanProgPctEl.textContent = '100%';
+    if (scanProgBarEl) scanProgBarEl.style.width = '100%';
+    isApplyingScanFixes = false;
+    scanModal?.classList.add('hidden');
+    renderGeneralDocsView(container);
+    showToast(
+      failCount === 0
+        ? `✓ ${okCount} berkas berhasil dirapikan & ditempatkan ke folder yang sesuai!`
+        : `Perapihan selesai: ${okCount} berhasil, ${failCount} gagal diperbarui.`,
+      failCount === 0 ? 'success' : 'warning'
+    );
   });
 
   // Bulk ZIP Download

@@ -26,7 +26,7 @@ import {
   recordCompletedAccForTray,
   resetAccTrayNotifications
 } from './ui/accQueueWidget.js';
-import { initLiveSync, startLiveSync, stopLiveSync } from './sync/liveSync.js';
+import { initLiveSync, startLiveSync, stopLiveSync, forcePollNow } from './sync/liveSync.js';
 import { renderLoginView, hideLoginView } from './ui/loginView.js';
 import { renderQrVerificationView } from './ui/verifyView.js';
 import { renderDocx } from './docx/render.js';

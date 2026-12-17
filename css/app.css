@@ -9621,6 +9621,26 @@ tr.outgoing-row.is-pending-acc-row {
   border: none !important;
 }
 
+.outgoing-readonly-page.is-layout-adjust-mode {
+  user-select: none !important;
+  cursor: pointer !important;
+}
+
+.outgoing-readonly-page.is-layout-adjust-mode p:hover,
+.outgoing-readonly-page.is-layout-adjust-mode h1:hover,
+.outgoing-readonly-page.is-layout-adjust-mode h2:hover,
+.outgoing-readonly-page.is-layout-adjust-mode h3:hover,
+.outgoing-readonly-page.is-layout-adjust-mode td:hover {
+  outline: 1px dashed rgba(37, 99, 235, 0.45);
+  background: rgba(239, 246, 255, 0.45);
+}
+
+.outgoing-readonly-page.is-layout-adjust-mode .is-layout-selected {
+  outline: 2px solid #2563EB !important;
+  background: rgba(219, 234, 254, 0.5) !important;
+  border-radius: 3px;
+}
+
 /* =========================================================================
    SURAT MASUK (UPLOAD GAMBAR / PDF / FOTO LANGSUNG KAMERA + DRIVE)
    ========================================================================= */
@@ -16249,6 +16269,7 @@ tr.outgoing-row.is-pending-acc-row {
   #modal-gd-folder,
   #modal-edit-general-doc,
   #modal-move-general-docs,
+  #modal-scan-organize-docs,
   #modal-doc-vault-preview {
     align-items: flex-end;
     padding: 0;
@@ -16258,6 +16279,7 @@ tr.outgoing-row.is-pending-acc-row {
   #modal-gd-folder .modal-card,
   #modal-edit-general-doc .modal-card,
   #modal-move-general-docs .modal-card,
+  #modal-scan-organize-docs .modal-card,
   #modal-doc-vault-preview .modal-card {
     border-radius: 18px 18px 0 0 !important;
     width: 100vw !important;

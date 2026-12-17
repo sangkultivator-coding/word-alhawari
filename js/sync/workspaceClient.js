@@ -449,12 +449,16 @@ export function revokeOutgoingCloud(payload) {
   return requestWorkspace('revoke_outgoing', { method: 'POST', body: payload, timeoutMs: 20000 });
 }
 
-export function updateOutgoingQrPlacementCloud(outgoingId, qrPlacement, unitId = '') {
+export function updateOutgoingQrPlacementCloud(outgoingId, qrPlacement, unitId = '', extra = {}) {
+  const body = { outgoingId, qrPlacement };
+  if (extra?.smartPagesSnapshot && typeof extra.smartPagesSnapshot === 'object') {
+    body.smartPagesSnapshot = extra.smartPagesSnapshot;
+  }
   return requestWorkspace('update_outgoing_qr', {
     method: 'POST',
-    body: { outgoingId, qrPlacement },
+    body,
     ...(unitId ? { unitId } : {}),
-    timeoutMs: 12000
+    timeoutMs: 18000
   });
 }
 

@@ -14,7 +14,10 @@ import {
   getNextGeneralDocSequence,
   isAllowedGeneralDocFile,
   normalizeGeneralDocTags,
-  scoreGeneralDocMatch
+  scoreGeneralDocMatch,
+  detectGeneralDocCategory,
+  suggestCategoryAndFolderForFiles,
+  scanGeneralDocsAnomalies
 } from '../js/letters/generalDocs.js';
 
 function createMockBlobStore() {
@@ -398,4 +401,101 @@ test('Apps Script Bridge & Navigasi: code.gs === apps-script/Code.gs dengan arch
   const indexHtml = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.ok(indexHtml.includes('data-tab="doc-vault"'), 'Tab Gudang Dokumen harus ada di index.html');
   assert.ok(!indexHtml.includes('data-tab="canvas"'), 'Tab lama canvas tetap tidak boleh muncul');
+});
+
+test('Auto-Organize Kategori & Folder Gudang File: pakai folder ada bila cocok, buat baru bila belum ada, & bebas ReferenceError', () => {
+  assert.equal(detectGeneralDocCategory([{ name: 'RKAS_Dana_BOS_2026.xlsx' }]), 'Keuangan & BOS');
+  assert.equal(detectGeneralDocCategory([{ name: 'Modul_Ajar_Kurikulum_Merdeka.docx' }]), 'Kurikulum & RPP');
+
+  // Pakai folder existing yang cocok
+  const matchExisting = suggestCategoryAndFolderForFiles(
+    [{ name: 'SPJ_BOS_Triwulan_2.pdf' }],
+    ['Akreditasi 2026', 'Arsip BOS Sekolah'],
+    '2026'
+  );
+  assert.equal(matchExisting.category, 'Keuangan & BOS');
+  assert.equal(matchExisting.folder, 'Arsip BOS Sekolah');
+  assert.equal(matchExisting.isExistingFolder, true);
+
+  // Buat folder baru bila belum ada folder yang cocok
+  const makeNew = suggestCategoryAndFolderForFiles(
+    [{ name: 'Modul_Ajar_Informatika.pdf' }],
+    ['Keuangan BOS 2026', 'Kesiswaan 2026'],
+    '2026'
+  );
+  assert.equal(makeNew.category, 'Kurikulum & RPP');
+  assert.equal(makeNew.folder, 'Kurikulum & RPP 2026');
+  assert.equal(makeNew.isExistingFolder, false);
+
+  const viewSrc = fs.readFileSync(new URL('../js/ui/generalDocsView.js', import.meta.url), 'utf8');
+  assert.ok(viewSrc.includes('getExistingFolderNames()'), 'generalDocsView.js harus memakai helper dinamis getExistingFolderNames()');
+  assert.ok(!/enqueueFilesAndOpenModal[\s\S]{0,600}folderSummaries\.map/.test(viewSrc), 'enqueueFilesAndOpenModal tidak boleh merujuk folderSummaries yang undefined');
+});
+
+test('scanGeneralDocsAnomalies mendeteksi salah folder, tanpa folder, salah kategori, & nama belum rapi serta siapkan folder baru/ada', () => {
+  const docs = [
+    {
+      id: 'd-ok',
+      judul: 'Laporan BOS Triwulan 1',
+      kategori: 'Keuangan & BOS',
+      folder: 'Keuangan & BOS 2026',
+      fileName: 'EXCEL_Laporan_BOS_Triwulan_1.xlsx',
+      fileKind: 'excel',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      year: '2026'
+    },
+    {
+      id: 'd-wrong-folder',
+      judul: 'SPJ Dana BOS Semester 1',
+      kategori: 'Kesiswaan & Nilai',
+      folder: 'Kesiswaan 2026',
+      fileName: 'spj_dana_bos_s1.pdf',
+      fileKind: 'pdf',
+      mimeType: 'application/pdf',
+      year: '2026'
+    },
+    {
+      id: 'd-missing-folder',
+      judul: 'Modul Ajar Matematika Kelas X',
+      kategori: 'Umum / Lainnya',
+      folder: '',
+      fileName: 'modul_matematika.docx',
+      fileKind: 'word',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      year: '2026'
+    },
+    {
+      id: 'd-zip-clean',
+      judul: 'Arsip Soal Semester',
+      kategori: 'Kurikulum & RPP',
+      folder: 'Kurikulum & RPP 2026',
+      fileName: 'Backup_Soal_Mentah.zip',
+      fileKind: 'other',
+      mimeType: 'application/zip',
+      year: '2026'
+    }
+  ];
+
+  const report = scanGeneralDocsAnomalies(docs, ['Keuangan & BOS 2026', 'Kesiswaan 2026'], '2026');
+  assert.equal(report.totalScanned, 4);
+  // d-ok aman (0 anomali), d-zip-clean masuk ke wrong_folder tidak karena Kurikulum & RPP cocok dengan folder & zip tidak direname
+  const wrongFolderFix = report.anomalies.find(a => a.docId === 'd-wrong-folder');
+  assert.ok(wrongFolderFix, 'd-wrong-folder harus terdeteksi anomali');
+  assert.ok(wrongFolderFix.issueTypes.includes('wrong_folder'));
+  assert.ok(wrongFolderFix.issueTypes.includes('wrong_category'));
+  assert.ok(wrongFolderFix.issueTypes.includes('unclean_filename'));
+  assert.equal(wrongFolderFix.recommendedCategory, 'Keuangan & BOS');
+  assert.equal(wrongFolderFix.recommendedFolder, 'Keuangan & BOS 2026');
+  assert.equal(wrongFolderFix.willCreateFolder, false);
+  assert.match(wrongFolderFix.recommendedFileName, /^PDF_/);
+
+  const missingFolderFix = report.anomalies.find(a => a.docId === 'd-missing-folder');
+  assert.ok(missingFolderFix, 'd-missing-folder harus terdeteksi anomali');
+  assert.equal(missingFolderFix.recommendedCategory, 'Kurikulum & RPP');
+  assert.equal(missingFolderFix.recommendedFolder, 'Kurikulum & RPP 2026');
+  assert.equal(missingFolderFix.willCreateFolder, true);
+  assert.ok(report.newFoldersToCreate.includes('Kurikulum & RPP 2026'));
+
+  assert.equal(report.anomalies.some(a => a.docId === 'd-ok'), false);
+  assert.equal(report.anomalies.some(a => a.docId === 'd-zip-clean'), false);
 });

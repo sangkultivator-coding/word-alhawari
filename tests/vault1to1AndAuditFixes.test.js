@@ -417,3 +417,70 @@ test('workspace.mjs: admin lintas unit get_vault_detail, approve_acc SMP + HMAC 
   assert.equal(restoredVault.length, 1);
   assert.equal(restoredVault[0].label, 'Gemini Primary');
 });
+
+test('Backend handleUpdateOutgoingQr menerima perubahan spasi/tata letak murni & menolak perubahan isi teks (403)', async () => {
+  const wsStore = createMockBlobStore();
+  const verifyStore = createMockBlobStore();
+  const loginRes = await callWorkspace({
+    wsStore,
+    verifyStore,
+    method: 'POST',
+    action: 'login',
+    body: { username: 'admin', password: TEST_ENV.INITIAL_ADMIN_PASSWORD }
+  });
+  assert.equal(loginRes.status, 200);
+  const loginData = await loginRes.json();
+  const adminToken = loginData.token;
+
+  await setUnitBlob(wsStore, 'smk', BLOB_KEYS.OUTGOING_LIST, [
+    {
+      id: 'out-layout-1',
+      unitId: 'smk',
+      nomorSurat: '005/052/UND.SMKITA/XII/2026',
+      title: 'Surat Undangan',
+      recipientName: 'Wali Murid',
+      isVerifiedSah: true,
+      verificationStatus: 'sah',
+      smartPagesSnapshot: {
+        pages: [{ id: 'p1', html: '<p>Kepala Sekolah,</p><p><strong>Dian Nurhamdani, S.Pd.</strong></p>' }]
+      }
+    }
+  ]);
+
+  // 1. Ubah posisi marginTop + tambah spacer kosong <br> (teks tetap sama persis) -> HARUS DITERIMA (200)
+  const okRes = await callWorkspace({
+    wsStore,
+    verifyStore,
+    method: 'POST',
+    action: 'update_outgoing_qr',
+    token: adminToken,
+    body: {
+      outgoingId: 'out-layout-1',
+      qrPlacement: { pageIndex: 0, xPct: 68, yPct: 72, sizePx: 76, customPositioned: true },
+      smartPagesSnapshot: {
+        pages: [{ id: 'p1', html: '<p>Kepala Sekolah,</p><p style="margin-top: 48px;"><br data-qr-spacer="1"><strong>Dian Nurhamdani, S.Pd.</strong></p>' }]
+      }
+    }
+  });
+  assert.equal(okRes.status, 200);
+  const okData = await okRes.json();
+  assert.equal(okData.ok, true);
+  assert.match(okData.item.smartPagesSnapshot.pages[0].html, /margin-top:\s*48px/);
+
+  // 2. Coba ubah teks "Dian" -> "Budi" via endpoint ini -> HARUS DITOLAK (403)
+  const tamperRes = await callWorkspace({
+    wsStore,
+    verifyStore,
+    method: 'POST',
+    action: 'update_outgoing_qr',
+    token: adminToken,
+    body: {
+      outgoingId: 'out-layout-1',
+      qrPlacement: { pageIndex: 0, xPct: 68, yPct: 72, sizePx: 76, customPositioned: true },
+      smartPagesSnapshot: {
+        pages: [{ id: 'p1', html: '<p>Kepala Sekolah,</p><p><strong>Budi Nurhamdani, S.Pd.</strong></p>' }]
+      }
+    }
+  });
+  assert.equal(tamperRes.status, 403);
+});

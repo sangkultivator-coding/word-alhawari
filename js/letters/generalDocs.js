@@ -884,3 +884,267 @@ export async function readGeneralDocFileToBase64(fileOrBlob, { maxBytes = Infini
     fileBase64
   };
 }
+
+const CATEGORY_KEYWORD_RULES = [
+  {
+    category: 'Akreditasi & Mutu',
+    folderBase: 'Akreditasi & Mutu',
+    keywords: ['akreditasi', 'mutu', 'bansm', 'ban-sm', 'eds', 'evaluasi diri', 'iso', 'audit', 'borang', 'instrumen', 'visi', 'misi', 'struktur organisasi']
+  },
+  {
+    category: 'Kurikulum & RPP',
+    folderBase: 'Kurikulum & RPP',
+    keywords: ['kurikulum', 'rpp', 'modul ajar', 'silabus', 'prota', 'promes', 'atp', 'kosp', 'ktsp', 'jadwal pelajaran', 'kalender pendidikan', 'bahan ajar', 'lkpd', 'soal', 'ujian', 'asesmen', 'pts', 'pas', 'pat']
+  },
+  {
+    category: 'Keuangan & BOS',
+    folderBase: 'Keuangan & BOS',
+    keywords: ['bos', 'bop', 'keuangan', 'anggaran', 'rkas', 'rapbs', 'lpj', 'spj', 'kwitansi', 'kuitansi', 'nota', 'faktur', 'pajak', 'rekening', 'gaji', 'honor', 'pembayaran', 'tagihan', 'dana']
+  },
+  {
+    category: 'Kesiswaan & Nilai',
+    folderBase: 'Kesiswaan & Nilai',
+    keywords: ['siswa', 'peserta didik', 'ppdb', 'rapor', 'nilai', 'ijazah', 'skl', 'transkrip', 'absensi', 'kehadiran', 'ekstrakurikuler', 'osis', 'pramuka', 'beasiswa', 'kip', 'pip', 'mutasi', 'nisn', 'alumni']
+  },
+  {
+    category: 'Kepegawaian / GTK',
+    folderBase: 'Kepegawaian GTK',
+    keywords: ['gtk', 'guru', 'pegawai', 'tendik', 'pengangkatan', 'nuptk', 'nip', 'sertifikasi', 'cuti', 'tugas', 'spt', 'sppd', 'kgb', 'pangkat', 'kinerja', 'pkg', 'ktp', 'npwp', 'yayasan']
+  },
+  {
+    category: 'Sarana Prasarana',
+    folderBase: 'Sarana Prasarana',
+    keywords: ['sarpras', 'sarana', 'prasarana', 'inventaris', 'aset', 'barang', 'gedung', 'ruang', 'lab', 'komputer', 'perawatan', 'rehab', 'pengadaan', 'tanah', 'bangunan']
+  },
+  {
+    category: 'Laporan & Kegiatan',
+    folderBase: 'Laporan & Kegiatan',
+    keywords: ['laporan', 'kegiatan', 'proposal', 'dokumentasi', 'acara', 'rapat', 'notulen', 'berita acara', 'lomba', 'upacara', 'kunjungan', 'pkl', 'prakerin', 'studi']
+  }
+];
+
+function normalizeFolderMatchText(value = '') {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Mendeteksi kategori dokumen otomatis dari daftar nama berkas / judul / path relatif.
+ */
+export function detectGeneralDocCategory(files = []) {
+  const list = Array.isArray(files) ? files : [files];
+  const combinedText = list
+    .map((f) => `${f?.name || f?.fileName || ''} ${f?.title || ''} ${f?.webkitRelativePath || ''}`)
+    .join(' ')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ');
+
+  let bestCategory = 'Umum / Lainnya';
+  let bestScore = 0;
+
+  for (const rule of CATEGORY_KEYWORD_RULES) {
+    let score = 0;
+    for (const kw of rule.keywords) {
+      if (combinedText.includes(kw)) {
+        score += kw.includes(' ') ? 2 : 1;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestCategory = rule.category;
+    }
+  }
+
+  return bestCategory;
+}
+
+/**
+ * Memilih kategori & folder yang paling sesuai:
+ * - Jika ada folder existing yang cocok, gunakan nama folder yang sudah ada.
+ * - Jika belum ada yang cocok, buat nama folder baru yang rapi sesuai kategori & tahun.
+ */
+export function suggestCategoryAndFolderForFiles(files = [], existingFolders = [], year = new Date().getFullYear()) {
+  const list = Array.isArray(files) ? files : [files];
+  const category = detectGeneralDocCategory(list);
+  const cleanYear = String(year || new Date().getFullYear()).trim() || String(new Date().getFullYear());
+  const folderNames = (Array.isArray(existingFolders) ? existingFolders : [])
+    .map((f) => (typeof f === 'string' ? f : f?.name))
+    .map((s) => String(s || '').trim())
+    .filter(Boolean);
+
+  // 1. Jika user mengunggah 1 folder lokal (webkitRelativePath), cek kecocokan nama folder lokal dengan folder existing
+  const relDirs = list
+    .map((f) => String(f?.webkitRelativePath || '').split('/').filter(Boolean))
+    .filter((parts) => parts.length >= 2)
+    .map((parts) => parts[0].trim());
+  const uniqueRelDir = relDirs.length > 0 && new Set(relDirs.map(d => d.toLowerCase())).size === 1
+    ? relDirs[0]
+    : '';
+
+  if (uniqueRelDir) {
+    const normRel = normalizeFolderMatchText(uniqueRelDir);
+    const matchedRel = folderNames.find((fn) => normalizeFolderMatchText(fn) === normRel);
+    if (matchedRel) {
+      return { category, folder: matchedRel, isExistingFolder: true };
+    }
+  }
+
+  // 2. Cek kecocokan folder existing dengan kategori yang terdeteksi
+  const rule = CATEGORY_KEYWORD_RULES.find((r) => r.category === category);
+  if (rule) {
+    const ruleBaseNorm = normalizeFolderMatchText(rule.folderBase);
+    const matchedExisting = folderNames.find((fn) => {
+      const fnNorm = normalizeFolderMatchText(fn);
+      if (!fnNorm) return false;
+      if (fnNorm.includes(ruleBaseNorm) || ruleBaseNorm.includes(fnNorm)) return true;
+      return rule.keywords.some((kw) => kw.length >= 3 && fnNorm.includes(kw));
+    });
+    if (matchedExisting) {
+      return { category, folder: matchedExisting, isExistingFolder: true };
+    }
+    return {
+      category,
+      folder: `${rule.folderBase} ${cleanYear}`,
+      isExistingFolder: false
+    };
+  }
+
+  // 3. Fallback untuk kategori Umum / Lainnya
+  const matchedGeneral = folderNames.find((fn) => {
+    const fnNorm = normalizeFolderMatchText(fn);
+    return fnNorm.includes('umum') || fnNorm.includes('lainnya') || fnNorm.includes('arsip');
+  });
+  if (matchedGeneral) {
+    return { category, folder: matchedGeneral, isExistingFolder: true };
+  }
+  return {
+    category,
+    folder: `Arsip Umum ${cleanYear}`,
+    isExistingFolder: false
+  };
+}
+
+/**
+ * Mengenali kategori apa yang direpresentasikan oleh sebuah nama folder.
+ */
+export function detectFolderCategory(folderName = '') {
+  const clean = String(folderName || '').split('/')[0].trim();
+  if (!clean) return '';
+  return detectGeneralDocCategory([{ name: clean }]);
+}
+
+/**
+ * Memindai seluruh dokumen di Gudang File untuk mendeteksi anomali:
+ * 1. Berkas belum memiliki folder atau berada di folder kategori yang tidak sesuai isinya.
+ * 2. Kategori berkas tidak sesuai dengan isi/judul dokumen.
+ * 3. Nama berkas belum terstandar (kecuali file .zip).
+ * Mengembalikan rencana perbaikan yang siap ditinjau & disetujui pengguna.
+ */
+export function scanGeneralDocsAnomalies(allDocs = [], existingFolders = [], defaultYear = new Date().getFullYear()) {
+  const docs = Array.isArray(allDocs) ? allDocs : [];
+  const baseFolderNames = (Array.isArray(existingFolders) ? existingFolders : [])
+    .map((f) => (typeof f === 'string' ? f : f?.name))
+    .map((s) => String(s || '').split('/')[0].trim())
+    .filter(Boolean);
+  const uniqueFolders = Array.from(new Set(baseFolderNames));
+
+  const anomalies = [];
+  const newFoldersSet = new Set();
+
+  for (const doc of docs) {
+    if (!doc || !doc.id) continue;
+    const year = String(doc.year || defaultYear || new Date().getFullYear()).trim() || String(defaultYear || new Date().getFullYear());
+    const docMetaProxy = {
+      name: doc.fileName || '',
+      title: `${doc.judul || ''} ${doc.tags ? (Array.isArray(doc.tags) ? doc.tags.join(' ') : doc.tags) : ''} ${doc.catatan || ''}`
+    };
+
+    const detectedCat = detectGeneralDocCategory([docMetaProxy]);
+    const currentCat = String(doc.kategori || 'Umum / Lainnya').trim() || 'Umum / Lainnya';
+    const currentFolder = String(doc.folder || '').trim();
+    const currentFolderBase = currentFolder.split('/')[0].trim();
+    const currentFolderCat = currentFolderBase ? detectFolderCategory(currentFolderBase) : '';
+
+    const suggestion = suggestCategoryAndFolderForFiles([docMetaProxy], uniqueFolders, year);
+
+    const renameRes = autoRenameGeneralDocFile(doc.fileName || '', {
+      mimeType: doc.mimeType || '',
+      fileKind: doc.fileKind || '',
+      title: doc.judul || '',
+      enabled: true
+    });
+
+    const reasons = [];
+    const issueTypes = [];
+
+    let recommendedCategory = currentCat;
+    let recommendedFolder = currentFolder;
+    let recommendedFileName = doc.fileName || '';
+    let willCreateFolder = false;
+
+    // 1. Cek kesesuaian Kategori
+    if (detectedCat !== 'Umum / Lainnya' && currentCat !== detectedCat) {
+      issueTypes.push('wrong_category');
+      reasons.push(`Kategori kurang sesuai ("${currentCat}" → "${detectedCat}")`);
+      recommendedCategory = detectedCat;
+    }
+
+    // 2. Cek kesesuaian Folder
+    const isMissingFolder = !currentFolderBase;
+    const isMismatchedFolder = Boolean(
+      currentFolderBase &&
+      detectedCat !== 'Umum / Lainnya' &&
+      currentFolderCat &&
+      currentFolderCat !== 'Umum / Lainnya' &&
+      currentFolderCat !== detectedCat
+    );
+
+    if (isMissingFolder || isMismatchedFolder) {
+      issueTypes.push('wrong_folder');
+      if (isMissingFolder) {
+        reasons.push('Belum ditempatkan ke dalam folder penyimpanan');
+      } else {
+        reasons.push(`Isi dokumen (${detectedCat}) tidak sesuai dengan folder "${currentFolder}"`);
+      }
+      recommendedFolder = suggestion.folder;
+      willCreateFolder = !suggestion.isExistingFolder;
+      if (willCreateFolder && recommendedFolder) {
+        newFoldersSet.add(recommendedFolder);
+      }
+    }
+
+    // 3. Cek kerapian Nama File (kecuali ZIP)
+    if (!renameRes.skippedZip && renameRes.wasRenamed && renameRes.fileName && renameRes.fileName !== doc.fileName) {
+      issueTypes.push('unclean_filename');
+      reasons.push(`Nama berkas belum rapi ("${doc.fileName}" → "${renameRes.fileName}")`);
+      recommendedFileName = renameRes.fileName;
+    }
+
+    if (issueTypes.length > 0) {
+      anomalies.push({
+        docId: doc.id,
+        doc,
+        issueTypes,
+        reasons,
+        detectedCategory: detectedCat,
+        currentCategory: currentCat,
+        currentFolder,
+        currentFileName: doc.fileName || '',
+        recommendedCategory,
+        recommendedFolder,
+        recommendedFileName,
+        willCreateFolder
+      });
+    }
+  }
+
+  return {
+    totalScanned: docs.length,
+    anomalyCount: anomalies.length,
+    newFoldersToCreate: Array.from(newFoldersSet),
+    anomalies
+  };
+}

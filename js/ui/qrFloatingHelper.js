@@ -476,11 +476,12 @@ function computePlacementFromGap({ gapTop, gapBottom, centerX, stageRect, zoomSc
   if (gapPx >= visualBoxH) {
     yTopPx = (gapTop - stageRect.top) + (gapPx - visualBoxH) / 2;
   } else if (hasNameBelow) {
-    // Pusatkan simetris tepat di tengah celah antara baris jabatan & nama penandatangan
+    // Pusatkan simetris di celah TTD, namun batasi agar bagian atas QR tidak menabrak baris tanggal/jabatan ("Garut, ... / Kepala Sekolah,")
     const gapMid = (gapTop + gapBottom) / 2;
     const centeredTop = (gapMid - stageRect.top) - (visualBoxH / 2);
+    const minTopAllowed = (gapTop - stageRect.top) - Math.min(6 * safeZoom, Math.max(0, (visualBoxH - gapPx) * 0.2));
     yTopPx = gapPx >= 24 * safeZoom
-      ? centeredTop
+      ? Math.max(minTopAllowed, centeredTop)
       : (gapBottom - stageRect.top) - visualBoxH + (4 * safeZoom);
   } else {
     yTopPx = (gapTop - stageRect.top) + Math.min(20 * safeZoom, Math.max(0, gapPx * 0.25));
@@ -678,8 +679,21 @@ export function calibratePlacementFromDom(stages = [], currentPlacement = {}, fa
         if (titleIdx < 0 && nameIdx < 0) continue;
         const anchorTitleEl = titleIdx >= 0 ? blocks[titleIdx] : null;
         const anchorNameEl = nameIdx >= 0 ? blocks[nameIdx] : null;
-        const tRect = anchorTitleEl ? (collectVisualTextSegments(anchorTitleEl)[0]?.rect || anchorTitleEl.getBoundingClientRect()) : null;
-        const nRect = anchorNameEl ? (collectVisualTextSegments(anchorNameEl)[0]?.rect || anchorNameEl.getBoundingClientRect()) : null;
+        if (anchorTitleEl && anchorNameEl && anchorTitleEl === anchorNameEl) {
+          const singleFit = measureContainerSignatureGap(anchorTitleEl, signerTokens, stageRect, zoomScale, fallbackSizePx, null, preserveExplicitSize);
+          if (singleFit) {
+            domCandidates.push({
+              pageIndex: idx,
+              ...singleFit,
+              score: 92
+            });
+            continue;
+          }
+        }
+        const tSegs = anchorTitleEl ? collectVisualTextSegments(anchorTitleEl) : [];
+        const nSegs = anchorNameEl ? collectVisualTextSegments(anchorNameEl) : [];
+        const tRect = tSegs.length > 0 ? tSegs[tSegs.length - 1].rect : (anchorTitleEl ? anchorTitleEl.getBoundingClientRect() : null);
+        const nRect = nSegs.length > 0 ? nSegs[0].rect : (anchorNameEl ? anchorNameEl.getBoundingClientRect() : null);
         if (!tRect && !nRect) continue;
 
         const centerX = nRect && nRect.width > 0
@@ -695,7 +709,8 @@ export function calibratePlacementFromDom(stages = [], currentPlacement = {}, fa
           stageRect,
           zoomScale,
           fallbackSizePx,
-          hasNameBelow: Boolean(nRect)
+          hasNameBelow: Boolean(nRect),
+          preserveExplicitSize
         });
         const onRightHalf = centerX >= stageRect.left + stageRect.width * 0.45;
         const paired = Boolean(anchorTitleEl && anchorNameEl && nameIdx > titleIdx);

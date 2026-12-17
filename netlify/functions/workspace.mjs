@@ -1358,6 +1358,17 @@ async function handleAuthorizeOutgoing(user, unitId, body, wsStore, verifyStore,
   }, 200);
 }
 
+function normalizeLockedLetterPlainText(pages = []) {
+  return (Array.isArray(pages) ? pages : [])
+    .map(p => String(p?.html || ''))
+    .join(' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#160;/g, ' ')
+    .replace(/\s+/g, '')
+    .trim();
+}
+
 async function handleUpdateOutgoingQr(user, unitId, body, wsStore) {
   const itemId = String(body.outgoingId || '').trim();
   const rawPlacement = body.qrPlacement && typeof body.qrPlacement === 'object' ? body.qrPlacement : null;
@@ -1370,6 +1381,39 @@ async function handleUpdateOutgoingQr(user, unitId, body, wsStore) {
   }
   const nowIso = new Date().toISOString();
   const cleanPlacement = { ...rawPlacement };
+
+  let nextSmartSnap = target.smartPagesSnapshot;
+  let nextHasExternalSnap = Boolean(target.hasExternalSnapshot);
+  const incomingSnap = body.smartPagesSnapshot && typeof body.smartPagesSnapshot === 'object'
+    && Array.isArray(body.smartPagesSnapshot.pages)
+    ? body.smartPagesSnapshot
+    : null;
+
+  if (incomingSnap) {
+    let existingSnap = target.smartPagesSnapshot;
+    if ((!existingSnap || !Array.isArray(existingSnap.pages)) && target.hasExternalSnapshot) {
+      existingSnap = await getUnitBlob(wsStore, targetUnitId, `${BLOB_KEYS.OUTGOING_SNAPSHOT_PREFIX}${itemId}`, { type: 'json' });
+    }
+    if (existingSnap && Array.isArray(existingSnap.pages) && existingSnap.pages.length > 0) {
+      const oldPlain = normalizeLockedLetterPlainText(existingSnap.pages);
+      const newPlain = normalizeLockedLetterPlainText(incomingSnap.pages);
+      if (oldPlain && oldPlain !== newPlain) {
+        return jsonResponse({
+          ok: false,
+          error: 'Isi teks surat keluar terkunci permanen — hanya posisi tata letak, spasi, dan Barcode QR yang boleh disesuaikan.'
+        }, 403);
+      }
+    }
+    const snapStr = JSON.stringify(incomingSnap);
+    if (target.hasExternalSnapshot || snapStr.length > 80_000) {
+      await setUnitBlob(wsStore, targetUnitId, `${BLOB_KEYS.OUTGOING_SNAPSHOT_PREFIX}${itemId}`, incomingSnap);
+      nextSmartSnap = null;
+      nextHasExternalSnap = true;
+    } else {
+      nextSmartSnap = incomingSnap;
+    }
+  }
+
   const nextSnapDoc = target.documentSnapshot && typeof target.documentSnapshot === 'object'
     ? { ...target.documentSnapshot, qrPlacement: cleanPlacement }
     : target.documentSnapshot;
@@ -1377,6 +1421,8 @@ async function handleUpdateOutgoingQr(user, unitId, body, wsStore) {
     ...target,
     qrPlacement: cleanPlacement,
     qrPlacementUpdatedAt: nowIso,
+    hasExternalSnapshot: nextHasExternalSnap,
+    smartPagesSnapshot: nextSmartSnap,
     ...(nextSnapDoc ? { documentSnapshot: nextSnapDoc } : {})
   };
   const nextList = sortOutgoingList(existingList.map(i => (i.id === itemId ? updatedItem : i)));
@@ -3171,6 +3217,10 @@ async function handleUpdateGeneralDoc(user, unitId, body, wsStore) {
     }
     if (isSingle && patch.catatan !== undefined) {
       nextItem.catatan = String(patch.catatan || '').trim().slice(0, 400);
+    }
+    if (isSingle && patch.fileName !== undefined) {
+      const nextFileName = String(patch.fileName || '').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 220);
+      if (nextFileName) nextItem.fileName = nextFileName;
     }
     if (isSingle && patch.thumbDataUrl !== undefined && nextItem.fileKind === 'image') {
       nextItem.thumbDataUrl = sanitizeGeneralDocThumbDataUrl(patch.thumbDataUrl);
