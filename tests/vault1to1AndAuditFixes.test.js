@@ -467,7 +467,45 @@ test('Backend handleUpdateOutgoingQr menerima perubahan spasi/tata letak murni &
   assert.equal(okData.ok, true);
   assert.match(okData.item.smartPagesSnapshot.pages[0].html, /margin-top:\s*48px/);
 
-  // 2. Coba ubah teks "Dian" -> "Budi" via endpoint ini -> HARUS DITOLAK (403)
+  // 2. Simulasi round-trip DOM: entitas HTML (&amp;, &#39;, &quot;, &ndash;, &nbsp;) + sync Nomor surat resmi + tag <style> pada snapshot asal -> HARUS DITERIMA (200)
+  await setUnitBlob(wsStore, 'smk', BLOB_KEYS.OUTGOING_LIST, [
+    {
+      id: 'out-layout-1',
+      unitId: 'smk',
+      nomorSurat: '005/052/UND.SMKITA/XII/2026',
+      title: 'Surat Undangan',
+      recipientName: 'Wali Murid',
+      isVerifiedSah: true,
+      verificationStatus: 'sah',
+      smartPagesSnapshot: {
+        pages: [{
+          id: 'p1',
+          html: '<style>.x{color:red}</style><p class="smart-doc-nomor" data-smart-role="nomor">Nomor: -</p><p>SMP &amp; SMK &#39;Al-Hawari&#39; &quot;Resmi&quot; &ndash;&nbsp;Kepala Sekolah,</p><p><strong>Dian Nurhamdani, S.Pd.</strong></p>'
+        }]
+      }
+    }
+  ]);
+
+  const entitySyncedRes = await callWorkspace({
+    wsStore,
+    verifyStore,
+    method: 'POST',
+    action: 'update_outgoing_qr',
+    token: adminToken,
+    body: {
+      outgoingId: 'out-layout-1',
+      qrPlacement: { pageIndex: 0, xPct: 70, yPct: 74, sizePx: 60, customPositioned: true },
+      smartPagesSnapshot: {
+        pages: [{
+          id: 'p1',
+          html: '<p class="smart-doc-nomor" data-smart-role="nomor">Nomor: 005/052/UND.SMKITA/XII/2026</p><p>SMP &amp; SMK \'Al-Hawari\' "Resmi" – Kepala Sekolah,</p><p style="margin-top: 64px;"><strong>Dian Nurhamdani, S.Pd.</strong></p>'
+        }]
+      }
+    }
+  });
+  assert.equal(entitySyncedRes.status, 200);
+
+  // 3. Coba ubah teks "Dian" -> "Budi" via endpoint ini -> HARUS DITOLAK (403)
   const tamperRes = await callWorkspace({
     wsStore,
     verifyStore,

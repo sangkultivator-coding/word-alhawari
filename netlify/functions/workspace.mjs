@@ -1358,13 +1358,65 @@ async function handleAuthorizeOutgoing(user, unitId, body, wsStore, verifyStore,
   }, 200);
 }
 
+const LOCKED_NAMED_ENTITIES = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  ndash: '–',
+  mdash: '—',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  bull: '•',
+  hellip: '…',
+  deg: '°',
+  times: '×',
+  divide: '÷',
+  plusmn: '±',
+  copy: '©',
+  reg: '®',
+  trade: '™'
+};
+
+function decodeLockedHtmlEntities(str = '') {
+  return String(str || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (full, ent) => {
+    const low = ent.toLowerCase();
+    if (low.startsWith('#x')) {
+      const cp = parseInt(low.slice(2), 16);
+      return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : full;
+    }
+    if (low.startsWith('#')) {
+      const cp = parseInt(low.slice(1), 10);
+      return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : full;
+    }
+    return Object.prototype.hasOwnProperty.call(LOCKED_NAMED_ENTITIES, low) ? LOCKED_NAMED_ENTITIES[low] : full;
+  });
+}
+
+function syncLockedNomorHtmlForCheck(html = '', nomorSurat = '') {
+  const clean = String(nomorSurat || '').trim();
+  if (!clean || !html) return String(html || '');
+  const fullNomor = /^nomor\s*:/i.test(clean) ? clean : `Nomor: ${clean}`;
+  return String(html).replace(
+    /(<(?:p|div)[^>]*data-smart-role=["']nomor["'][^>]*>)([\s\S]*?)(<\/(?:p|div)>)/i,
+    (_, openTag, _old, closeTag) => `${openTag}${fullNomor}${closeTag}`
+  );
+}
+
 function normalizeLockedLetterPlainText(pages = []) {
-  return (Array.isArray(pages) ? pages : [])
-    .map(p => String(p?.html || ''))
-    .join(' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&#160;/g, ' ')
+  return decodeLockedHtmlEntities(
+    (Array.isArray(pages) ? pages : [])
+      .map(p => String(p?.html || ''))
+      .join(' ')
+      .replace(/<(script|style|iframe|object|applet|noscript|template|svg|math|xml|head|title|frameset|frame|portal)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+  )
+    .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '')
     .replace(/\s+/g, '')
     .trim();
 }
@@ -1391,13 +1443,23 @@ async function handleUpdateOutgoingQr(user, unitId, body, wsStore) {
 
   if (incomingSnap) {
     let existingSnap = target.smartPagesSnapshot;
-    if ((!existingSnap || !Array.isArray(existingSnap.pages)) && target.hasExternalSnapshot) {
-      existingSnap = await getUnitBlob(wsStore, targetUnitId, `${BLOB_KEYS.OUTGOING_SNAPSHOT_PREFIX}${itemId}`, { type: 'json' });
+    if (target.hasExternalSnapshot) {
+      const extSnap = await getUnitBlob(wsStore, targetUnitId, `${BLOB_KEYS.OUTGOING_SNAPSHOT_PREFIX}${itemId}`, { type: 'json' });
+      if (extSnap && Array.isArray(extSnap.pages) && extSnap.pages.length > 0) {
+        existingSnap = extSnap;
+      }
     }
     if (existingSnap && Array.isArray(existingSnap.pages) && existingSnap.pages.length > 0) {
       const oldPlain = normalizeLockedLetterPlainText(existingSnap.pages);
       const newPlain = normalizeLockedLetterPlainText(incomingSnap.pages);
-      if (oldPlain && oldPlain !== newPlain) {
+      let oldPlainSynced = oldPlain;
+      if (target.nomorSurat && !target.isCombinedMailMerge) {
+        const syncedPages = existingSnap.pages.map((p, idx) => (
+          idx === 0 ? { ...p, html: syncLockedNomorHtmlForCheck(p?.html || '', target.nomorSurat) } : p
+        ));
+        oldPlainSynced = normalizeLockedLetterPlainText(syncedPages);
+      }
+      if (oldPlain && newPlain !== oldPlain && newPlain !== oldPlainSynced) {
         return jsonResponse({
           ok: false,
           error: 'Isi teks surat keluar terkunci permanen — hanya posisi tata letak, spasi, dan Barcode QR yang boleh disesuaikan.'

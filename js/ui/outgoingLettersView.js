@@ -1849,7 +1849,6 @@ function bindOutgoingRowActions(container) {
                 ...(updatedSmartSnap ? { smartPagesSnapshot: updatedSmartSnap } : {}),
                 ...(nextDocSnap ? { documentSnapshot: nextDocSnap } : {})
               };
-              store.upsertOutgoingLetterFromCloud(updatedItem);
 
               if (getStoredAuthToken()) {
                 const cloudQrRes = await updateOutgoingQrPlacementCloud(
@@ -1870,7 +1869,11 @@ function bindOutgoingRowActions(container) {
                     ...(nextDocSnap ? { documentSnapshot: nextDocSnap } : {})
                   });
                   if (cloudQrRes.syncRev) setLastKnownSyncRev(cloudQrRes.syncRev);
+                } else {
+                  store.upsertOutgoingLetterFromCloud(updatedItem);
                 }
+              } else {
+                store.upsertOutgoingLetterFromCloud(updatedItem);
               }
 
               if (updatedItem.hasArchivedPdf && updatedItem.documentSnapshot) {
@@ -1909,6 +1912,9 @@ function bindOutgoingRowActions(container) {
               await renderReadonlyPreviewBody(item);
               updateOutgoingListInPlace(container);
               showToast('✓ Posisi Barcode QR berhasil dirapikan & disimpan (isi surat tetap terkunci).', 'success');
+            } catch (saveErr) {
+              console.error('[Outgoing QR Save] Gagal menyimpan tata letak:', saveErr);
+              showToast(saveErr?.message || 'Gagal menyimpan posisi QR ke server.', 'error');
             } finally {
               btnOutQrSave.disabled = false;
             }
