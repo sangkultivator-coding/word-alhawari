@@ -525,9 +525,10 @@ test('Thumbnail foto lintas perangkat (thumbDataUrl), pinch-zoom Word Pro, perba
   assert.equal((await rejectBadBackfill.json()).item.thumbDataUrl, '');
 
   // 3. Verifikasi sumber UI/CSS untuk preview gambar lintas perangkat, pinch-zoom, icon lonceng & navigasi native mobile
-  const [gdViewSrc, smartCanvasSrc, htmlSrc, cssSrc] = await Promise.all([
+  const [gdViewSrc, smartCanvasSrc, shellHelperSrc, htmlSrc, cssSrc] = await Promise.all([
     fs.readFile(path.resolve('js/ui/generalDocsView.js'), 'utf8'),
     fs.readFile(path.resolve('js/ui/smartWordCanvas.js'), 'utf8'),
+    fs.readFile(path.resolve('js/ui/workspaceShellHelper.js'), 'utf8'),
     fs.readFile(path.resolve('index.html'), 'utf8'),
     fs.readFile(path.resolve('css/app.css'), 'utf8')
   ]);
@@ -539,8 +540,10 @@ test('Thumbnail foto lintas perangkat (thumbDataUrl), pinch-zoom Word Pro, perba
 
   assert.match(smartCanvasSrc, /smart-pinch-zoom-hud/);
   assert.match(smartCanvasSrc, /computeSmartResponsiveFitZoom/);
-  assert.match(smartCanvasSrc, /addEventListener\('touchstart'/);
-  assert.match(smartCanvasSrc, /addEventListener\('touchmove'/);
+  assert.match(smartCanvasSrc, /attachCanvasPinchAndWheelZoom/);
+  assert.match(shellHelperSrc, /addEventListener\('touchstart'/);
+  assert.match(shellHelperSrc, /addEventListener\('touchmove'/);
+  assert.match(shellHelperSrc, /addEventListener\('wheel'/);
   assert.match(smartCanvasSrc, /min="30"\s+max="200"/);
 
   assert.match(htmlSrc, /id="header-btn-notif"[\s\S]*?<svg[^>]*width="17"[^>]*height="17"/);

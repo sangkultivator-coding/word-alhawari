@@ -259,6 +259,7 @@ export function renderMobileHomeView(container, { onNavigateTab, onOpenMenuSheet
     { tab: 'school', label: 'Profil & Kop', icon: uiIcon('institution', 14) },
     { tab: 'settings', label: 'Gudang API', icon: uiIcon('key', 14) },
     { tab: 'access', label: 'Akses & Drive', icon: uiIcon('shield', 14) },
+    { tab: 'about', label: 'About / Panduan', icon: uiIcon('bookOpen', 14) },
     { tab: '__menu__', label: 'Lainnya', icon: uiIcon('layoutGrid', 14) }
   ];
 

@@ -21,6 +21,7 @@ import { renderAccApprovalView } from './ui/accApprovalView.js';
 import { renderAiChatWorkspace } from './ui/aiChatWorkspace.js';
 import { renderMailMergeView } from './ui/mailMergeView.js';
 import { renderMobileHomeView } from './ui/mobileHomeView.js';
+import { renderAboutView } from './ui/aboutView.js';
 import {
   renderLiveAccTray,
   recordCompletedAccForTray,
@@ -905,6 +906,9 @@ async function initApp() {
         break;
       case 'access':
         renderAccessControlView(container);
+        break;
+      case 'about':
+        renderAboutView(container, { onNavigateTab: activateNavTab });
         break;
       default:
         if (canvasLocked) {

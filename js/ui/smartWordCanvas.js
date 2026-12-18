@@ -54,6 +54,7 @@ import {
   closeFixedRibbonPopover,
   closeAllFixedRibbonPopovers,
   toggleAppFullscreen,
+  attachCanvasPinchAndWheelZoom,
   STORAGE_KEYS
 } from './workspaceShellHelper.js';
 import { parseDocxForEditing, convertDocxToDocumentModel } from '../docx/patch.js';
@@ -2438,6 +2439,9 @@ export function renderSmartWordCanvas(container) {
             </button>
             <button type="button" class="ws-ribbon-chip-btn ${copilotVisible ? 'is-active' : ''}" id="smart-btn-toggle-copilot" title="Tampilkan / Sembunyikan Panel AI Copilot" aria-label="Toggle AI Copilot">
               ${ICON_SPARKLE} <span>AI Copilot</span>
+            </button>
+            <button type="button" class="ws-icon-btn-sm" id="smart-btn-open-about" title="Panduan Sistem, Shortcut Keyboard (F1), &amp; Solusi Kendala" aria-label="Buka Halaman About dan Panduan">
+              ${ICON_OPEN_BOOK}
             </button>
             <button type="button" class="ws-icon-btn-sm" id="smart-btn-collapse-ribbon" title="${ribbonCollapsed ? 'Perluas Ribbon Toolbar' : 'Sembunyikan Ribbon Toolbar'}" aria-label="Collapse Ribbon">
               ${ribbonCollapsed ? ICON_CHEVRON_DOWN : ICON_CHEVRON_UP}
@@ -5531,6 +5535,9 @@ export function renderSmartWordCanvas(container) {
     const isFs = await toggleAppFullscreen();
     container.querySelector('#smart-btn-fullscreen')?.classList.toggle('is-active', isFs);
   });
+  container.querySelector('#smart-btn-open-about')?.addEventListener('click', () => {
+    document.querySelector('.nav-tab[data-tab="about"]')?.click();
+  });
 
   // Zoom controls
   container.querySelector('#smart-zoom-out')?.addEventListener('click', () => {
@@ -5577,73 +5584,18 @@ export function renderSmartWordCanvas(container) {
     }
   });
 
-  // Dukungan Cubit Zoom In / Out (Pinch-to-Zoom 2 Jari) di Mobile & Layar Sentuh
+  // Dukungan Cubit Zoom In / Out (Pinch-to-Zoom 2 Jari + Trackpad Pinch + Ctrl+Wheel ala MS Word)
   const smartDeskTouchEl = container.querySelector('#smart-word-desk');
   const pinchHudEl = container.querySelector('#smart-pinch-zoom-hud');
   if (smartDeskTouchEl) {
-    let pinchActive = false;
-    let pinchStartDist = 0;
-    let pinchStartZoom = currentZoom;
-    let pinchAnchorDocX = 0;
-    let pinchAnchorDocY = 0;
-    let pinchRafId = null;
-    let pinchHudHideTimer = null;
-    let pendingPinchZoom = currentZoom;
-    let pendingMidClientX = 0;
-    let pendingMidClientY = 0;
-
-    const getTouchDist = (t1, t2) => Math.hypot((t2.clientX || 0) - (t1.clientX || 0), (t2.clientY || 0) - (t1.clientY || 0));
-
-    const showPinchHud = (zoomVal) => {
-      if (!pinchHudEl) return;
-      if (pinchHudHideTimer) clearTimeout(pinchHudHideTimer);
-      pinchHudEl.textContent = `${Math.round(zoomVal * 100)}%`;
-      pinchHudEl.classList.remove('hidden');
-    };
-
-    const scheduleHidePinchHud = () => {
-      if (!pinchHudEl) return;
-      if (pinchHudHideTimer) clearTimeout(pinchHudHideTimer);
-      pinchHudHideTimer = setTimeout(() => pinchHudEl.classList.add('hidden'), 750);
-    };
-
-    smartDeskTouchEl.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 2) {
-        const t1 = e.touches[0];
-        const t2 = e.touches[1];
-        const dist = getTouchDist(t1, t2);
-        if (dist < 10) return;
-        const rect = smartDeskTouchEl.getBoundingClientRect();
-        const midX = ((t1.clientX + t2.clientX) / 2) - rect.left;
-        const midY = ((t1.clientY + t2.clientY) / 2) - rect.top;
-        pinchActive = true;
-        pinchStartDist = dist;
-        pinchStartZoom = currentZoom;
-        pinchAnchorDocX = (smartDeskTouchEl.scrollLeft + midX) / Math.max(0.3, pinchStartZoom);
-        pinchAnchorDocY = (smartDeskTouchEl.scrollTop + midY) / Math.max(0.3, pinchStartZoom);
-        pendingPinchZoom = currentZoom;
-        showPinchHud(currentZoom);
-      } else {
-        pinchActive = false;
-      }
-    }, { passive: true });
-
-    smartDeskTouchEl.addEventListener('touchmove', (e) => {
-      if (!pinchActive || e.touches.length !== 2 || pinchStartDist < 10) return;
-      e.preventDefault();
-      const t1 = e.touches[0];
-      const t2 = e.touches[1];
-      const dist = getTouchDist(t1, t2);
-      const scaleFactor = dist / pinchStartDist;
-      pendingPinchZoom = Math.max(0.3, Math.min(2.0, Number((pinchStartZoom * scaleFactor).toFixed(3))));
-      pendingMidClientX = (t1.clientX + t2.clientX) / 2;
-      pendingMidClientY = (t1.clientY + t2.clientY) / 2;
-
-      if (pinchRafId) return;
-      pinchRafId = requestAnimationFrame(() => {
-        pinchRafId = null;
-        if (!smartDeskTouchEl.isConnected) return;
-        currentZoom = Number(pendingPinchZoom.toFixed(2));
+    attachCanvasPinchAndWheelZoom({
+      deskEl: smartDeskTouchEl,
+      hudEl: pinchHudEl,
+      minZoom: 0.3,
+      maxZoom: 2.0,
+      getZoom: () => currentZoom,
+      onZoomChange: (nextZoom) => {
+        currentZoom = Number(Number(nextZoom).toFixed(2));
         pagesStack.style.transform = `scale(${currentZoom})`;
         const zoomBoxEl = container.querySelector('#smart-paper-zoom-box');
         if (zoomBoxEl) {
@@ -5654,31 +5606,17 @@ export function renderSmartWordCanvas(container) {
             zoom: currentZoom
           });
         }
-        const rect = smartDeskTouchEl.getBoundingClientRect();
-        const midX = pendingMidClientX - rect.left;
-        const midY = pendingMidClientY - rect.top;
-        smartDeskTouchEl.scrollLeft = Math.max(0, Math.round(pinchAnchorDocX * currentZoom - midX));
-        smartDeskTouchEl.scrollTop = Math.max(0, Math.round(pinchAnchorDocY * currentZoom - midY));
-
         const lblEl = container.querySelector('#smart-zoom-label');
         const sliderEl = container.querySelector('#smart-zoom-slider');
         const pct = Math.round(currentZoom * 100);
         if (lblEl) lblEl.textContent = `${pct}%`;
         if (sliderEl) sliderEl.value = String(Math.max(30, Math.min(200, pct)));
-        showPinchHud(currentZoom);
-      });
-    }, { passive: false });
-
-    const finishPinch = (e) => {
-      if (!pinchActive) return;
-      if (!e.touches || e.touches.length < 2) {
-        pinchActive = false;
+      },
+      onZoomCommit: (finalZoom) => {
+        currentZoom = Number(Number(finalZoom).toFixed(2));
         applyZoom({ fromUser: true });
-        scheduleHidePinchHud();
       }
-    };
-    smartDeskTouchEl.addEventListener('touchend', finishPinch, { passive: true });
-    smartDeskTouchEl.addEventListener('touchcancel', finishPinch, { passive: true });
+    });
   }
 
   // Right-click Context Menu on Table & Image inside Word Pro
@@ -8340,7 +8278,7 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
   // Modal Catat Surat Keluar Resmi (berbagi nomor urut buku agenda!)
   container.querySelector('#smart-btn-record-outgoing')?.addEventListener('click', () => openSmartRecordOutgoingModal({ clearAfterSave: false }));
 
-  // Shortcut Global Word Pro (Ctrl+S = Save, Ctrl+Shift+S / F12 = Save As, Ctrl+F / Ctrl+H = Cari & Ganti)
+  // Shortcut Global Word Pro (MS Word Standard: Ctrl+N/Alt+N, Ctrl+S/F12, Ctrl+O/Alt+O, Ctrl+P, Ctrl+F/H, Zoom, Format & About/F1)
   const smartWorkspaceRoot = container.querySelector('.smart-word-workspace');
   const onSmartGlobalKeyDown = (e) => {
     if (!smartWorkspaceRoot || !smartWorkspaceRoot.isConnected) {
@@ -8348,19 +8286,136 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       clearFindHighlights();
       return;
     }
-    const key = e.key.toLowerCase();
-    const isSaveAs = ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 's') || e.key === 'F12';
-    const isSave = (e.ctrlKey || e.metaKey) && !e.shiftKey && key === 's';
-    const isFind = (e.ctrlKey || e.metaKey) && (key === 'f' || key === 'h');
+    const key = String(e.key || '').toLowerCase();
+    const ctrl = Boolean(e.ctrlKey || e.metaKey);
+    const activeEl = document.activeElement;
+    const isPlainInputFocused = Boolean(
+      activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')
+    );
+    const hasOpenModal = Boolean(modalRoot && modalRoot.innerHTML.trim());
+
+    if (e.key === 'F1' || (ctrl && !e.shiftKey && !e.altKey && key === '/')) {
+      e.preventDefault();
+      document.querySelector('.nav-tab[data-tab="about"]')?.click();
+      return;
+    }
+
+    if (hasOpenModal) return;
+
+    const isSaveAs = (ctrl && e.shiftKey && key === 's') || e.key === 'F12';
+    const isSave = ctrl && !e.shiftKey && !e.altKey && key === 's';
+    const isNewDoc = (ctrl && !e.shiftKey && !e.altKey && key === 'n') || (e.altKey && !ctrl && !e.shiftKey && key === 'n');
+    const isOpenVault = (ctrl && !e.shiftKey && !e.altKey && key === 'o') || (e.altKey && !ctrl && !e.shiftKey && key === 'o');
+    const isPrint = ctrl && !e.shiftKey && !e.altKey && key === 'p';
+    const isAuthorize = ctrl && e.shiftKey && !e.altKey && key === 'e';
+    const isFind = ctrl && !e.altKey && (key === 'f' || key === 'h') && !e.shiftKey;
+    const isFocusToggle = ctrl && e.shiftKey && !e.altKey && key === 'f';
+    const isToggleKop = e.altKey && !ctrl && !e.shiftKey && key === 'k';
+
     if (isSaveAs) {
       e.preventDefault();
       openSmartSaveVaultModal({ mode: 'save-as', clearAfterSave: false });
-    } else if (isSave) {
+      return;
+    }
+    if (isSave) {
       e.preventDefault();
       performSmartSave({ clearAfterSave: false });
-    } else if (isFind) {
+      return;
+    }
+    if (isNewDoc) {
+      e.preventDefault();
+      openSmartRefreshConfirmModal();
+      return;
+    }
+    if (isOpenVault) {
+      e.preventDefault();
+      document.querySelector('.nav-tab[data-tab="vault"]')?.click();
+      return;
+    }
+    if (isPrint) {
+      e.preventDefault();
+      container.querySelector('#smart-btn-print-doc')?.click();
+      return;
+    }
+    if (isAuthorize) {
+      e.preventDefault();
+      openSmartRecordOutgoingModal({ clearAfterSave: false });
+      return;
+    }
+    if (isFind) {
       e.preventDefault();
       openSmartFindReplaceBar({ focusReplace: key === 'h' });
+      return;
+    }
+    if (isFocusToggle) {
+      e.preventDefault();
+      container.querySelector('#smart-btn-focus-mode')?.click();
+      return;
+    }
+    if (isToggleKop) {
+      e.preventDefault();
+      container.querySelector('#smart-btn-toggle-kop')?.click();
+      return;
+    }
+
+    // Zoom Kanvas ala Word (Ctrl + / - / 0)
+    if (ctrl && !e.altKey && (key === '=' || key === '+' || e.code === 'NumpadAdd')) {
+      e.preventDefault();
+      currentZoom = Math.min(2.0, Number((currentZoom + 0.1).toFixed(2)));
+      applyZoom({ fromUser: true });
+      return;
+    }
+    if (ctrl && !e.altKey && (key === '-' || key === '_' || e.code === 'NumpadSubtract')) {
+      e.preventDefault();
+      currentZoom = Math.max(0.3, Number((currentZoom - 0.1).toFixed(2)));
+      applyZoom({ fromUser: true });
+      return;
+    }
+    if (ctrl && !e.altKey && !e.shiftKey && (key === '0' || e.code === 'Numpad0')) {
+      e.preventDefault();
+      currentZoom = 1;
+      applyZoom({ fromUser: true });
+      return;
+    }
+
+    if (isPlainInputFocused) return;
+
+    // Shortcut Pemformatan Teks & Paragraf Word Pro
+    if (ctrl && !e.altKey && !e.shiftKey && (key === 'l' || key === 'e' || key === 'r' || key === 'j')) {
+      e.preventDefault();
+      const alignMap = { l: 'justifyLeft', e: 'justifyCenter', r: 'justifyRight', j: 'justifyFull' };
+      execSmartCommand(alignMap[key]);
+      return;
+    }
+    if (ctrl && e.shiftKey && !e.altKey && (key === 'l' || key === '*' || e.code === 'Digit8')) {
+      e.preventDefault();
+      execSmartCommand('insertUnorderedList');
+      return;
+    }
+    if (ctrl && e.shiftKey && !e.altKey && (key === '&' || e.code === 'Digit7')) {
+      e.preventDefault();
+      execSmartCommand('insertOrderedList');
+      return;
+    }
+    if (ctrl && !e.altKey && !e.shiftKey && key === ']') {
+      e.preventDefault();
+      container.querySelector('#smart-btn-font-up')?.click();
+      return;
+    }
+    if (ctrl && !e.altKey && !e.shiftKey && key === '[') {
+      e.preventDefault();
+      container.querySelector('#smart-btn-font-down')?.click();
+      return;
+    }
+    if (ctrl && !e.altKey && !e.shiftKey && key === '\\') {
+      e.preventDefault();
+      execSmartCommand('removeFormat');
+      return;
+    }
+    if (ctrl && e.altKey && !e.shiftKey && ['0', '1', '2', '3'].includes(key)) {
+      e.preventDefault();
+      const tagMap = { '0': '<p>', '1': '<h1>', '2': '<h2>', '3': '<h3>' };
+      execSmartCommand('formatBlock', tagMap[key]);
     }
   };
   document.addEventListener('keydown', onSmartGlobalKeyDown);

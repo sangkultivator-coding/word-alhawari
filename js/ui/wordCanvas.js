@@ -125,6 +125,7 @@ import {
   closeFixedRibbonPopover,
   closeAllFixedRibbonPopovers,
   toggleAppFullscreen,
+  attachCanvasPinchAndWheelZoom,
   STORAGE_KEYS
 } from './workspaceShellHelper.js';
 
@@ -958,6 +959,7 @@ export function renderWordCanvas(container) {
               </button>
             </div>
           </footer>
+          <div id="word-pinch-zoom-hud" class="smart-pinch-zoom-hud hidden" aria-live="polite">100%</div>
         </div> <!-- /.word-main-left -->
 
       <!-- 4. MODAL GUDANG KOP SURAT (KOP GALLERY) -->
@@ -1838,14 +1840,75 @@ function bindRibbonControls(container) {
       document.removeEventListener('keydown', onWordGlobalKeyDown);
       return;
     }
-    const isSaveAs = ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') || e.key === 'F12';
-    const isSave = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's';
+    const key = String(e.key || '').toLowerCase();
+    const ctrl = Boolean(e.ctrlKey || e.metaKey);
+    const activeEl = document.activeElement;
+    const isPlainInputFocused = Boolean(
+      activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')
+    );
+
+    if (e.key === 'F1' || (ctrl && !e.shiftKey && !e.altKey && key === '/')) {
+      e.preventDefault();
+      document.querySelector('.nav-tab[data-tab="about"]')?.click();
+      return;
+    }
+    const isSaveAs = (ctrl && e.shiftKey && key === 's') || e.key === 'F12';
+    const isSave = ctrl && !e.shiftKey && !e.altKey && key === 's';
+    const isNewDoc = (ctrl && !e.shiftKey && !e.altKey && key === 'n') || (e.altKey && !ctrl && !e.shiftKey && key === 'n');
+    const isOpenVault = (ctrl && !e.shiftKey && !e.altKey && key === 'o') || (e.altKey && !ctrl && !e.shiftKey && key === 'o');
+    const isPrint = ctrl && !e.shiftKey && !e.altKey && key === 'p';
+    const isAuthorize = ctrl && e.shiftKey && !e.altKey && key === 'e';
+
     if (isSaveAs) {
       e.preventDefault();
       openWordSaveVaultModal(container, { mode: 'save-as', clearAfterSave: false });
-    } else if (isSave) {
+      return;
+    }
+    if (isSave) {
       e.preventDefault();
       performWordSave(container, { clearAfterSave: false });
+      return;
+    }
+    if (isNewDoc) {
+      e.preventDefault();
+      container.querySelector('#btn-refresh-canvas')?.click();
+      return;
+    }
+    if (isOpenVault) {
+      e.preventDefault();
+      document.querySelector('.nav-tab[data-tab="vault"]')?.click();
+      return;
+    }
+    if (isPrint) {
+      e.preventDefault();
+      container.querySelector('#btn-print-word')?.click();
+      return;
+    }
+    if (isAuthorize) {
+      e.preventDefault();
+      (container.querySelector('#btn-record-outgoing') || container.querySelector('#btn-quick-record-outgoing'))?.click();
+      return;
+    }
+    if (ctrl && !e.altKey && (key === '=' || key === '+' || e.code === 'NumpadAdd')) {
+      e.preventDefault();
+      container.querySelector('#btn-zoom-in')?.click();
+      return;
+    }
+    if (ctrl && !e.altKey && (key === '-' || key === '_' || e.code === 'NumpadSubtract')) {
+      e.preventDefault();
+      container.querySelector('#btn-zoom-out')?.click();
+      return;
+    }
+    if (ctrl && !e.altKey && !e.shiftKey && (key === '0' || e.code === 'Numpad0')) {
+      e.preventDefault();
+      container.querySelector('#label-zoom-val')?.click();
+      return;
+    }
+    if (isPlainInputFocused) return;
+    if (ctrl && !e.altKey && !e.shiftKey && (key === 'l' || key === 'e' || key === 'r' || key === 'j')) {
+      e.preventDefault();
+      const alignMap = { l: 'justifyLeft', e: 'justifyCenter', r: 'justifyRight', j: 'justifyFull' };
+      document.execCommand(alignMap[key], false, null);
     }
   };
   document.addEventListener('keydown', onWordGlobalKeyDown);
@@ -2564,6 +2627,27 @@ function bindZoomControls(container) {
     const ratioH = (desk.clientHeight - 76) / sheet.offsetHeight;
     updateZoom(Math.max(50, Math.min(120, Math.round(Math.min(ratioW, ratioH) * 100))), { fromUser: true });
   });
+
+  const deskEl = container.querySelector('#word-desk-container');
+  const pinchHudEl = container.querySelector('#word-pinch-zoom-hud');
+  if (deskEl) {
+    attachCanvasPinchAndWheelZoom({
+      deskEl,
+      hudEl: pinchHudEl,
+      minZoom: 0.5,
+      maxZoom: 1.5,
+      getZoom: () => (parseFloat(zoomSlider?.value) || 100) / 100,
+      onZoomChange: (nextZoom) => {
+        const clamped = Math.max(50, Math.min(150, Math.round(nextZoom * 100)));
+        sheetWrapper.style.transform = `scale(${clamped / 100})`;
+        if (zoomSlider) zoomSlider.value = String(clamped);
+        if (zoomLabel) zoomLabel.textContent = `${clamped}%`;
+      },
+      onZoomCommit: (finalZoom) => {
+        updateZoom(Math.round(finalZoom * 100), { fromUser: true });
+      }
+    });
+  }
 
   let resizeRaf = null;
   const onViewportResize = () => {

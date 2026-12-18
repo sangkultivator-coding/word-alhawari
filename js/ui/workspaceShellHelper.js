@@ -984,4 +984,154 @@ export function computeCanvasSnapAdjustment(hostEl, containerRect, candidateRect
   return { snapDx, snapDy, matchedX, matchedY };
 }
 
+/**
+ * Gesture Cubit 2 Jari (Touch Pinch) + Trackpad Pinch / Ctrl+Scroll Wheel Zoom ala Microsoft Word.
+ * Menjaga titik fokus di jari/kursor dan mencegah browser men-zoom seluruh UI aplikasi.
+ */
+export function attachCanvasPinchAndWheelZoom({
+  deskEl,
+  hudEl = null,
+  minZoom = 0.3,
+  maxZoom = 2.0,
+  getZoom = () => 1,
+  onZoomChange = null,
+  onZoomCommit = null
+} = {}) {
+  if (!deskEl) return () => {};
+
+  let pinchActive = false;
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+  let pinchAnchorDocX = 0;
+  let pinchAnchorDocY = 0;
+  let pinchRafId = null;
+  let hudHideTimer = null;
+  let wheelCommitTimer = null;
+  let pendingPinchZoom = 1;
+  let pendingMidClientX = 0;
+  let pendingMidClientY = 0;
+
+  const clampZoom = (val) => Math.max(minZoom, Math.min(maxZoom, Number(Number(val).toFixed(2))));
+
+  const showHud = (zoomVal) => {
+    if (!hudEl) return;
+    if (hudHideTimer) clearTimeout(hudHideTimer);
+    hudEl.textContent = `${Math.round(zoomVal * 100)}%`;
+    hudEl.classList.remove('hidden');
+  };
+
+  const scheduleHideHud = () => {
+    if (!hudEl) return;
+    if (hudHideTimer) clearTimeout(hudHideTimer);
+    hudHideTimer = setTimeout(() => hudEl.classList.add('hidden'), 750);
+  };
+
+  const applyAnchoredZoom = (nextZoom, clientX, clientY, anchorX, anchorY) => {
+    if (typeof onZoomChange === 'function') onZoomChange(nextZoom);
+    const rect = deskEl.getBoundingClientRect();
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    deskEl.scrollLeft = Math.max(0, Math.round(anchorX * nextZoom - localX));
+    deskEl.scrollTop = Math.max(0, Math.round(anchorY * nextZoom - localY));
+    showHud(nextZoom);
+  };
+
+  const getTouchDist = (t1, t2) => Math.hypot((t2.clientX || 0) - (t1.clientX || 0), (t2.clientY || 0) - (t1.clientY || 0));
+
+  const onTouchStart = (e) => {
+    if (e.touches.length === 2) {
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = getTouchDist(t1, t2);
+      if (dist < 10) return;
+      const rect = deskEl.getBoundingClientRect();
+      const midX = ((t1.clientX + t2.clientX) / 2) - rect.left;
+      const midY = ((t1.clientY + t2.clientY) / 2) - rect.top;
+      pinchActive = true;
+      pinchStartDist = dist;
+      pinchStartZoom = Math.max(minZoom, Number(getZoom()) || 1);
+      pinchAnchorDocX = (deskEl.scrollLeft + midX) / pinchStartZoom;
+      pinchAnchorDocY = (deskEl.scrollTop + midY) / pinchStartZoom;
+      pendingPinchZoom = pinchStartZoom;
+      showHud(pinchStartZoom);
+    } else {
+      pinchActive = false;
+    }
+  };
+
+  const onTouchMove = (e) => {
+    if (!pinchActive || e.touches.length !== 2 || pinchStartDist < 10) return;
+    e.preventDefault();
+    const t1 = e.touches[0];
+    const t2 = e.touches[1];
+    const dist = getTouchDist(t1, t2);
+    const scaleFactor = dist / pinchStartDist;
+    pendingPinchZoom = clampZoom(pinchStartZoom * scaleFactor);
+    pendingMidClientX = (t1.clientX + t2.clientX) / 2;
+    pendingMidClientY = (t1.clientY + t2.clientY) / 2;
+
+    if (pinchRafId) return;
+    pinchRafId = requestAnimationFrame(() => {
+      pinchRafId = null;
+      if (!deskEl.isConnected) return;
+      applyAnchoredZoom(pendingPinchZoom, pendingMidClientX, pendingMidClientY, pinchAnchorDocX, pinchAnchorDocY);
+    });
+  };
+
+  const finishPinch = (e) => {
+    if (!pinchActive) return;
+    if (!e.touches || e.touches.length < 2) {
+      pinchActive = false;
+      const finalZoom = clampZoom(pendingPinchZoom);
+      if (typeof onZoomCommit === 'function') onZoomCommit(finalZoom);
+      scheduleHideHud();
+    }
+  };
+
+  const onWheel = (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const prevZoom = Math.max(minZoom, Number(getZoom()) || 1);
+    const rect = deskEl.getBoundingClientRect();
+    const localX = (e.clientX || rect.left + rect.width / 2) - rect.left;
+    const localY = (e.clientY || rect.top + rect.height / 2) - rect.top;
+    const anchorX = (deskEl.scrollLeft + localX) / prevZoom;
+    const anchorY = (deskEl.scrollTop + localY) / prevZoom;
+
+    const rawDelta = e.deltaY || 0;
+    if (!rawDelta) return;
+    const deltaStep = e.deltaMode === 1
+      ? 0.08 * Math.sign(rawDelta)
+      : Math.max(-0.14, Math.min(0.14, rawDelta * 0.0025));
+    const nextZoom = clampZoom(prevZoom - deltaStep);
+    if (nextZoom === prevZoom) {
+      showHud(nextZoom);
+      scheduleHideHud();
+      return;
+    }
+
+    applyAnchoredZoom(nextZoom, e.clientX || rect.left, e.clientY || rect.top, anchorX, anchorY);
+    if (wheelCommitTimer) clearTimeout(wheelCommitTimer);
+    wheelCommitTimer = setTimeout(() => {
+      if (typeof onZoomCommit === 'function') onZoomCommit(nextZoom);
+      scheduleHideHud();
+    }, 180);
+  };
+
+  deskEl.addEventListener('touchstart', onTouchStart, { passive: true });
+  deskEl.addEventListener('touchmove', onTouchMove, { passive: false });
+  deskEl.addEventListener('touchend', finishPinch, { passive: true });
+  deskEl.addEventListener('touchcancel', finishPinch, { passive: true });
+  deskEl.addEventListener('wheel', onWheel, { passive: false });
+
+  return () => {
+    deskEl.removeEventListener('touchstart', onTouchStart);
+    deskEl.removeEventListener('touchmove', onTouchMove);
+    deskEl.removeEventListener('touchend', finishPinch);
+    deskEl.removeEventListener('touchcancel', finishPinch);
+    deskEl.removeEventListener('wheel', onWheel);
+  };
+}
+
 export { STORAGE_KEYS };
