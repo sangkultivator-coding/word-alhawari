@@ -10,6 +10,7 @@ import {
   compressPdfToTargetBytes,
   uint8ArrayToBase64
 } from './fileCompressor.js';
+import { scoreSmartRecord } from '../utils/smartSearch.js';
 
 const ROMAN_MONTHS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
@@ -69,73 +70,19 @@ export function deriveDefaultTitleFromFilename(fileName = '') {
   return base || '';
 }
 
-function damerauLevenshteinLocal(a, b) {
-  const m = a.length;
-  const n = b.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
-        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + cost);
-      }
-    }
-  }
-  return dp[m][n];
-}
+const getIncomingSearchFields = (item = {}) => [
+  { value: item.namaSurat || '', weight: 4.5, isPrimary: true },
+  { value: item.kodeSurat || '', weight: 3.8, isPrimary: true },
+  { value: item.nomorSuratAsli || '', weight: 3.0 },
+  { value: item.pengirim || '', weight: 3.0, isPrimary: true },
+  { value: item.kategori || '', weight: 2.0 },
+  { value: item.catatan || '', weight: 1.5 },
+  { value: item.fileName || '', weight: 1.5 },
+  { value: `${item.tanggalSurat || ''} ${item.year || ''}`, weight: 1.2 }
+];
 
 export function scoreIncomingMatch(item = {}, query = '') {
-  const q = String(query || '').trim().toLowerCase();
-  if (!q) return 1;
-
-  const kode = String(item.kodeSurat || '').toLowerCase();
-  const nama = String(item.namaSurat || '').toLowerCase();
-  const nomorAsli = String(item.nomorSuratAsli || '').toLowerCase();
-  const pengirim = String(item.pengirim || '').toLowerCase();
-  const kategori = String(item.kategori || '').toLowerCase();
-  const catatan = String(item.catatan || '').toLowerCase();
-  const fileName = String(item.fileName || '').toLowerCase();
-  const combined = `${kode} ${nama} ${nomorAsli} ${pengirim} ${kategori} ${catatan} ${fileName}`;
-
-  if (combined.includes(q)) {
-    if (kode.includes(q) || nama.includes(q)) return 100;
-    return 82;
-  }
-
-  const tokens = q.split(/\s+/).filter(Boolean);
-  const words = combined.split(/[\s\/.,\-_()]+/).filter(Boolean);
-  let matched = 0;
-  let scoreSum = 0;
-
-  for (const tok of tokens) {
-    let best = 0;
-    for (const w of words) {
-      if (w.includes(tok)) {
-        best = 1;
-        break;
-      }
-      const maxLen = Math.max(tok.length, w.length);
-      if (maxLen >= 3) {
-        const dist = damerauLevenshteinLocal(tok, w);
-        const tol = tok.length <= 4 ? 1 : tok.length <= 8 ? 2 : 3;
-        if (dist <= tol) {
-          best = Math.max(best, 1 - dist / maxLen);
-        }
-      }
-    }
-    if (best >= 0.45) {
-      matched += 1;
-      scoreSum += best;
-    }
-  }
-
-  if (matched === 0) return 0;
-  return (matched / tokens.length) * 55 + scoreSum * 10;
+  return scoreSmartRecord(item, query, getIncomingSearchFields);
 }
 
 export function sortIncomingLetters(list = [], mode = 'newest') {

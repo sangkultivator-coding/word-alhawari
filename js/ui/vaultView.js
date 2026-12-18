@@ -32,6 +32,11 @@ import {
   mountMiniThumbLifecycle
 } from './documentThumbnailHelper.js';
 
+import {
+  damerauLevenshtein as _damerauLevenshtein,
+  smartSearchAndRank
+} from '../utils/smartSearch.js';
+
 const VAULT_VIEW_MODE_KEY = 'docbuilder_vault_view_mode';
 let currentSearchQuery = '';
 let currentCategoryFilter = 'all';
@@ -41,261 +46,22 @@ let currentVaultSort = 'master_first';
 let currentVaultViewMode = loadPersistedViewMode(VAULT_VIEW_MODE_KEY, 'card');
 let selectedVaultTargetMode = 'ask'; // 'ask' | 'smp' | 'smk'
 
-/**
- * Menghitung jarak Damerau-Levenshtein (mendukung salah ketik huruf, kurang/lebih huruf, dan huruf tertukar posisi seperti "surta" -> "surat")
- */
-export function damerauLevenshtein(a = '', b = '') {
-  const s = a.toLowerCase();
-  const t = b.toLowerCase();
-  const m = s.length;
-  const n = t.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-
-  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      const cost = s[i - 1] === t[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(
-        dp[i - 1][j] + 1,       // penghapusan
-        dp[i][j - 1] + 1,       // penyisipan
-        dp[i - 1][j - 1] + cost // substitusi
-      );
-      // Transposisi 2 huruf bersebelahan (contoh: "surta" <-> "surat", "undnagan" <-> "undangan")
-      if (i > 1 && j > 1 && s[i - 1] === t[j - 2] && s[i - 2] === t[j - 1]) {
-        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + cost);
-      }
-    }
-  }
-  return dp[m][n];
-}
+export const damerauLevenshtein = _damerauLevenshtein;
 
 /**
- * Kemiripan Bigram (Dice Coefficient) untuk menangani salah ketik di tengah kata panjang
- */
-function bigramSimilarity(a = '', b = '') {
-  const s1 = a.toLowerCase();
-  const s2 = b.toLowerCase();
-  if (s1 === s2) return 1;
-  if (s1.length < 2 || s2.length < 2) return 0;
-
-  const bg1 = new Map();
-  for (let i = 0; i < s1.length - 1; i++) {
-    const bg = s1.slice(i, i + 2);
-    bg1.set(bg, (bg1.get(bg) || 0) + 1);
-  }
-
-  let intersection = 0;
-  for (let i = 0; i < s2.length - 1; i++) {
-    const bg = s2.slice(i, i + 2);
-    const count = bg1.get(bg) || 0;
-    if (count > 0) {
-      bg1.set(bg, count - 1);
-      intersection++;
-    }
-  }
-  return (2 * intersection) / ((s1.length - 1) + (s2.length - 1));
-}
-
-/**
- * Mengecek apakah karakter-karakter query muncul berurutan (subsequence) seperti singkatan "ketrngn" -> "keterangan"
- */
-function subsequenceRatio(q = '', target = '') {
-  if (!q || !target || q.length > target.length) return 0;
-  if (q[0] !== target[0]) return 0; // huruf awal harus sama agar akurat
-  let qi = 0;
-  for (let ti = 0; ti < target.length && qi < q.length; ti++) {
-    if (q[qi] === target[ti]) qi++;
-  }
-  if (qi === q.length) {
-    return 0.65 + 0.35 * (q.length / target.length);
-  }
-  return 0;
-}
-
-function normalizeSearchText(str = '') {
-  return String(str || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
- * Menghitung skor kemiripan 1 kata kunci (token) terhadap sebuah teks target (mendukung typo)
- * Mengembalikan nilai 0.0 s/d 1.0
- */
-function scoreTokenAgainstText(token, normalizedFieldText, fieldWords) {
-  if (!token || !normalizedFieldText) return 0;
-
-  // 1. Sama persis dengan salah satu kata
-  for (const w of fieldWords) {
-    if (w === token) return 1.0;
-  }
-
-  // 2. Awalan kata (prefix) saat pengguna sedang mengetik (misal "und" -> "undangan")
-  for (const w of fieldWords) {
-    if (w.startsWith(token)) {
-      return 0.92 + 0.06 * (token.length / w.length);
-    }
-  }
-
-  // 3. Substring langsung di dalam kalimat/nomor
-  if (normalizedFieldText.includes(token)) {
-    return 0.85;
-  }
-
-  // Jika baru 1 huruf dan tidak cocok di mana pun, jangan paksa typo
-  if (token.length <= 1) return 0;
-
-  // 4. Toleransi Typo (Edit Distance, Prefix Edit Distance, Bigram, Subsequence)
-  let bestFuzzy = 0;
-  for (const w of fieldWords) {
-    if (!w) continue;
-
-    // Bandingkan terhadap kata utuh
-    const maxLen = Math.max(token.length, w.length);
-    const distFull = damerauLevenshtein(token, w);
-    const allowedErrors = token.length <= 3 ? 1 : token.length <= 6 ? 2 : 3;
-
-    if (distFull <= allowedErrors) {
-      const editSim = 1 - (distFull / maxLen);
-      if (editSim > bestFuzzy) bestFuzzy = editSim;
-    }
-
-    // Bandingkan terhadap potongan awal kata (jika pengguna mengetik setengah kata tapi typo, mis. "keterng" -> "keterangan")
-    if (w.length > token.length && token.length >= 3) {
-      const prefixW = w.slice(0, token.length);
-      const distPref = damerauLevenshtein(token, prefixW);
-      if (distPref <= (token.length <= 4 ? 1 : 2)) {
-        const prefSim = (1 - (distPref / token.length)) * 0.9;
-        if (prefSim > bestFuzzy) bestFuzzy = prefSim;
-      }
-    }
-
-    // Bigram & Subsequence (mis. "undngn" -> "undangan", "keterngn" -> "keterangan")
-    if (token.length >= 3 && w.length >= 3) {
-      const bgSim = bigramSimilarity(token, w);
-      if (bgSim >= 0.45 && bgSim * 0.92 > bestFuzzy) {
-        bestFuzzy = bgSim * 0.92;
-      }
-      const subSim = subsequenceRatio(token, w);
-      if (subSim >= 0.7 && subSim * 0.88 > bestFuzzy) {
-        bestFuzzy = subSim * 0.88;
-      }
-    }
-  }
-
-  return bestFuzzy >= 0.52 ? bestFuzzy : 0;
-}
-
-/**
- * Mencari dan mengurutkan daftar surat berdasarkan kemiripan tertinggi dengan nama surat / atribut lainnya
+ * Mencari dan mengurutkan daftar surat di Gudang Surat berdasarkan kemiripan cerdas (typo, fonetik ID, sinonim, frasa).
  */
 export function searchAndRankLetters(letters = [], rawQuery = '') {
-  const qNorm = normalizeSearchText(rawQuery);
-  if (!qNorm) {
-    return letters.map(item => ({ item, score: 100, isFuzzy: false }));
-  }
-
-  const qTokens = qNorm.split(' ').filter(Boolean);
-  const scoredResults = [];
-
-  for (const item of letters) {
-    const titleNorm = normalizeSearchText(item.title || '');
-    const perihalNorm = normalizeSearchText(item.perihal || '');
-    const nomorNorm = normalizeSearchText(item.nomorSurat || '');
-    const categoryNorm = normalizeSearchText(item.category || '');
-    const personNorm = normalizeSearchText(item.targetPerson || '');
-    const summaryNorm = normalizeSearchText(item.summary || '');
-
-    const fields = [
-      { text: titleNorm, words: titleNorm.split(' ').filter(Boolean), weight: 4.5, isName: true },
-      { text: perihalNorm, words: perihalNorm.split(' ').filter(Boolean), weight: 2.8, isName: true },
-      { text: categoryNorm, words: categoryNorm.split(' ').filter(Boolean), weight: 2.0, isName: false },
-      { text: nomorNorm, words: nomorNorm.split(' ').filter(Boolean), weight: 2.0, isName: false },
-      { text: personNorm, words: personNorm.split(' ').filter(Boolean), weight: 1.8, isName: false },
-      { text: summaryNorm, words: summaryNorm.split(' ').filter(Boolean), weight: 1.0, isName: false }
-    ];
-
-    let matchedTokens = 0;
-    let totalTokenScore = 0;
-    let exactSubstringHits = 0;
-
-    for (const qt of qTokens) {
-      let bestForToken = 0;
-      let isExactToken = false;
-
-      for (const f of fields) {
-        const sim = scoreTokenAgainstText(qt, f.text, f.words);
-        if (sim > 0) {
-          const weighted = sim * f.weight * 100;
-          if (weighted > bestForToken) {
-            bestForToken = weighted;
-          }
-          if (sim >= 0.85) {
-            isExactToken = true;
-          }
-        }
-      }
-
-      if (bestForToken > 0) {
-        matchedTokens++;
-        totalTokenScore += bestForToken;
-        if (isExactToken) exactSubstringHits++;
-      }
-    }
-
-    // Bonus kemiripan frasa utuh terhadap Nama Surat (Title) agar yang paling mendekati nama surat selalu di urutan #1
-    const fullTitleBg = bigramSimilarity(qNorm, titleNorm);
-    const fullPerihalBg = bigramSimilarity(qNorm, perihalNorm);
-    const phraseBonus = Math.max(fullTitleBg * 180, fullPerihalBg * 110);
-
-    if (matchedTokens > 0 || phraseBonus >= 55) {
-      const tokenCoverageRatio = matchedTokens / qTokens.length;
-      const finalScore = (totalTokenScore * (0.5 + 0.5 * tokenCoverageRatio)) + phraseBonus;
-
-      // Syarat lolos: minimal 1 kata cocok (atau kemiripan frasa nama surat cukup dekat)
-      if (tokenCoverageRatio >= 0.5 || phraseBonus >= 60 || qTokens.length === 1) {
-        scoredResults.push({
-          item,
-          score: Math.round(finalScore),
-          tokenCoverageRatio,
-          isFuzzy: exactSubstringHits < matchedTokens || matchedTokens === 0
-        });
-      }
-    }
-  }
-
-  // Jika pengguna salah ketik sangat berat sehingga belum ada yang lolos ambang normal,
-  // tampilkan surat yang namanya paling mendekati agar pencarian tetap lancar
-  if (scoredResults.length === 0 && qNorm.length >= 2) {
-    for (const item of letters) {
-      const titleNorm = normalizeSearchText(item.title || '');
-      const perihalNorm = normalizeSearchText(item.perihal || '');
-      const sim = Math.max(bigramSimilarity(qNorm, titleNorm), bigramSimilarity(qNorm, perihalNorm));
-      if (sim >= 0.22) {
-        scoredResults.push({
-          item,
-          score: Math.round(sim * 100),
-          tokenCoverageRatio: sim,
-          isFuzzy: true
-        });
-      }
-    }
-  }
-
-  scoredResults.sort((a, b) => {
-    if (b.tokenCoverageRatio !== a.tokenCoverageRatio) {
-      return b.tokenCoverageRatio - a.tokenCoverageRatio;
-    }
-    return b.score - a.score;
-  });
-
-  return scoredResults;
+  return smartSearchAndRank(letters, rawQuery, (item = {}) => [
+    { value: item.title || '', weight: 4.5, isPrimary: true },
+    { value: item.perihal || '', weight: 2.8, isPrimary: true },
+    { value: item.category || '', weight: 2.0 },
+    { value: item.nomorSurat || '', weight: 2.2 },
+    { value: item.targetPerson || '', weight: 1.9 },
+    { value: Array.isArray(item.tags) ? item.tags.join(' ') : (item.tags || ''), weight: 1.8 },
+    { value: item.unitId || item.targetUnitId || '', weight: 1.4 },
+    { value: item.summary || '', weight: 1.0 }
+  ]);
 }
 
 const V_SVG_LAYERS_30 = uiIcon('layers', 24);

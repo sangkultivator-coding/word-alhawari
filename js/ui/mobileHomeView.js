@@ -16,6 +16,7 @@ import {
   formatStorageCapacitySize,
   getGeneralDocTypeMeta
 } from '../letters/generalDocs.js';
+import { scoreSmartRecord } from '../utils/smartSearch.js';
 
 function escapeHtml(str = '') {
   return String(str || '')
@@ -83,15 +84,23 @@ function collectRecentFeed({ generalDocs = [], outgoing = [] }) {
 }
 
 function searchAllWorkspaceItems(query, { generalDocs = [], outgoing = [], incoming = [], vault = [] }) {
-  const q = String(query || '').trim().toLowerCase();
+  const q = String(query || '').trim();
   if (!q) return [];
-  const hits = [];
+  const scoredHits = [];
 
   for (const d of generalDocs) {
-    const text = `${d.judul || ''} ${d.fileName || ''} ${d.folder || ''} ${d.kodeDokumen || ''} ${d.kategori || ''}`.toLowerCase();
-    if (text.includes(q)) {
+    const score = scoreSmartRecord(d, q, item => [
+      { value: item.judul || '', weight: 4.5, isPrimary: true },
+      { value: item.fileName || '', weight: 3.4, isPrimary: true },
+      { value: item.folder || '', weight: 2.6 },
+      { value: item.kodeDokumen || '', weight: 3.0 },
+      { value: item.kategori || '', weight: 2.0 },
+      { value: Array.isArray(item.tags) ? item.tags.join(' ') : (item.tags || ''), weight: 1.8 }
+    ]);
+    if (score > 0) {
       const meta = getGeneralDocTypeMeta(d.fileKind, d.fileName);
-      hits.push({
+      scoredHits.push({
+        score,
         tab: 'doc-vault',
         title: d.judul || d.fileName,
         sub: `Gudang File${d.folder ? ` • ${d.folder}` : ''} • ${formatGeneralDocSize(d.fileSizeBytes)}`,
@@ -101,9 +110,16 @@ function searchAllWorkspaceItems(query, { generalDocs = [], outgoing = [], incom
     }
   }
   for (const o of outgoing) {
-    const text = `${o.title || ''} ${o.perihal || ''} ${o.nomorSurat || ''} ${o.recipientName || o.recipient || ''}`.toLowerCase();
-    if (text.includes(q)) {
-      hits.push({
+    const score = scoreSmartRecord(o, q, item => [
+      { value: item.title || '', weight: 4.5, isPrimary: true },
+      { value: item.recipientName || item.recipient || '', weight: 4.2, isPrimary: true },
+      { value: item.perihal || '', weight: 2.8, isPrimary: true },
+      { value: item.nomorSurat || '', weight: 3.0 },
+      { value: item.typeCode || '', weight: 1.8 }
+    ]);
+    if (score > 0) {
+      scoredHits.push({
+        score,
         tab: 'outgoing',
         title: o.title || o.nomorSurat || 'Surat Keluar',
         sub: `Surat Keluar • ${o.nomorSurat || '-'}`,
@@ -113,9 +129,16 @@ function searchAllWorkspaceItems(query, { generalDocs = [], outgoing = [], incom
     }
   }
   for (const inc of incoming) {
-    const text = `${inc.namaSurat || ''} ${inc.pengirim || ''} ${inc.kodeSurat || ''}`.toLowerCase();
-    if (text.includes(q)) {
-      hits.push({
+    const score = scoreSmartRecord(inc, q, item => [
+      { value: item.namaSurat || '', weight: 4.5, isPrimary: true },
+      { value: item.pengirim || '', weight: 3.2, isPrimary: true },
+      { value: item.kodeSurat || '', weight: 3.4 },
+      { value: item.nomorSuratAsli || '', weight: 2.5 },
+      { value: item.kategori || '', weight: 1.8 }
+    ]);
+    if (score > 0) {
+      scoredHits.push({
+        score,
         tab: 'incoming',
         title: inc.namaSurat || 'Surat Masuk',
         sub: `Surat Masuk • ${inc.pengirim || '-'}`,
@@ -126,9 +149,15 @@ function searchAllWorkspaceItems(query, { generalDocs = [], outgoing = [], incom
   }
   for (const v of vault) {
     const vTitle = v.title || v.name || 'Template Surat';
-    const text = `${vTitle} ${v.category || ''}`.toLowerCase();
-    if (text.includes(q)) {
-      hits.push({
+    const score = scoreSmartRecord(v, q, item => [
+      { value: item.title || item.name || '', weight: 4.5, isPrimary: true },
+      { value: item.perihal || '', weight: 2.6, isPrimary: true },
+      { value: item.category || '', weight: 2.0 },
+      { value: item.nomorSurat || '', weight: 1.8 }
+    ]);
+    if (score > 0) {
+      scoredHits.push({
+        score,
         tab: 'vault',
         title: vTitle,
         sub: `Gudang Surat • ${v.category || 'Template'}`,
@@ -137,7 +166,8 @@ function searchAllWorkspaceItems(query, { generalDocs = [], outgoing = [], incom
       });
     }
   }
-  return hits.slice(0, 6);
+  scoredHits.sort((a, b) => b.score - a.score);
+  return scoredHits.slice(0, 6);
 }
 
 export function renderMobileHomeView(container, { onNavigateTab, onOpenMenuSheet } = {}) {

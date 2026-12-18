@@ -11,6 +11,7 @@ import {
   applyStaffMatchesToAiResult,
   formatStaffDirectoryForPrompt
 } from '../letters/staffDirectory.js';
+import { smartSearchAndRank } from '../utils/smartSearch.js';
 
 export const CHAT_FOLDERS = Object.freeze({
   ALL: 'all',
@@ -196,9 +197,15 @@ export function filterChatSessions(sessions = [], { folder = CHAT_FOLDERS.ALL, q
   });
 
   if (q) {
-    filtered = filtered.filter((s) => {
-      if ((s.title || '').toLowerCase().includes(q)) return true;
-      return (s.messages || []).some(m => (m.text || '').toLowerCase().includes(q));
+    const ranked = smartSearchAndRank(filtered, q, (s) => [
+      { value: s.title || '', weight: 4.5, isPrimary: true },
+      { value: (s.messages || []).map(m => m?.text || '').join(' '), weight: 2.0 }
+    ], { enableSevereFallback: false });
+    return ranked.map(x => x.item).sort((a, b) => {
+      if (folder !== CHAT_FOLDERS.TRASH && folder !== CHAT_FOLDERS.ARCHIVED) {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      }
+      return 0;
     });
   }
 

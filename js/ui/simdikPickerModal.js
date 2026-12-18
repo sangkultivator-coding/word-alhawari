@@ -17,6 +17,7 @@ import { suratKeteranganTemplate } from '../letters/templates/suratKeterangan.js
 import { buildSuratTugasSppdDocModel } from '../letters/templates/suratTugasSppd.js';
 import { showToast } from './notification.js';
 import { uiIcon } from './icons.js';
+import { smartSearchAndRank } from '../utils/smartSearch.js';
 
 function esc(val) {
   const d = document.createElement('div');
@@ -130,12 +131,16 @@ export function openSimdikPickerModal({
 
   const renderModal = () => {
     const activeRombels = stateModal.rombels.filter(r => r.isActiveSemester);
-    const filteredTeachers = stateModal.teachers.filter((t) => {
-      if (t.isTechnicalAccount) return false;
-      const q = stateModal.qTeacher.trim().toLowerCase();
-      if (!q) return true;
-      return `${t.name} ${t.nip || ''} ${t.jabatan || ''} ${t.homeroomClass || ''}`.toLowerCase().includes(q);
-    });
+    const visibleTeachers = stateModal.teachers.filter(t => !t.isTechnicalAccount);
+    const qTeacherTrim = stateModal.qTeacher.trim();
+    const filteredTeachers = qTeacherTrim
+      ? smartSearchAndRank(visibleTeachers, qTeacherTrim, t => [
+          { value: t.name || '', weight: 4.5, isPrimary: true },
+          { value: t.jabatan || '', weight: 2.6 },
+          { value: t.homeroomClass || '', weight: 2.2 },
+          { value: t.nip || '', weight: 2.5 }
+        ]).map(x => x.item)
+      : visibleTeachers;
 
     overlay.innerHTML = `
       <div class="modal-card" style="max-width:780px;width:95%;max-height:88vh;display:flex;flex-direction:column;padding:18px 20px;">

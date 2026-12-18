@@ -14,6 +14,7 @@ import { store } from '../state.js';
 import { uiIcon } from './icons.js';
 import { showToast } from './notification.js';
 import { renderDocx } from '../docx/render.js';
+import { smartSearchAndRank, matchesSmartQuery } from '../utils/smartSearch.js';
 import { prepareDocModelForDocxExport } from '../letters/imageMedia.js';
 import { exportPaperSheetsToPdf, exportBatchDocModelsToVectorPdf } from '../utils/pdfExport.js';
 import { attachInteractiveImages, attachInteractiveSignatureElements } from './imageCanvasHelper.js';
@@ -773,11 +774,11 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
       list = list.filter(r => String(r?.[unitCol] || '').trim().toUpperCase() === session.filterUnit.toUpperCase());
     }
     if (q) {
-      list = list.filter(row =>
+      list = smartSearchAndRank(list, q, row =>
         Object.entries(row)
           .filter(([k]) => !k.startsWith('_'))
-          .some(([, v]) => String(v || '').toLowerCase().includes(q))
-      );
+          .map(([, v], idx) => ({ value: String(v ?? ''), weight: idx < 3 ? 3.0 : 1.5, isPrimary: idx < 2 }))
+      , { enableSevereFallback: false }).map(x => x.item);
     }
     if (session.sortByCol && (sheet.headers || []).includes(session.sortByCol)) {
       const col = session.sortByCol;
@@ -1733,11 +1734,15 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
 
     let searchQ = '';
     const drawList = () => {
-      const q = searchQ.trim().toLowerCase();
-      const filtered = vault.filter(item => {
-        if (!q) return true;
-        return `${item.title || ''} ${item.category || ''} ${item.perihal || ''} ${item.targetPerson || ''}`.toLowerCase().includes(q);
-      });
+      const q = searchQ.trim();
+      const filtered = !q
+        ? vault
+        : smartSearchAndRank(vault, q, item => [
+            { value: item.title || '', weight: 4.5, isPrimary: true },
+            { value: item.perihal || '', weight: 2.8, isPrimary: true },
+            { value: item.category || '', weight: 2.0 },
+            { value: item.targetPerson || '', weight: 1.8 }
+          ]).map(x => x.item);
       const listEl = overlay.querySelector('#mm-vp-list');
       if (!listEl) return;
       if (filtered.length === 0) {
@@ -1882,11 +1887,12 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
         `;
       }
 
-      const q = modalSearch.trim().toLowerCase();
-      const rows = records.filter(r => {
-        if (!q) return true;
-        return headers.some(h => String(r?.[h] ?? '').toLowerCase().includes(q));
-      });
+      const q = modalSearch.trim();
+      const rows = !q
+        ? records
+        : smartSearchAndRank(records, q, r =>
+            headers.map((h, idx) => ({ value: String(r?.[h] ?? ''), weight: idx < 3 ? 3.0 : 1.5, isPrimary: idx < 2 }))
+          , { enableSevereFallback: false }).map(x => x.item);
       const selectedCount = records.filter(r => r._included !== false).length;
       const countEl = overlay.querySelector('#mm-fg-count');
       if (countEl) countEl.textContent = `Sheet "${sheet.name}": ${selectedCount} dipilih dari ${records.length} baris (${headers.length} kolom)`;
@@ -2620,10 +2626,13 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
         </div>
       `;
     } else if (active === 'field') {
-      const fq = String(session.fieldSearchQuery || '').trim().toLowerCase();
-      const filteredMaps = (session.fieldMappings || []).filter(m =>
-        !fq || m.placeholder.toLowerCase().includes(fq) || (m.column || '').toLowerCase().includes(fq)
-      );
+      const fq = String(session.fieldSearchQuery || '').trim();
+      const filteredMaps = !fq
+        ? (session.fieldMappings || [])
+        : smartSearchAndRank(session.fieldMappings || [], fq, m => [
+            { value: m.placeholder || '', weight: 3.5, isPrimary: true },
+            { value: m.column || '', weight: 3.0, isPrimary: true }
+          ], { enableSevereFallback: false }).map(x => x.item);
       bodyHtml = `
         <div class="mm-insp-group">
           <div class="mm-insp-label">Status Validasi Variabel</div>
@@ -4657,11 +4666,11 @@ export function renderMailMergeView(container, { onNavigateTab = null } = {}) {
       }
     });
     container.querySelector('#mm-fp-search')?.addEventListener('input', (e) => {
-      const q = e.target.value.trim().toLowerCase();
+      const q = e.target.value.trim();
       container.querySelectorAll('#mm-fp-body .mm-fp-cat').forEach(catEl => {
         let visibleCount = 0;
         catEl.querySelectorAll('[data-fp-label]').forEach(chip => {
-          const match = !q || chip.dataset.fpLabel.includes(q);
+          const match = !q || matchesSmartQuery(chip.dataset.fpLabel || '', q) > 0;
           chip.style.display = match ? '' : 'none';
           if (match) visibleCount++;
         });

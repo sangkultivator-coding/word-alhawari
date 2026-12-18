@@ -52,7 +52,7 @@ import {
   measureQrDomAnchor
 } from './qrFloatingHelper.js';
 import { renderQrVerificationView } from './verifyView.js';
-import { damerauLevenshtein } from './vaultView.js';
+import { smartSearchAndRank, matchesSmartQuery } from '../utils/smartSearch.js';
 import {
   canApproveOrRejectAcc,
   canDeleteOutgoingItem,
@@ -126,55 +126,15 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
-/**
- * Pencarian typo-tolerant untuk Surat Keluar (berdasarkan atas nama seseorang, judul surat, nomor surat, perihal)
- */
-function scoreOutgoingMatch(item, query) {
-  const q = String(query || '').trim().toLowerCase();
-  if (!q) return 1;
-
-  const recipient = (item.recipientName || '').toLowerCase();
-  const title = (item.title || '').toLowerCase();
-  const nomor = (item.nomorSurat || '').toLowerCase();
-  const perihal = (item.perihal || '').toLowerCase();
-  const combined = `${recipient} ${title} ${nomor} ${perihal}`;
-
-  if (combined.includes(q)) {
-    if (recipient.includes(q) || title.includes(q)) return 100;
-    return 80;
-  }
-
-  const tokens = q.split(/\s+/).filter(Boolean);
-  const words = combined.split(/[\s\/.,\-_()]+/).filter(Boolean);
-
-  let matchedTokens = 0;
-  let totalScore = 0;
-
-  for (const tok of tokens) {
-    let bestTokScore = 0;
-    for (const w of words) {
-      if (w.includes(tok)) {
-        bestTokScore = Math.max(bestTokScore, 1.0);
-        break;
-      }
-      const maxLen = Math.max(tok.length, w.length);
-      if (maxLen >= 3) {
-        const dist = damerauLevenshtein(tok, w);
-        const tol = tok.length <= 4 ? 1 : tok.length <= 8 ? 2 : 3;
-        if (dist <= tol) {
-          bestTokScore = Math.max(bestTokScore, 1 - dist / maxLen);
-        }
-      }
-    }
-    if (bestTokScore >= 0.45) {
-      matchedTokens++;
-      totalScore += bestTokScore;
-    }
-  }
-
-  if (matchedTokens === 0) return 0;
-  return (matchedTokens / tokens.length) * 50 + totalScore * 10;
-}
+const getOutgoingSearchFields = (item = {}) => [
+  { value: item.recipientName || '', weight: 4.5, isPrimary: true },
+  { value: item.title || '', weight: 4.2, isPrimary: true },
+  { value: item.nomorSurat || '', weight: 3.0 },
+  { value: item.perihal || '', weight: 2.6, isPrimary: true },
+  { value: item.typeCode || '', weight: 2.0 },
+  { value: item.signerName || '', weight: 1.6 },
+  { value: `${item.unitId || ''} ${item.tanggalSurat || ''} ${item.summary || ''}`, weight: 1.2 }
+];
 
 function getFilteredAndSortedOutgoing() {
   const list = store.getOutgoingLetters();
@@ -186,26 +146,21 @@ function getFilteredAndSortedOutgoing() {
     getDateValue: (item) => item.tanggalSurat || item.recordedAt
   });
 
-  let filtered = periodFiltered.filter(item => {
+  const baseFiltered = periodFiltered.filter(item => {
     if (outgoingTypeFilter !== 'all' && (item.typeCode || '').toUpperCase() !== outgoingTypeFilter) {
       return false;
     }
     if (outgoingUnitFilter !== 'all' && resolveOutgoingUnitId(item) !== outgoingUnitFilter) {
       return false;
     }
-    if (!q) return true;
-    return scoreOutgoingMatch(item, q) > 0;
+    return true;
   });
 
   if (q) {
-    filtered = filtered
-      .map(item => ({ item, score: scoreOutgoingMatch(item, q) }))
-      .sort((a, b) => b.score - a.score)
-      .map(x => x.item);
-    return filtered;
+    return smartSearchAndRank(baseFiltered, q, getOutgoingSearchFields).map(x => x.item);
   }
 
-  return [...filtered].sort((a, b) => {
+  return [...baseFiltered].sort((a, b) => {
     if (outgoingSortMode === 'seq_asc') {
       const yDiff = Number(a.year || 0) - Number(b.year || 0);
       return yDiff !== 0 ? yDiff : (Number(a.sequenceNumber) || 0) - (Number(b.sequenceNumber) || 0);
@@ -1851,12 +1806,36 @@ function bindOutgoingRowActions(container) {
               };
 
               if (getStoredAuthToken()) {
-                const cloudQrRes = await updateOutgoingQrPlacementCloud(
+                let cloudQrRes = await updateOutgoingQrPlacementCloud(
                   item.id,
                   finalPlacement,
                   resolveOutgoingUnitId(item),
                   updatedSmartSnap ? { smartPagesSnapshot: updatedSmartSnap } : {}
                 );
+                if (!cloudQrRes?.ok && cloudQrRes?.status === 404) {
+                  let fallbackVerPayload = null;
+                  if ((updatedItem.verificationStatus === 'sah' || updatedItem.isVerifiedSah) && updatedItem.verificationId) {
+                    fallbackVerPayload = buildVerificationPayload({
+                      entry: {
+                        ...updatedItem,
+                        verificationId: updatedItem.verificationId,
+                        manageToken: updatedItem.manageToken,
+                        verificationUrl: updatedItem.verificationUrl
+                      },
+                      school: schoolEff,
+                      signerRole: updatedItem.signerRole || 'kepala_sekolah'
+                    });
+                  }
+                  cloudQrRes = await recordOutgoingCloud({
+                    authorizeSah: false,
+                    signerRole: updatedItem.signerRole || 'kepala_sekolah',
+                    ...(fallbackVerPayload ? { verificationPayload: fallbackVerPayload } : {}),
+                    entry: {
+                      ...updatedItem,
+                      documentSnapshot: nextDocSnap || updatedItem.documentSnapshot || null
+                    }
+                  }, resolveOutgoingUnitId(updatedItem));
+                }
                 if (!cloudQrRes?.ok) {
                   throw new Error(cloudQrRes?.error || 'Gagal menyimpan tata letak ke server.');
                 }
@@ -2461,10 +2440,10 @@ function openOutgoingQrModal(initialItem, container) {
       }
 
       body.querySelector('#mm-qr-filter-input')?.addEventListener('input', (ev) => {
-        const q = String(ev.target.value || '').trim().toLowerCase();
+        const q = String(ev.target.value || '').trim();
         body.querySelectorAll('.mm-ver-row-item').forEach((rowEl) => {
           const hay = rowEl.dataset.search || '';
-          rowEl.style.display = (!q || hay.includes(q)) ? 'flex' : 'none';
+          rowEl.style.display = (!q || matchesSmartQuery(hay, q) > 0) ? 'flex' : 'none';
         });
       });
 
@@ -3072,14 +3051,14 @@ export async function openMailMergeOutgoingExportModal(rawItem) {
   overlay.style.zIndex = '10085';
 
   const renderGroupRows = (query = '') => {
-    const q = String(query || '').trim().toLowerCase();
+    const q = String(query || '').trim();
     const filtered = !q
       ? groups
-      : groups.filter(g =>
-          g.recipientName.toLowerCase().includes(q) ||
-          g.nomorSurat.toLowerCase().includes(q) ||
-          g.fileBase.toLowerCase().includes(q)
-        );
+      : smartSearchAndRank(groups, q, g => [
+          { value: g.recipientName || '', weight: 4.5, isPrimary: true },
+          { value: g.nomorSurat || '', weight: 3.0 },
+          { value: g.fileBase || '', weight: 2.0 }
+        ]).map(x => x.item);
     if (filtered.length === 0) {
       return '<div style="padding:18px;text-align:center;color:#64748b;font-size:12.5px;">Tidak ada penerima yang cocok.</div>';
     }

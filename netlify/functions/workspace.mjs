@@ -947,16 +947,19 @@ async function decodeIncomingLetterVaultFromBody(unitId, body = {}, wsStore = nu
 }
 
 async function findOutgoingItemWithUnit(wsStore, user, fallbackUnitId, itemId) {
+  const cleanId = String(itemId || '').trim();
+  const matchPredicate = (i) => i && (i.id === cleanId || (i.verificationId && i.verificationId === cleanId));
   const list = (await getUnitBlob(wsStore, fallbackUnitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' })) || [];
-  const direct = list.find(i => i.id === itemId);
+  const direct = list.find(matchPredicate);
   if (direct) {
     return { target: direct, targetUnitId: fallbackUnitId, list };
   }
-  if (fallbackUnitId === 'smk' && normalizeUserUnitScope(user?.unitId, user?.role) === 'all') {
-    const smpList = (await getUnitBlob(wsStore, 'smp', BLOB_KEYS.OUTGOING_LIST, { type: 'json' })) || [];
-    const smpMatch = smpList.find(i => i.id === itemId);
-    if (smpMatch) {
-      return { target: smpMatch, targetUnitId: 'smp', list: smpList };
+  if (normalizeUserUnitScope(user?.unitId, user?.role) === 'all') {
+    const otherUnit = fallbackUnitId === 'smp' ? 'smk' : 'smp';
+    const otherList = (await getUnitBlob(wsStore, otherUnit, BLOB_KEYS.OUTGOING_LIST, { type: 'json' })) || [];
+    const otherMatch = otherList.find(matchPredicate);
+    if (otherMatch) {
+      return { target: otherMatch, targetUnitId: otherUnit, list: otherList };
     }
   }
   return { target: null, targetUnitId: fallbackUnitId, list };
@@ -1487,7 +1490,7 @@ async function handleUpdateOutgoingQr(user, unitId, body, wsStore) {
     smartPagesSnapshot: nextSmartSnap,
     ...(nextSnapDoc ? { documentSnapshot: nextSnapDoc } : {})
   };
-  const nextList = sortOutgoingList(existingList.map(i => (i.id === itemId ? updatedItem : i)));
+  const nextList = sortOutgoingList(existingList.map(i => (i.id === target.id ? updatedItem : i)));
   await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
   const syncMeta = await bumpSyncMeta(wsStore, 'outgoing_qr_updated', nextList, targetUnitId);
   return jsonResponse({
@@ -1495,6 +1498,185 @@ async function handleUpdateOutgoingQr(user, unitId, body, wsStore) {
     unitId: targetUnitId,
     item: updatedItem,
     syncRev: syncMeta.rev
+  }, 200);
+}
+
+async function handleUpdateOutgoingFromEditor(user, unitId, body, wsStore, verifyStore, env, fetchImpl) {
+  const itemId = String(body.outgoingId || body.entry?.id || '').trim();
+  const entry = body.entry && typeof body.entry === 'object' ? body.entry : {};
+  if (!itemId) {
+    return jsonResponse({ ok: false, error: 'Parameter outgoingId wajib diisi.' }, 400);
+  }
+  const { target, targetUnitId, list: existingList } = await findOutgoingItemWithUnit(wsStore, user, unitId, itemId);
+  if (!target) {
+    return jsonResponse({ ok: false, error: 'Catatan Surat Keluar tidak ditemukan.' }, 404);
+  }
+
+  const resolvedPermissions = targetUnitId === unitId ? await getEffectivePermissions(wsStore, unitId) : await getEffectivePermissions(wsStore, targetUnitId);
+  const requestedRole = String(body.signerRole || entry.signerRole || target.signerRole || 'kepala_sekolah').trim();
+  const roleCheck = canUserUseSignerRole(user, resolvedPermissions, requestedRole);
+  const canEditOwnDraft = user.role === 'admin' || user.username === target.recordedBy || user.username === target.authorizedBy;
+  if (target.isVerifiedSah && !roleCheck.allowed && !canEditOwnDraft) {
+    return jsonResponse({ ok: false, error: roleCheck.reason || 'Anda tidak memiliki izin memperbarui arsip Surat Keluar ini.' }, 403);
+  }
+
+  const defaults = getUnitDefaultsSnapshot(targetUnitId);
+  const nowIso = new Date().toISOString();
+  const cleanEntry = { ...entry };
+  const resolvedDocSnap = cleanEntry.documentSnapshot || cleanEntry.document || target.documentSnapshot || null;
+  delete cleanEntry.document;
+  const resolvedQrPlacement = (cleanEntry.qrPlacement && typeof cleanEntry.qrPlacement === 'object')
+    ? cleanEntry.qrPlacement
+    : (resolvedDocSnap?.qrPlacement && typeof resolvedDocSnap.qrPlacement === 'object' ? resolvedDocSnap.qrPlacement : target.qrPlacement || null);
+
+  let resolvedSnapshot = null;
+  try {
+    resolvedSnapshot = await decodeOutgoingSmartSnapshotFromEntry(targetUnitId, entry, wsStore);
+  } catch (snapErr) {
+    return jsonResponse({ ok: false, error: `Gagal memproses lampiran halaman surat: ${snapErr?.message || 'corrupt snapshot'}` }, 400);
+  }
+
+  let resolvedPdfB64 = '';
+  try {
+    resolvedPdfB64 = await resolveIncomingBase64FromBodyOrChunks(targetUnitId, {
+      fileBase64: body.pdfBase64,
+      uploadId: body.pdfUploadId,
+      totalChunks: body.pdfTotalChunks
+    }, wsStore);
+  } catch (pdfErr) {
+    return jsonResponse({ ok: false, error: `Gagal memproses arsip PDF: ${pdfErr?.message || 'corrupt pdf'}` }, 400);
+  }
+
+  let nextSmartSnap = target.smartPagesSnapshot || null;
+  let nextHasExternalSnap = Boolean(target.hasExternalSnapshot);
+  if (resolvedSnapshot) {
+    const snapSize = JSON.stringify(resolvedSnapshot).length;
+    if (nextHasExternalSnap || snapSize > 80_000) {
+      await setUnitBlob(wsStore, targetUnitId, `${BLOB_KEYS.OUTGOING_SNAPSHOT_PREFIX}${target.id}`, resolvedSnapshot);
+      nextSmartSnap = null;
+      nextHasExternalSnap = true;
+    } else {
+      nextSmartSnap = resolvedSnapshot;
+    }
+  }
+
+  const pdfMeta = body.archivedPdfMeta && typeof body.archivedPdfMeta === 'object' ? body.archivedPdfMeta : {};
+  if (resolvedPdfB64) {
+    await setUnitBlob(wsStore, targetUnitId, `${BLOB_KEYS.OUTGOING_PDF_PREFIX}${target.id}`, {
+      pdfBase64: resolvedPdfB64,
+      fileName: String(pdfMeta.fileName || target.archivedPdfFileName || `${target.id}.pdf`).slice(0, 180),
+      pageCount: Number(pdfMeta.pageCount || target.archivedPdfPageCount) || 1,
+      sizeBytes: Number(pdfMeta.sizeBytes || target.archivedPdfSizeBytes) || 0,
+      updatedAt: nowIso
+    });
+  }
+
+  const nextNomor = String(cleanEntry.nomorSurat || target.nomorSurat || '').trim() || target.nomorSurat;
+  const nextTitle = String(cleanEntry.title || target.title || '').trim() || target.title;
+  const nextPerihal = String(cleanEntry.perihal || target.perihal || nextTitle).trim();
+  const nextRecipient = String(cleanEntry.recipientName || target.recipientName || '').trim() || target.recipientName;
+  const nextTanggal = String(cleanEntry.tanggalSurat || target.tanggalSurat || '').trim() || target.tanggalSurat;
+  const nextTypeCode = String(cleanEntry.typeCode || target.typeCode || '').trim().toUpperCase() || target.typeCode;
+
+  const updatedItem = {
+    ...target,
+    title: nextTitle,
+    perihal: nextPerihal,
+    recipientName: nextRecipient,
+    tanggalSurat: nextTanggal,
+    nomorSurat: nextNomor,
+    typeCode: nextTypeCode,
+    signerName: cleanEntry.signerName || target.signerName,
+    summary: cleanEntry.summary ?? target.summary,
+    archiveFormat: (body.archiveFormat === 'pdf' || resolvedPdfB64) ? 'pdf' : (target.archiveFormat || 'docx'),
+    hasArchivedPdf: Boolean(resolvedPdfB64 || target.hasArchivedPdf),
+    ...(resolvedPdfB64 ? {
+      archivedPdfFileName: String(pdfMeta.fileName || target.archivedPdfFileName || `${target.id}.pdf`).slice(0, 180),
+      archivedPdfPageCount: Number(pdfMeta.pageCount || target.archivedPdfPageCount) || 1,
+      archivedPdfSizeBytes: Number(pdfMeta.sizeBytes || target.archivedPdfSizeBytes) || 0
+    } : {}),
+    documentSnapshot: resolvedDocSnap && resolvedQrPlacement
+      ? { ...resolvedDocSnap, qrPlacement: resolvedQrPlacement }
+      : resolvedDocSnap,
+    ...(resolvedQrPlacement ? { qrPlacement: resolvedQrPlacement, qrPlacementUpdatedAt: nowIso } : {}),
+    hasExternalSnapshot: nextHasExternalSnap,
+    smartPagesSnapshot: nextSmartSnap,
+    snapshotPageCount: resolvedSnapshot?.pages?.length || Number(target.snapshotPageCount) || 1,
+    updatedFromEditorAt: nowIso,
+    updatedFromEditorBy: user.username
+  };
+
+  const nextList = sortOutgoingList(existingList.map(i => (i.id === target.id ? updatedItem : i)));
+  await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, nextList);
+  let syncMeta = await bumpSyncMeta(wsStore, 'outgoing_editor_updated', nextList, targetUnitId);
+
+  if (target.verificationId && verifyStore) {
+    try {
+      const verRec = await verifyStore.get(target.verificationId, { type: 'json' });
+      if (verRec) {
+        const nextVerRec = {
+          ...verRec,
+          title: nextTitle,
+          perihal: nextPerihal,
+          recipientName: nextRecipient,
+          tanggalSurat: nextTanggal,
+          nomorSurat: nextNomor,
+          typeCode: nextTypeCode,
+          updatedAt: nowIso
+        };
+        if (Array.isArray(nextVerRec.details)) {
+          nextVerRec.details = nextVerRec.details.map(d => {
+            if (d?.label === 'Nomor Surat Resmi') return { ...d, value: nextNomor };
+            if (d?.label === 'Atas Nama / Penerima') return { ...d, value: nextRecipient };
+            if (d?.label === 'Tanggal Surat') return { ...d, value: nextTanggal };
+            if (d?.label === 'Perihal / Keperluan') return { ...d, value: nextPerihal };
+            return d;
+          });
+        }
+        try {
+          const hmacSecret = await resolveServerHmacSecret(wsStore, env);
+          const seal = computeVerificationSeal(nextVerRec, hmacSecret);
+          nextVerRec.docFingerprint = seal.docFingerprint;
+          if (seal.signatureMac) nextVerRec.signatureMac = seal.signatureMac;
+        } catch {}
+        await verifyStore.setJSON(target.verificationId, nextVerRec);
+      }
+    } catch {}
+  }
+
+  let gasRes = { ok: false, error: '' };
+  if (body.docxBase64 || resolvedPdfB64) {
+    const gasItemPayload = nextHasExternalSnap
+      ? { ...updatedItem, smartPagesSnapshot: null, documentSnapshot: null }
+      : updatedItem;
+    gasRes = await callGasBridge(wsStore, env, 'archive_outgoing', {
+      unitId: targetUnitId,
+      schoolName: defaults.schoolProfile.schoolName,
+      item: gasItemPayload,
+      docxBase64: body.docxBase64 || '',
+      pdfBase64: resolvedPdfB64 || '',
+      actorUsername: user.username
+    }, fetchImpl, { timeoutMs: 5000 });
+    if (gasRes.ok && gasRes.data) {
+      updatedItem.driveSynced = true;
+      updatedItem.driveDocxFileId = gasRes.data.driveDocxFileId || updatedItem.driveDocxFileId || '';
+      updatedItem.driveDocxUrl = gasRes.data.driveDocxUrl || updatedItem.driveDocxUrl || '';
+      updatedItem.drivePdfFileId = gasRes.data.drivePdfFileId || updatedItem.drivePdfFileId || '';
+      updatedItem.drivePdfUrl = gasRes.data.drivePdfUrl || updatedItem.drivePdfUrl || '';
+      updatedItem.driveJsonFileId = gasRes.data.driveJsonFileId || updatedItem.driveJsonFileId || '';
+      updatedItem.driveJsonUrl = gasRes.data.driveJsonUrl || updatedItem.driveJsonUrl || '';
+      const syncedList = sortOutgoingList(nextList.map(i => (i.id === target.id ? updatedItem : i)));
+      await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, syncedList);
+      syncMeta = await bumpSyncMeta(wsStore, 'outgoing_drive_synced', syncedList, targetUnitId);
+    }
+  }
+
+  return jsonResponse({
+    ok: true,
+    unitId: targetUnitId,
+    item: updatedItem,
+    syncRev: syncMeta.rev,
+    driveSync: gasRes
   }, 200);
 }
 
@@ -4122,6 +4304,8 @@ export async function handleWorkspaceRequest(req, options = {}) {
         return handleRevokeOutgoing(user, unitId, body, wsStore, verifyStore, env, fetchImpl);
       case 'update_outgoing_qr':
         return handleUpdateOutgoingQr(user, unitId, body, wsStore);
+      case 'update_outgoing_from_editor':
+        return handleUpdateOutgoingFromEditor(user, unitId, body, wsStore, verifyStore, env, fetchImpl);
       case 'replace_outgoing_qr':
         return handleReplaceOutgoingQr(user, unitId, body, wsStore, verifyStore, env, fetchImpl);
       case 'save_outgoing_pdf':

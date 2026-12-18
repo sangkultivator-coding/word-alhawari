@@ -58,6 +58,7 @@ import {
 } from './workspaceShellHelper.js';
 import { parseDocxForEditing, convertDocxToDocumentModel } from '../docx/patch.js';
 import { DEFAULT_KOP_DATA_URL } from '../letters/defaultKop.js';
+import { matchesSmartQuery } from '../utils/smartSearch.js';
 import { generateLetterNumber, formatSmartNomorSurat, detectLetterTypeCode, LETTER_TYPE_CODES } from '../letters/numbering.js';
 import { extractDocumentMetadata, buildDocumentDownloadFilename } from '../letters/smartNaming.js';
 import { prepareDocModelForDocxExport } from '../letters/imageMedia.js';
@@ -94,6 +95,7 @@ import {
   readArchiveChoiceFromRoot,
   authorizeAndRecordOutgoing,
   issueCanvasQrOnly,
+  updateExistingOutgoingFromEditor,
   requestAccForOutgoing,
   refreshActiveCanvasQr,
   removeActiveCanvasQr,
@@ -5017,10 +5019,10 @@ export function renderSmartWordCanvas(container) {
     const labelSpan = btn.querySelector('span');
     if (v?.isVerifiedSah && !v?.outgoingId) {
       if (labelSpan) labelSpan.textContent = 'Simpan ke Surat Keluar';
-      btn.title = 'Barcode QR SAH sudah aktif di kanvas. Klik untuk mengunci & menyimpan ke Surat Keluar.';
+      btn.title = 'Barcode QR SAH sudah aktif di kanvas. Klik untuk mengunci & menyimpan ke Surat Keluar atau Gudang Surat.';
     } else if (v?.isVerifiedSah && v?.outgoingId) {
-      if (labelSpan) labelSpan.textContent = '✓ Tercatat SAH';
-      btn.title = 'Surat & Barcode QR sudah tercatat di Buku Surat Keluar.';
+      if (labelSpan) labelSpan.textContent = 'Update Surat Keluar';
+      btn.title = 'Surat Keluar ini masih terbuka di Word Pro. Klik untuk Update Surat Keluar setelah merapikan isi/posisi QR, atau simpan ke Gudang Surat.';
     } else {
       if (labelSpan) labelSpan.textContent = 'Sahkan Dokumen';
       btn.title = 'Sahkan Dokumen (Buat QR Dulu, Simpan Surat Keluar, atau Langsung Keduanya)';
@@ -6813,10 +6815,10 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
     const sppdAssigneesEl = modalRoot.querySelector('#sppd-wiz-assignees');
     const sppdStaffFilterEl = modalRoot.querySelector('#sppd-wiz-staff-filter');
     sppdStaffFilterEl?.addEventListener('input', () => {
-      const q = sppdStaffFilterEl.value.trim().toLowerCase();
+      const q = sppdStaffFilterEl.value.trim();
       modalRoot.querySelectorAll('.sppd-pick-teacher-chip').forEach(chip => {
-        const label = (chip.dataset.name || '').toLowerCase();
-        chip.style.display = (!q || label.includes(q)) ? '' : 'none';
+        const label = `${chip.dataset.name || ''} ${chip.dataset.role || ''}`;
+        chip.style.display = (!q || matchesSmartQuery(label, q) > 0) ? '' : 'none';
       });
     });
     modalRoot.querySelectorAll('.sppd-pick-teacher-chip').forEach(chip => {
@@ -7316,10 +7318,19 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       existingVer?.isVerifiedSah
       && existingVer?.outgoingId
     );
+    const linkedOutgoingItem = hasLockedOutgoingQr
+      ? (store.getOutgoingLetters().find(x => x.id === existingVer.outgoingId) || null)
+      : null;
+    const prefillNomor = linkedOutgoingItem?.nomorSurat || existingVer?.nomorSurat || nextInfo.nomorSurat;
+    const prefillTypeCode = (linkedOutgoingItem?.typeCode || nextInfo.typeCode || '').toUpperCase();
+    const prefillTitle = linkedOutgoingItem?.title || autoMeta.formattedTitle;
+    const prefillRecipient = linkedOutgoingItem?.recipientName || autoMeta.recipientName;
+    const prefillDate = linkedOutgoingItem?.tanggalSurat || autoMeta.tanggalSurat;
+    const prefillPerihal = linkedOutgoingItem?.perihal || autoMeta.perihal;
     const headerBadgeHtml = hasUnlockedCanvasQr
       ? '<span class="authorize-header-badge is-qr-ready">✓ QR Aktif di Kanvas</span>'
       : hasLockedOutgoingQr
-      ? '<span class="authorize-header-badge is-locked">✓ Tercatat di Surat Keluar</span>'
+      ? `<span class="authorize-header-badge is-locked">✓ Surat Keluar #${String(linkedOutgoingItem?.sequenceNumber || 0).padStart(3, '0')} Terbuka</span>`
       : '<span class="authorize-header-badge">Draf Siap Sahkan</span>';
 
     modalRoot.innerHTML = `
@@ -7327,7 +7338,7 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
         <div class="modal-box authorize-modal-wide">
           <div class="modal-header">
             <div class="authorize-modal-header-meta">
-              <h3>${ICON_CLIPBOARD_CHECK} ${clearAfterSave ? 'Sahkan &amp; Catat ke Surat Keluar Sebelum Mengosongkan' : 'Pengesahan &amp; Arsip Surat Keluar'}</h3>
+              <h3>${ICON_CLIPBOARD_CHECK} ${hasLockedOutgoingQr ? 'Perbarui Surat Keluar / Simpan ke Gudang' : (clearAfterSave ? 'Sahkan &amp; Catat ke Surat Keluar Sebelum Mengosongkan' : 'Pengesahan &amp; Arsip Surat Keluar')}</h3>
               ${headerBadgeHtml}
             </div>
             <button type="button" class="btn-icon" id="smart-modal-close" aria-label="Tutup">✕</button>
@@ -7340,37 +7351,39 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
                 <div style="display:grid; grid-template-columns: 1fr 165px; gap:8px;">
                   <div>
                     <label class="form-label">Nomor Surat Resmi (Otomatis)</label>
-                    <input id="sm-out-nomor" class="form-input" value="${escapeHtmlText(nextInfo.nomorSurat)}">
+                    <input id="sm-out-nomor" class="form-input" value="${escapeHtmlText(prefillNomor)}">
                   </div>
                   <div>
                     <label class="form-label">Kode Jenis Surat</label>
                     <select id="sm-out-type-code" class="form-input">
-                      ${Object.values(LETTER_TYPE_CODES).map(c => `<option value="${c.code}" ${c.code === nextInfo.typeCode ? 'selected' : ''}>${c.code} — ${c.label.replace(/\s*\([^)]+\)$/, '')}</option>`).join('')}
+                      ${Object.values(LETTER_TYPE_CODES).map(c => `<option value="${c.code}" ${c.code === prefillTypeCode ? 'selected' : ''}>${c.code} — ${c.label.replace(/\s*\([^)]+\)$/, '')}</option>`).join('')}
                     </select>
                   </div>
                 </div>
                 <div>
                   <label class="form-label">Judul Surat (Terformat Otomatis)</label>
-                  <input id="sm-out-title" class="form-input" value="${escapeHtmlText(autoMeta.formattedTitle)}">
+                  <input id="sm-out-title" class="form-input" value="${escapeHtmlText(prefillTitle)}">
                 </div>
                 <div style="display:grid; grid-template-columns: 1fr 150px; gap:8px;">
                   <div>
                     <label class="form-label">Atas Nama / Penerima</label>
-                    <input id="sm-out-to" class="form-input" value="${escapeHtmlText(autoMeta.recipientName)}">
+                    <input id="sm-out-to" class="form-input" value="${escapeHtmlText(prefillRecipient)}">
                   </div>
                   <div>
                     <label class="form-label">Tanggal Surat</label>
-                    <input id="sm-out-date" class="form-input" value="${escapeHtmlText(autoMeta.tanggalSurat)}">
+                    <input id="sm-out-date" class="form-input" value="${escapeHtmlText(prefillDate)}">
                   </div>
                 </div>
                 <div>
                   <label class="form-label">Keperluan / Perihal</label>
-                  <input id="sm-out-hal" class="form-input" value="${escapeHtmlText(autoMeta.perihal)}">
+                  <input id="sm-out-hal" class="form-input" value="${escapeHtmlText(prefillPerihal)}">
                 </div>
-                <div class="authorize-tip-note ${hasUnlockedCanvasQr ? 'is-ready' : ''}">
-                  ${hasUnlockedCanvasQr
-                    ? '<b>✓ Tahap QR Selesai:</b> Silakan periksa hasil akhir di kanvas. Klik <b>Kunci &amp; Simpan ke Surat Keluar</b> bila tata letak dan ukuran QR sudah pas.'
-                    : '<b>Tips Alur Rapi:</b> Surat yang masuk <b>Surat Keluar</b> akan terkunci permanen. Jika masih perlu mengecek letak QR atau mengedit teks, gunakan tombol <b>Terbitkan QR Dulu</b>.'}
+                <div class="authorize-tip-note ${(hasUnlockedCanvasQr || hasLockedOutgoingQr) ? 'is-ready' : ''}">
+                  ${hasLockedOutgoingQr
+                    ? `<b>✓ Surat Keluar (#${String(linkedOutgoingItem?.sequenceNumber || 0).padStart(3, '0')}) Masih Terbuka:</b> Anda bebas merapikan isi, spasi, maupun letak Barcode QR di Word Pro, lalu klik <b>Update Surat Keluar</b> (tanpa membuat nomor baru) atau simpan ke <b>Gudang Surat</b>.`
+                    : hasUnlockedCanvasQr
+                    ? '<b>✓ QR SAH Sudah Aktif &amp; Terdaftar:</b> QR terdeteksi sah di portal tanpa langsung masuk Surat Keluar. Setelah tata letak rapi, Anda dapat memilih <b>Simpan ke Gudang Surat</b> atau <b>Kunci &amp; Simpan ke Surat Keluar</b>.'
+                    : '<b>Tips Alur Rapi:</b> Gunakan <b>Terbitkan QR Dulu</b> bila ingin membuat QR sah di kanvas dan merapikan tata letak sebelum masuk Surat Keluar atau Gudang Surat.'}
                 </div>
               </div>
               <div class="authorize-panel-security">
@@ -7381,8 +7394,8 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
                   archiveRadioName: 'sm-out-archive-format',
                   downloadPdfCheckboxId: 'sm-chk-out-dl-pdf',
                   qrSizeRadioName: 'sm-out-qr-size',
-                  defaultQrSizePx: store.getState().smartDocument?.qrPlacement?.sizePx || null,
-                  defaultRole: existingVer?.signerRole || 'kepala_sekolah',
+                  defaultQrSizePx: store.getState().smartDocument?.qrPlacement?.sizePx || linkedOutgoingItem?.qrPlacement?.sizePx || null,
+                  defaultRole: existingVer?.signerRole || linkedOutgoingItem?.signerRole || 'kepala_sekolah',
                   showInlineToggle: false,
                   existingVerification: existingVer,
                   school
@@ -7393,14 +7406,19 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" id="smart-modal-cancel">Batal</button>
             <div class="authorize-footer-actions">
-              <button type="button" class="btn-save-only" id="smart-modal-save-only" title="Catat ke Surat Keluar tanpa menerbitkan Barcode QR (TTD manual pulpen)" style="display:${hasUnlockedCanvasQr ? 'none' : 'inline-flex'};">
+              <button type="button" class="btn-save-only" id="smart-modal-save-only" title="Catat ke Surat Keluar tanpa menerbitkan Barcode QR (TTD manual pulpen)" style="display:${(hasUnlockedCanvasQr || hasLockedOutgoingQr) ? 'none' : 'inline-flex'};">
                 💾 ${clearAfterSave ? 'Simpan Saja &amp; Kosongkan' : 'Simpan Surat Keluar Saja'}
               </button>
-              <button type="button" class="btn-qr-only" id="smart-modal-qr-only" title="Terbitkan Barcode QR ke kanvas dulu tanpa langsung menyimpan ke Surat Keluar" style="display:${clearAfterSave ? 'none' : 'inline-flex'};">
+              <button type="button" class="btn-qr-only" id="smart-modal-qr-only" title="Terbitkan Barcode QR ke kanvas dulu tanpa langsung menyimpan ke Surat Keluar" style="display:${(clearAfterSave || hasLockedOutgoingQr) ? 'none' : 'inline-flex'};">
                 ${hasUnlockedCanvasQr ? '🔄 Perbarui QR Kanvas' : '📱 Terbitkan QR Dulu'}
               </button>
+              <button type="button" class="btn btn-secondary" id="smart-modal-save-vault" title="Simpan naskah & posisi QR yang sudah rapi ke Gudang Surat" style="display:${(!clearAfterSave && (hasUnlockedCanvasQr || hasLockedOutgoingQr)) ? 'inline-flex' : 'none'};">
+                📁 Simpan ke Gudang Surat
+              </button>
               <button type="button" class="btn btn-primary" id="smart-modal-save-out">
-                ${hasUnlockedCanvasQr
+                ${hasLockedOutgoingQr
+                  ? '🔄 Update Surat Keluar'
+                  : hasUnlockedCanvasQr
                   ? (clearAfterSave ? '📚 Kunci QR &amp; Kosongkan' : '📚 Kunci &amp; Simpan ke Surat Keluar')
                   : (clearAfterSave ? '🛡️ Sahkan, Catat &amp; Kosongkan' : '🛡️ Sahkan QR &amp; Simpan Surat Keluar')}
               </button>
@@ -7459,23 +7477,26 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
     const btnSaveOut = modalRoot.querySelector('#smart-modal-save-out');
     const btnQrOnly = modalRoot.querySelector('#smart-modal-qr-only');
     const btnSaveOnly = modalRoot.querySelector('#smart-modal-save-only');
-    const actionButtons = [btnSaveOut, btnQrOnly, btnSaveOnly].filter(Boolean);
+    const btnSaveToVault = modalRoot.querySelector('#smart-modal-save-vault');
+    const actionButtons = [btnSaveOut, btnQrOnly, btnSaveOnly, btnSaveToVault].filter(Boolean);
 
     const syncSmartSaveLabel = () => {
       const checked = modalRoot.querySelector('input[name="sm-out-signer-role"]:checked');
       const reqAcc = checked?.dataset?.requiresAcc === '1';
       if (btnQrOnly) {
-        btnQrOnly.style.display = (clearAfterSave || reqAcc) ? 'none' : 'inline-flex';
-        if (!clearAfterSave && !reqAcc) {
+        btnQrOnly.style.display = (clearAfterSave || reqAcc || hasLockedOutgoingQr) ? 'none' : 'inline-flex';
+        if (!clearAfterSave && !reqAcc && !hasLockedOutgoingQr) {
           btnQrOnly.textContent = hasUnlockedCanvasQr ? '🔄 Perbarui QR Kanvas' : '📱 Terbitkan QR Dulu';
         }
       }
       if (btnSaveOnly) {
-        btnSaveOnly.style.display = hasUnlockedCanvasQr ? 'none' : 'inline-flex';
+        btnSaveOnly.style.display = (hasUnlockedCanvasQr || hasLockedOutgoingQr) ? 'none' : 'inline-flex';
         btnSaveOnly.textContent = clearAfterSave ? '💾 Simpan Saja & Kosongkan' : '💾 Simpan Surat Keluar Saja';
       }
       if (btnSaveOut) {
-        btnSaveOut.textContent = reqAcc
+        btnSaveOut.textContent = hasLockedOutgoingQr
+          ? '🔄 Update Surat Keluar'
+          : reqAcc
           ? (clearAfterSave ? '📨 Ajukan ACC, Catat & Kosongkan' : '📨 Ajukan ACC Kepsek & Catat')
           : hasUnlockedCanvasQr
           ? (clearAfterSave ? '📚 Kunci QR, Catat & Kosongkan' : '📚 Kunci & Simpan ke Surat Keluar')
@@ -7530,6 +7551,8 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
         setModalBusy(true, btnQrOnly, 'Menerbitkan QR ke Kanvas...');
       } else if (actionMode === 'save-only') {
         setModalBusy(true, btnSaveOnly, 'Menyimpan ke Surat Keluar...');
+      } else if (actionMode === 'update-outgoing') {
+        setModalBusy(true, btnSaveOut, 'Memperbarui Surat Keluar...');
       } else {
         setModalBusy(
           true,
@@ -7602,6 +7625,30 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
           return;
         }
 
+        if (actionMode === 'update-outgoing' && existingVer?.outgoingId) {
+          const { recorded } = await updateExistingOutgoingFromEditor({
+            outgoingId: existingVer.outgoingId,
+            entryBase,
+            school,
+            signerRole: selectedRole,
+            archiveFormat,
+            downloadPdfAfterSave,
+            pageSheetEls,
+            preferredQrSizePx: qrSizePx,
+            existingVerification: existingVer,
+            syncActiveDocMode: 'smart'
+          });
+          syncGlobalPrintPageStyle(store.getLetterOptions());
+          closeOutModal();
+          refreshSmartFloatingQrOverlay();
+          syncSmartOutgoingChipLabel();
+          showToast(
+            `✓ Surat Keluar #${String(recorded.sequenceNumber || 0).padStart(3, '0')} (${recorded.nomorSurat}) berhasil diperbarui dari Word Pro!`,
+            'success'
+          );
+          return;
+        }
+
         const authorizeSah = actionMode !== 'save-only';
         const { recorded, cloudResult } = await authorizeAndRecordOutgoing({
           entryBase,
@@ -7640,7 +7687,13 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
 
     if (btnQrOnly) btnQrOnly.onclick = () => runSmartModalAction('qr-only');
     if (btnSaveOnly) btnSaveOnly.onclick = () => runSmartModalAction('save-only');
-    if (btnSaveOut) btnSaveOut.onclick = () => runSmartModalAction('authorize-and-save');
+    if (btnSaveToVault) {
+      btnSaveToVault.onclick = () => {
+        closeOutModal();
+        performSmartSave({ clearAfterSave: false });
+      };
+    }
+    if (btnSaveOut) btnSaveOut.onclick = () => runSmartModalAction(hasLockedOutgoingQr ? 'update-outgoing' : 'authorize-and-save');
   }
 
   function openSmartRefreshConfirmModal() {

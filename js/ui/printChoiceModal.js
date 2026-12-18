@@ -33,7 +33,8 @@ import {
   deleteOutgoingCloud,
   getStoredAuthToken,
   recordOutgoingCloud,
-  replaceOutgoingQrCloud
+  replaceOutgoingQrCloud,
+  updateOutgoingFromEditorCloud
 } from '../sync/workspaceClient.js';
 import { setLastKnownSyncRev } from '../sync/liveSync.js';
 import { renderDocModelToVectorPdf } from '../utils/vectorPdfEngine.js';
@@ -1288,9 +1289,246 @@ export async function issueCanvasQrOnly({
     }
 
     await progress?.complete('Barcode QR SAH aktif di kanvas! Silakan rapikan posisi lalu klik "Simpan ke Surat Keluar" saat sudah pas.');
-    return { verification: nextVerif, payload, qrDataUrl, placement: lockedPlacement, cloudResult };
+    return { payload, qrDataUrl, placement: lockedPlacement, verification: nextVerif, cloudResult };
   } catch (err) {
-    await progress?.fail(err?.message || 'Gagal menerbitkan Barcode QR.', 1);
+    await progress?.fail(err?.message || 'Gagal menerbitkan QR kanvas.', 1);
+    throw err;
+  }
+}
+
+/**
+ * Memperbarui arsip Surat Keluar yang sudah tercatat langsung dari editor Word Pro
+ * ketika dokumen tersebut masih terbuka (tanpa membuat nomor urut baru / duplikat).
+ */
+export async function updateExistingOutgoingFromEditor({
+  outgoingId,
+  entryBase,
+  school,
+  signerRole = 'kepala_sekolah',
+  archiveFormat = 'pdf',
+  downloadPdfAfterSave = false,
+  pageSheetEls = null,
+  preferredQrSizePx = null,
+  existingVerification = null,
+  syncActiveDocMode = 'smart'
+} = {}) {
+  const cleanOutId = String(outgoingId || existingVerification?.outgoingId || '').trim();
+  if (!cleanOutId) {
+    throw new Error('ID Surat Keluar aktif tidak ditemukan untuk diperbarui.');
+  }
+  const st = store.getState();
+  const existingItem = store.getOutgoingLetters().find(x => x.id === cleanOutId) || {};
+  const effectiveSchool = school || store.getEffectiveSchoolForDocument(entryBase?.document) || st.schoolProfile || {};
+  const cloudUnitOverride = canSwitchUnits(st.authUser) ? (effectiveSchool?.unitId || existingItem.unitId || '') : '';
+  const effectiveRole = signerRole || existingVerification?.signerRole || existingItem.signerRole || resolveDefaultAllowedSignerRole(st.authUser, st.authPermissions);
+  const signerInfo = buildSignerSelectionInfo(effectiveSchool, effectiveRole);
+  const resolvedArchiveFormat = archiveFormat === 'docx' ? 'docx' : 'pdf';
+  const authToken = getStoredAuthToken();
+
+  const ver = existingVerification || (entryBase?.document?.verification?.isVerifiedSah ? entryBase.document.verification : null);
+  const isSah = Boolean((ver?.isVerifiedSah || existingItem.isVerifiedSah) && (ver?.qrDataUrl || existingItem.qrDataUrl));
+  const qrDataUrl = ver?.qrDataUrl || existingItem.qrDataUrl || '';
+
+  const progress = (typeof document !== 'undefined')
+    ? createSahkanProgressController({
+        title: 'Memperbarui Surat Keluar dari Word Pro',
+        subtitle: `${entryBase?.title || existingItem.title || 'Surat Resmi'} • #${String(existingItem.sequenceNumber || entryBase?.sequenceNumber || 0).padStart(3, '0')}`,
+        steps: [
+          'Mengkalibrasi ulang posisi Barcode QR & tata letak',
+          resolvedArchiveFormat === 'pdf' ? 'Menyusun ulang PDF 1:1 Anti-Rusak' : 'Menyusun ulang berkas Word (.docx)',
+          'Memperbarui arsip Surat Keluar di server cloud'
+        ]
+      })
+    : null;
+
+  try {
+    progress?.update(22, 'Menyelaraskan tata letak & posisi Barcode QR terbaru...', 0);
+    const workingEntryBase = {
+      ...entryBase,
+      id: cleanOutId,
+      sequenceNumber: existingItem.sequenceNumber || entryBase?.sequenceNumber,
+      year: existingItem.year || entryBase?.year,
+      nomorSurat: entryBase?.nomorSurat || existingItem.nomorSurat,
+      verificationId: ver?.verificationId || existingItem.verificationId || '',
+      verificationUrl: ver?.verificationUrl || existingItem.verificationUrl || '',
+      qrDataUrl
+    };
+
+    let pdfBundle = null;
+    let docxBase64 = '';
+    if (workingEntryBase?.document && typeof window !== 'undefined') {
+      const desiredQrSizePx = Number.isFinite(Number(preferredQrSizePx)) && Number(preferredQrSizePx) > 0
+        ? clampOutgoingQrSizePx(preferredQrSizePx, 94)
+        : clampOutgoingQrSizePx(workingEntryBase.qrPlacement?.sizePx || existingItem.qrPlacement?.sizePx || getSavedOutgoingQrSizePx(94), 94);
+      const pageCountHint = Math.max(1, Array.isArray(pageSheetEls) ? pageSheetEls.filter(Boolean).length : 1);
+      const rawQrSeed = workingEntryBase.qrPlacement || workingEntryBase.document?.qrPlacement || existingItem.qrPlacement || null;
+      const seededPlacement = rawQrSeed
+        ? normalizeQrPlacement({ ...rawQrSeed, sizePx: desiredQrSizePx }, pageCountHint)
+        : normalizeQrPlacement({
+            ...findPreferredSignatureQrPlacement(workingEntryBase.document, pageCountHint, effectiveSchool),
+            sizePx: desiredQrSizePx
+          }, pageCountHint);
+      const lockedPlacement = resolveEffectiveVectorQrPlacement({
+        mode: isSah ? 'qr' : 'manual',
+        qrDataUrl,
+        qrPlacement: seededPlacement,
+        docModel: workingEntryBase.document,
+        pageSheetEls,
+        school: effectiveSchool,
+        preserveExplicitSize: true
+      });
+      if (lockedPlacement) {
+        workingEntryBase.qrPlacement = lockedPlacement;
+        workingEntryBase.document = { ...workingEntryBase.document, qrPlacement: lockedPlacement };
+      }
+
+      progress?.update(58, resolvedArchiveFormat === 'pdf' ? 'Membekukan ulang PDF 1:1...' : 'Menyusun ulang file Word (.docx)...', 1);
+      if (resolvedArchiveFormat === 'pdf') {
+        try {
+          pdfBundle = await buildFrozenOutgoingVectorPdf({
+            docModel: workingEntryBase.document,
+            qrDataUrl,
+            qrPlacement: workingEntryBase.qrPlacement || null,
+            pageSheetEls,
+            signerRole: effectiveRole,
+            signerName: workingEntryBase.signerName || signerInfo.signerName,
+            school: effectiveSchool,
+            entryBase: workingEntryBase
+          });
+          if (pdfBundle?.calibratedPlacement) {
+            workingEntryBase.qrPlacement = pdfBundle.calibratedPlacement;
+            workingEntryBase.document = { ...workingEntryBase.document, qrPlacement: pdfBundle.calibratedPlacement };
+          }
+        } catch (pdfErr) {
+          console.warn('[Update Outgoing] Gagal rebuild PDF 1:1:', pdfErr);
+        }
+      }
+      if (authToken && (!pdfBundle || resolvedArchiveFormat !== 'pdf')) {
+        try {
+          const exportDoc = applySignatureModeToDocModel(workingEntryBase.document, isSah
+            ? {
+                mode: 'qr',
+                qrDataUrl,
+                verificationUrl: workingEntryBase.verificationUrl,
+                signerRole: effectiveRole,
+                signerInfo,
+                school: effectiveSchool,
+                syncSignerFields: false
+              }
+            : { mode: 'manual' });
+          const blob = await renderDocx(exportDoc, 'blob');
+          docxBase64 = await blobToBase64(blob);
+        } catch {}
+      }
+    }
+
+    progress?.update(82, 'Mengirim pembaruan ke Surat Keluar...', 2);
+    let updatedItem = {
+      ...existingItem,
+      ...workingEntryBase,
+      signerRole: effectiveRole,
+      signerTitle: signerInfo.signerTitle,
+      signerName: workingEntryBase.signerName || signerInfo.signerName,
+      signerNip: signerInfo.signerNip,
+      signerRank: signerInfo.signerRank,
+      archiveFormat: resolvedArchiveFormat,
+      hasArchivedPdf: Boolean(pdfBundle?.pdfBase64 || existingItem.hasArchivedPdf),
+      ...(pdfBundle?.archivedPdfMeta ? {
+        archivedPdfFileName: pdfBundle.archivedPdfMeta.fileName,
+        archivedPdfPageCount: pdfBundle.archivedPdfMeta.pageCount,
+        archivedPdfSizeBytes: pdfBundle.archivedPdfMeta.sizeBytes
+      } : {}),
+      documentSnapshot: workingEntryBase.document || existingItem.documentSnapshot || null
+    };
+
+    let cloudRes = { ok: false, skipped: true };
+    if (authToken) {
+      cloudRes = await updateOutgoingFromEditorCloud({
+        outgoingId: cleanOutId,
+        signerRole: effectiveRole,
+        archiveFormat: resolvedArchiveFormat,
+        docxBase64,
+        ...(pdfBundle?.pdfBase64 ? {
+          pdfBase64: pdfBundle.pdfBase64,
+          archivedPdfMeta: pdfBundle.archivedPdfMeta
+        } : {}),
+        entry: updatedItem
+      }, cloudUnitOverride);
+      if (!cloudRes?.ok) {
+        if (cloudRes?.status === 404) {
+          cloudRes = await recordOutgoingCloud({
+            authorizeSah: isSah,
+            signerRole: effectiveRole,
+            archiveFormat: resolvedArchiveFormat,
+            docxBase64,
+            ...(pdfBundle?.pdfBase64 ? {
+              pdfBase64: pdfBundle.pdfBase64,
+              archivedPdfMeta: pdfBundle.archivedPdfMeta
+            } : {}),
+            entry: {
+              ...updatedItem,
+              id: cleanOutId
+            }
+          }, cloudUnitOverride);
+        }
+        if (!cloudRes?.ok) {
+          throw new Error(cloudRes?.error || 'Gagal memperbarui arsip Surat Keluar di server cloud.');
+        }
+      }
+      if (cloudRes.item) {
+        updatedItem = store.upsertOutgoingLetterFromCloud({
+          ...updatedItem,
+          ...cloudRes.item,
+          ...(pdfBundle?.pdfBase64 ? { archivedPdfBase64: pdfBundle.pdfBase64 } : {})
+        });
+      } else {
+        updatedItem = store.upsertOutgoingLetterFromCloud(updatedItem);
+      }
+      if (cloudRes.syncRev && (!cloudUnitOverride || cloudUnitOverride === store.getActiveUnitId())) {
+        setLastKnownSyncRev(cloudRes.syncRev);
+      }
+    } else {
+      updatedItem = store.upsertOutgoingLetterFromCloud(updatedItem);
+    }
+
+    if (pdfBundle?.pdfBase64 && updatedItem?.id) {
+      store.saveOutgoingPdfCache(updatedItem.id, { pdfBase64: pdfBundle.pdfBase64, ...pdfBundle.archivedPdfMeta });
+    }
+    if (downloadPdfAfterSave && pdfBundle?.pdfBlob) {
+      downloadFile(pdfBundle.pdfBlob, pdfBundle.archivedPdfMeta.fileName, 'application/pdf');
+    }
+    if (syncActiveDocMode) {
+      const finalPlacement = pdfBundle?.calibratedPlacement || workingEntryBase.qrPlacement || null;
+      if (finalPlacement) {
+        store.setActiveQrPlacement(finalPlacement, syncActiveDocMode);
+      }
+      if (isSah) {
+        store.setActiveDocumentVerification({
+          ...(ver || {}),
+          outgoingId: updatedItem.id,
+          isVerifiedSah: true,
+          verificationStatus: 'sah',
+          verificationId: updatedItem.verificationId || ver?.verificationId || '',
+          verificationUrl: updatedItem.verificationUrl || ver?.verificationUrl || '',
+          qrDataUrl,
+          manageToken: updatedItem.manageToken || ver?.manageToken || '',
+          signerRole: updatedItem.signerRole || effectiveRole,
+          roleLabel: signerInfo.roleLabel,
+          signerTitle: updatedItem.signerTitle || signerInfo.signerTitle,
+          signerName: updatedItem.signerName || signerInfo.signerName,
+          signerNip: updatedItem.signerNip ?? signerInfo.signerNip,
+          signerRank: updatedItem.signerRank || signerInfo.signerRank,
+          verificationStatement: updatedItem.verificationStatement || ver?.verificationStatement || '',
+          nomorSurat: updatedItem.nomorSurat,
+          cloudSynced: Boolean(cloudRes.ok)
+        }, syncActiveDocMode);
+      }
+    }
+
+    await progress?.complete(`✓ Surat Keluar #${String(updatedItem.sequenceNumber || 0).padStart(3, '0')} berhasil diperbarui dari Word Pro!`);
+    return { recorded: updatedItem, qrDataUrl, pdfBlob: pdfBundle?.pdfBlob || null, cloudResult: cloudRes };
+  } catch (err) {
+    await progress?.fail(err?.message || 'Gagal memperbarui Surat Keluar.', 2);
     throw err;
   }
 }

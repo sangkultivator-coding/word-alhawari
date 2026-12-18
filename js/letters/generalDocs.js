@@ -5,6 +5,7 @@
  */
 
 import { TEN_MB_BYTES, uint8ArrayToBase64 } from './fileCompressor.js';
+import { scoreSmartRecord, smartSearchAndRank } from '../utils/smartSearch.js';
 
 const ROMAN_MONTHS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
@@ -450,75 +451,20 @@ export function normalizeGeneralDocTags(raw) {
   return out;
 }
 
-function damerauLevenshteinLocal(a, b) {
-  const m = a.length;
-  const n = b.length;
-  if (m === 0) return n;
-  if (n === 0) return m;
-  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
-        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + cost);
-      }
-    }
-  }
-  return dp[m][n];
-}
+const getGeneralDocSearchFields = (item = {}) => [
+  { value: item.judul || '', weight: 4.5, isPrimary: true },
+  { value: item.fileName || '', weight: 3.4, isPrimary: true },
+  { value: item.kodeDokumen || '', weight: 3.2 },
+  { value: item.folder || '', weight: 2.6 },
+  { value: item.kategori || '', weight: 2.2 },
+  { value: Array.isArray(item.tags) ? item.tags.join(' ') : (item.tags || ''), weight: 2.1 },
+  { value: item.catatan || '', weight: 1.5 },
+  { value: item.createdByName || item.createdBy || '', weight: 1.4 },
+  { value: `${item.fileKind || ''} ${item.typeGroup || ''} ${item.year || ''}`, weight: 1.3 }
+];
 
 export function scoreGeneralDocMatch(item = {}, query = '') {
-  const q = String(query || '').trim().toLowerCase();
-  if (!q) return 1;
-
-  const kode = String(item.kodeDokumen || '').toLowerCase();
-  const judul = String(item.judul || '').toLowerCase();
-  const fileName = String(item.fileName || '').toLowerCase();
-  const folder = String(item.folder || '').toLowerCase();
-  const kategori = String(item.kategori || '').toLowerCase();
-  const tags = Array.isArray(item.tags) ? item.tags.join(' ').toLowerCase() : String(item.tags || '').toLowerCase();
-  const catatan = String(item.catatan || '').toLowerCase();
-  const createdBy = String(item.createdByName || item.createdBy || '').toLowerCase();
-  const fileKind = String(item.fileKind || '').toLowerCase();
-
-  const combined = `${kode} ${judul} ${fileName} ${folder} ${kategori} ${tags} ${catatan} ${createdBy} ${fileKind}`;
-  if (combined.includes(q)) {
-    if (kode.includes(q) || judul.includes(q)) return 100;
-    return 82;
-  }
-
-  const tokens = q.split(/\s+/).filter(Boolean);
-  const words = combined.split(/[\s\/.,\-_()]+/).filter(Boolean);
-  let matched = 0;
-  let scoreSum = 0;
-
-  for (const tok of tokens) {
-    let best = 0;
-    for (const w of words) {
-      if (w.includes(tok)) {
-        best = 1;
-        break;
-      }
-      const maxLen = Math.max(tok.length, w.length);
-      if (maxLen >= 3) {
-        const dist = damerauLevenshteinLocal(tok, w);
-        const tol = tok.length <= 4 ? 1 : tok.length <= 8 ? 2 : 3;
-        if (dist <= tol) {
-          best = Math.max(best, 1 - dist / maxLen);
-        }
-      }
-    }
-    if (best >= 0.45) {
-      matched += 1;
-      scoreSum += best;
-    }
-  }
-
-  if (matched === 0) return 0;
-  return (matched / tokens.length) * 55 + scoreSum * 10;
+  return scoreSmartRecord(item, query, getGeneralDocSearchFields);
 }
 
 export function filterAndSortGeneralDocs(list = [], {
@@ -538,6 +484,7 @@ export function filterAndSortGeneralDocs(list = [], {
   const wantFolder = String(folder || 'all');
   const wantYear = String(year || 'all');
 
+  const basePool = [];
   const filtered = [];
   for (const item of safeList) {
     if (!item || !item.id) continue;
@@ -552,6 +499,7 @@ export function filterAndSortGeneralDocs(list = [], {
       if (wantFolder === '__none__' ? Boolean(String(item.folder || '').trim()) : itemFolder !== wantFolder) continue;
     }
     if (wantYear && wantYear !== 'all' && String(item.year || '') !== wantYear) continue;
+    basePool.push(item);
 
     if (q) {
       const score = scoreGeneralDocMatch(item, q);
@@ -559,6 +507,13 @@ export function filterAndSortGeneralDocs(list = [], {
       filtered.push({ item, score });
     } else {
       filtered.push({ item, score: 1 });
+    }
+  }
+
+  if (q && filtered.length === 0 && basePool.length > 0) {
+    const fallbackHits = smartSearchAndRank(basePool, q, getGeneralDocSearchFields);
+    for (const hit of fallbackHits) {
+      filtered.push({ item: hit.item, score: hit.score });
     }
   }
 

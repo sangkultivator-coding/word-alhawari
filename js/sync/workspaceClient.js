@@ -321,10 +321,10 @@ function stripHeavyMediaForOutgoingMetadata(doc = null) {
   return cloned;
 }
 
-export async function recordOutgoingCloud(payload = {}, unitId = '') {
+async function sendOutgoingActionWithMedia(action, payload = {}, unitId = '') {
   const rawEntry = payload?.entry;
   if (!rawEntry || typeof rawEntry !== 'object') {
-    return requestWorkspace('record_outgoing', {
+    return requestWorkspace(action, {
       method: 'POST',
       body: payload,
       timeoutMs: 35000,
@@ -384,7 +384,7 @@ export async function recordOutgoingCloud(payload = {}, unitId = '') {
     delete nextPayload.pdfBase64;
   }
 
-  return requestWorkspace('record_outgoing', {
+  return requestWorkspace(action, {
     method: 'POST',
     body: {
       ...nextPayload,
@@ -393,6 +393,14 @@ export async function recordOutgoingCloud(payload = {}, unitId = '') {
     timeoutMs: 40000,
     ...(unitId ? { unitId } : {})
   });
+}
+
+export async function recordOutgoingCloud(payload = {}, unitId = '') {
+  return sendOutgoingActionWithMedia('record_outgoing', payload, unitId);
+}
+
+export async function updateOutgoingFromEditorCloud(payload = {}, unitId = '') {
+  return sendOutgoingActionWithMedia('update_outgoing_from_editor', payload, unitId);
 }
 
 export async function saveOutgoingPdfCloud({ outgoingId, pdfBase64, archivedPdfMeta } = {}, unitId = '') {

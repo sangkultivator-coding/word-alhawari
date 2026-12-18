@@ -21,6 +21,7 @@ import { docModelToSmartPages } from './smartWordCanvas.js';
 import { getStoredAuthToken, syncSimdikDirectoryCloud } from '../sync/workspaceClient.js';
 import { showToast } from './notification.js';
 import { uiIcon } from './icons.js';
+import { smartSearchAndRank, matchesSmartQuery } from '../utils/smartSearch.js';
 
 let activeSchoolSubTab = 'profil';
 let editingSchoolUnitId = '';
@@ -61,15 +62,19 @@ function renderLetterCodeCatalogBodyHtml({
   numberingPattern = '',
   numberingPatternCustomized = false
 } = {}) {
-  const q = String(searchQuery || '').trim().toLowerCase();
-  const allItems = Object.values(LETTER_TYPE_CODES);
-  const filtered = allItems.filter(item => {
-    if (activeGroup !== 'ALL' && item.group !== activeGroup) return false;
-    if (!q) return true;
-    const prefix = getUnitAwarePrefix(item.code, schoolCode);
-    const haystack = `${item.code} ${prefix} ${item.label} ${item.defaultPerihal} ${item.group || ''}`.toLowerCase();
-    return haystack.includes(q);
-  });
+  const q = String(searchQuery || '').trim();
+  const allItems = Object.values(LETTER_TYPE_CODES).filter(item => activeGroup === 'ALL' || item.group === activeGroup);
+  const filtered = q
+    ? smartSearchAndRank(allItems, q, item => {
+        const prefix = getUnitAwarePrefix(item.code, schoolCode);
+        return [
+          { value: item.label || '', weight: 4.5, isPrimary: true },
+          { value: `${item.code || ''} ${prefix || ''}`, weight: 4.0, isPrimary: true },
+          { value: item.defaultPerihal || '', weight: 2.5 },
+          { value: item.group || '', weight: 1.8 }
+        ];
+      }).map(x => x.item)
+    : allItems;
 
   if (!filtered.length) {
     return `
@@ -279,14 +284,18 @@ export function renderSchoolProfileView(container) {
   };
   const staffList = store.getStaffDirectory();
   const filteredStaff = (() => {
-    const q = staffSearchQuery.trim().toLowerCase();
+    const q = staffSearchQuery.trim();
     if (!q) return staffList;
     const smartRes = matchTeachersInText(q, staffList, { includeAmbiguous: true });
     const smartIds = new Set(smartRes.matches.map(m => m.teacher.id));
     smartRes.ambiguousGroups.forEach(g => g.candidates.forEach(c => smartIds.add(c.id)));
     return staffList.filter(t =>
       smartIds.has(t.id)
-      || `${t.name} ${t.role} ${t.unitHint}`.toLowerCase().includes(q)
+      || matchesSmartQuery([
+        { value: t.name || '', weight: 4.5, isPrimary: true },
+        { value: t.role || '', weight: 2.4 },
+        { value: t.unitHint || '', weight: 1.8 }
+      ], q) > 0
     );
   })();
   const activeSchoolCode = String(school.schoolCode || unitDefault.schoolCode || (isSmp ? 'SMPITA' : 'SMKITA')).toUpperCase();

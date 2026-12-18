@@ -16,7 +16,7 @@ import { renderDocx, getProfile } from '../js/docx/render.js';
 import { readZipPackage } from '../js/utils/zip.js';
 import { renderDocModelToVectorPdf } from '../js/utils/vectorPdfEngine.js';
 import { handleWorkspaceRequest } from '../netlify/functions/workspace.mjs';
-import { BLOB_KEYS, setUnitBlob } from '../netlify/functions/_lib/workspaceStore.mjs';
+import { BLOB_KEYS, getUnitBlob, setUnitBlob } from '../netlify/functions/_lib/workspaceStore.mjs';
 
 function createMockBlobStore() {
   const data = new Map();
@@ -521,4 +521,111 @@ test('Backend handleUpdateOutgoingQr menerima perubahan spasi/tata letak murni &
     }
   });
   assert.equal(tamperRes.status, 403);
+});
+
+test('findOutgoingItemWithUnit simetris lintas unit (?unit=smp menemukan item di smk) & update_outgoing_from_editor menjaga QR/nomor', async () => {
+  const wsStore = createMockBlobStore();
+  const verifyStore = createMockBlobStore();
+  const loginRes = await callWorkspace({
+    wsStore,
+    verifyStore,
+    method: 'POST',
+    action: 'login',
+    body: { username: 'admin', password: TEST_ENV.INITIAL_ADMIN_PASSWORD }
+  });
+  assert.equal(loginRes.status, 200);
+  const adminToken = (await loginRes.json()).token;
+
+  // Simpan arsip SMP (#053) di dalam blob 'smk' (kasus historis lintas unit)
+  await setUnitBlob(wsStore, 'smk', BLOB_KEYS.OUTGOING_LIST, [
+    {
+      id: 'out-pip-053',
+      unitId: 'smp',
+      sequenceNumber: 53,
+      year: 2025,
+      nomorSurat: '421.2/053/KET.SMPITA/IX/2025',
+      title: 'Surat Keterangan Pencairan Dana PIP',
+      perihal: 'Pencairan Dana PIP',
+      recipientName: 'Nadya',
+      tanggalSurat: '15 September 2025',
+      typeCode: 'KET',
+      signerRole: 'kepala_sekolah',
+      signerName: 'Yangyang Budiman, S.Pd.',
+      isVerifiedSah: true,
+      verificationStatus: 'sah',
+      verificationId: 'ver-pip-053',
+      qrDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      smartPagesSnapshot: {
+        pages: [{ id: 'p1', html: '<p>Kepala Sekolah</p><p>Yangyang Budiman, S.Pd.</p>' }]
+      }
+    }
+  ]);
+  await verifyStore.setJSON('ver-pip-053', {
+    verificationId: 'ver-pip-053',
+    title: 'Surat Keterangan Pencairan Dana PIP',
+    recipientName: 'Nadya',
+    nomorSurat: '421.2/053/KET.SMPITA/IX/2025',
+    status: 'sah'
+  });
+
+  // 1. Panggil update_outgoing_qr dengan ?unit=smp -> HARUS ketemu di smk (200, bukan 404!)
+  const qrRes = await callWorkspace({
+    wsStore,
+    verifyStore,
+    method: 'POST',
+    action: 'update_outgoing_qr',
+    query: { unit: 'smp' },
+    token: adminToken,
+    body: {
+      outgoingId: 'out-pip-053',
+      qrPlacement: { pageIndex: 0, xPct: 72, yPct: 76, sizePx: 76, customPositioned: true },
+      smartPagesSnapshot: {
+        pages: [{ id: 'p1', html: '<p>Kepala Sekolah</p><p style="margin-top: 64px;">Yangyang Budiman, S.Pd.</p>' }]
+      }
+    }
+  });
+  assert.equal(qrRes.status, 200);
+  const qrJson = await qrRes.json();
+  assert.equal(qrJson.unitId, 'smk');
+  assert.equal(qrJson.item.qrPlacement.sizePx, 76);
+
+  // 2. Panggil update_outgoing_from_editor dari Word Pro -> harus perbarui item yang sama tanpa duplikat
+  const updRes = await callWorkspace({
+    wsStore,
+    verifyStore,
+    method: 'POST',
+    action: 'update_outgoing_from_editor',
+    query: { unit: 'smp' },
+    token: adminToken,
+    body: {
+      outgoingId: 'out-pip-053',
+      signerRole: 'kepala_sekolah',
+      archiveFormat: 'pdf',
+      entry: {
+        id: 'out-pip-053',
+        title: 'Surat Keterangan Pencairan Dana PIP (Revisi Rapi)',
+        perihal: 'Pencairan Dana PIP',
+        recipientName: 'Nadya Putri',
+        tanggalSurat: '15 September 2025',
+        nomorSurat: '421.2/053/KET.SMPITA/IX/2025',
+        typeCode: 'KET',
+        qrPlacement: { pageIndex: 0, xPct: 74, yPct: 78, sizePx: 60, customPositioned: true },
+        smartPagesSnapshot: {
+          pages: [{ id: 'p1', html: '<p>Surat resmi rapi.</p><p>Kepala Sekolah</p><p style="margin-top: 70px;">Yangyang Budiman, S.Pd.</p>' }]
+        }
+      }
+    }
+  });
+  assert.equal(updRes.status, 200);
+  const updJson = await updRes.json();
+  assert.equal(updJson.item.id, 'out-pip-053');
+  assert.equal(updJson.item.sequenceNumber, 53);
+  assert.equal(updJson.item.verificationId, 'ver-pip-053');
+  assert.equal(updJson.item.title, 'Surat Keterangan Pencairan Dana PIP (Revisi Rapi)');
+  assert.equal(updJson.item.qrPlacement.sizePx, 60);
+
+  const listAfter = await getUnitBlob(wsStore, 'smk', BLOB_KEYS.OUTGOING_LIST, { type: 'json' });
+  assert.equal(listAfter.length, 1, 'Update dari Word Pro tidak boleh membuat duplikat di Surat Keluar');
+  const verAfter = await verifyStore.get('ver-pip-053', { type: 'json' });
+  assert.equal(verAfter.recipientName, 'Nadya Putri');
 });

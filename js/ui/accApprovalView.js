@@ -28,6 +28,7 @@ import {
 } from './outgoingLettersView.js';
 import { renderPdfBase64ToCanvasGallery } from './printChoiceModal.js';
 import { docModelToSmartPages } from './smartWordCanvas.js';
+import { smartSearchAndRank } from '../utils/smartSearch.js';
 import { uiIcon } from './icons.js';
 
 let activeFilterTab = 'pending'; // 'pending' | 'approved' | 'rejected' | 'all'
@@ -81,15 +82,16 @@ function buildFilteredAccItems(allOutgoing = []) {
     return isItemPending(item) || isItemApproved(item) || isItemRejected(item) || item?.accStatus === 'cancelled';
   });
 
-  const q = accSearchQuery.trim().toLowerCase();
+  const q = accSearchQuery.trim();
   if (q) {
-    list = list.filter(item =>
-      String(item.title || '').toLowerCase().includes(q) ||
-      String(item.nomorSurat || '').toLowerCase().includes(q) ||
-      String(item.recipientName || '').toLowerCase().includes(q) ||
-      String(item.perihal || '').toLowerCase().includes(q) ||
-      String(item.requestedByName || item.recordedBy || '').toLowerCase().includes(q)
-    );
+    return smartSearchAndRank(list, q, item => [
+      { value: item.title || '', weight: 4.5, isPrimary: true },
+      { value: item.recipientName || '', weight: 4.0, isPrimary: true },
+      { value: item.nomorSurat || '', weight: 3.2 },
+      { value: item.perihal || '', weight: 2.6, isPrimary: true },
+      { value: item.requestedByName || item.recordedBy || '', weight: 2.0 },
+      { value: item.typeCode || '', weight: 1.5 }
+    ]).map(x => x.item);
   }
 
   return [...list].sort((a, b) => {
