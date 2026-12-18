@@ -105,6 +105,20 @@ export const ABOUT_GUIDE_SECTIONS = Object.freeze([
     ]
   },
   {
+    id: 'analytics',
+    category: 'analytics',
+    tab: 'analytics',
+    badge: 'Analitik & Laporan',
+    title: 'Dashboard Statistik, Analitik & Laporan Rekapitulasi Otomatis',
+    summary: 'Memantau volume Surat Masuk & Surat Keluar per bulan, kecepatan persetujuan ACC Kepala Sekolah, distribusi kode klasifikasi surat, hingga menyusun laporan resmi otomatis.',
+    steps: [
+      'Filter dashboard secara langsung menurut Unit (SMP / SMK / Gabungan), Bulan, atau Tahun untuk melihat KPI aktual dan grafik tren 12 bulan.',
+      'Klik langsung batang bulan pada grafik tren untuk memfokuskan metrik pada bulan tersebut; klik ulang untuk kembali ke semua bulan.',
+      'Pantau bagian Antrean ACC Menunggu Terlama agar surat tertunda cepat ditinjau Kepala Sekolah.',
+      'Pada bagian Generator Laporan Resmi, opsional klik "Perkaya Narasi dengan AI", lalu pilih "Buat & Buka di Word Pro", "Unduh Word (.docx)", "Cetak / PDF Laporan", atau "Ekspor Excel (.csv)".'
+    ]
+  },
+  {
     id: 'faq',
     category: 'faq',
     tab: 'about',
@@ -128,6 +142,7 @@ const CATEGORY_TABS = [
   { id: 'ai', label: 'AI Asisten & OCR' },
   { id: 'mail-merge', label: 'Mail Merge' },
   { id: 'vaults', label: 'Gudang & Drive' },
+  { id: 'analytics', label: 'Statistik & Laporan' },
   { id: 'faq', label: 'Kendala & Solusi (FAQ)' }
 ];
 

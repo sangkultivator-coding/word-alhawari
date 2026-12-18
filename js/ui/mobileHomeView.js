@@ -256,6 +256,7 @@ export function renderMobileHomeView(container, { onNavigateTab, onOpenMenuSheet
   ];
 
   const secondaryLinks = [
+    { tab: 'analytics', label: 'Statistik & Laporan', icon: uiIcon('barChart', 14) },
     { tab: 'school', label: 'Profil & Kop', icon: uiIcon('institution', 14) },
     { tab: 'settings', label: 'Gudang API', icon: uiIcon('key', 14) },
     { tab: 'access', label: 'Akses & Drive', icon: uiIcon('shield', 14) },

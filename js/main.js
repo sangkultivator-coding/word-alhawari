@@ -22,6 +22,7 @@ import { renderAiChatWorkspace } from './ui/aiChatWorkspace.js';
 import { renderMailMergeView } from './ui/mailMergeView.js';
 import { renderMobileHomeView } from './ui/mobileHomeView.js';
 import { renderAboutView } from './ui/aboutView.js';
+import { renderAnalyticsView } from './ui/analyticsView.js';
 import {
   renderLiveAccTray,
   recordCompletedAccForTray,
@@ -560,6 +561,13 @@ async function initApp() {
             onClick: () => activateNavTab('doc-vault')
           },
           {
+            id: 'sheet-analytics',
+            icon: uiIcon('barChart', 18),
+            title: 'Statistik & Laporan Otomatis',
+            sub: 'Grafik tren bulanan, SLA ACC, & buat laporan rekap resmi',
+            onClick: () => activateNavTab('analytics')
+          },
+          {
             id: 'sheet-school',
             icon: uiIcon('institution', 18),
             title: 'Profil Sekolah & Galeri Kop',
@@ -617,6 +625,13 @@ async function initApp() {
             title: 'Gudang Dokumen Massal (Semua Format)',
             sub: 'Simpan & kelola banyak file PDF, Word, Excel, PPT & dokumen lain',
             onClick: () => activateNavTab('doc-vault')
+          },
+          {
+            id: 'sheet-analytics',
+            icon: uiIcon('barChart', 18),
+            title: 'Statistik & Laporan Rekapitulasi',
+            sub: 'Grafik tren surat, pantau SLA ACC, & cetak laporan otomatis',
+            onClick: () => activateNavTab('analytics')
           }
         ];
 
@@ -897,6 +912,9 @@ async function initApp() {
         break;
       case 'doc-vault':
         renderGeneralDocsView(container);
+        break;
+      case 'analytics':
+        renderAnalyticsView(container, { onNavigateTab: activateNavTab });
         break;
       case 'school':
         renderSchoolProfileView(container);
@@ -1270,6 +1288,13 @@ async function initApp() {
       const mmPrintBtn = mainContainer.querySelector('#mm-btn-print-all');
       if (mmPrintBtn) {
         mmPrintBtn.click();
+        return;
+      }
+    }
+    if (currentTab === 'analytics') {
+      const statsPrintBtn = mainContainer.querySelector('#btn-stats-print-pdf');
+      if (statsPrintBtn) {
+        statsPrintBtn.click();
         return;
       }
     }
