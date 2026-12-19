@@ -3,7 +3,7 @@
  * Menyediakan caching offline untuk antarmuka, aset Word (.docx) generator, dan pustaka lokal.
  */
 
-const CACHE_NAME = 'ai-docbuilder-pwa-v113-20261210';
+const CACHE_NAME = 'ai-docbuilder-pwa-v114-20261219';
 
 const PRECACHE_ASSETS = [
   './',
@@ -62,6 +62,7 @@ const PRECACHE_ASSETS = [
   './js/letters/templates/suratKeterangan.js',
   './js/letters/templates/suratTugasSppd.js',
   './js/letters/agenda.js',
+  './js/letters/analytics.js',
   './js/letters/builder.js',
   './js/letters/defaultKop.js',
   './js/letters/fileCompressor.js',
@@ -74,16 +75,21 @@ const PRECACHE_ASSETS = [
   './js/letters/signatureMedia.js',
   './js/letters/smartNaming.js',
   './js/letters/staffDirectory.js',
+  './js/letters/studentCases.js',
   './js/letters/verification.js',
   './js/letters/wordFormat.js',
   './js/model/sample.js',
   './js/model/schema.js',
+  './js/ui/aboutView.js',
   './js/ui/accApprovalView.js',
   './js/ui/accQueueWidget.js',
   './js/ui/accessControlView.js',
   './js/ui/aiView.js',
   './js/ui/aiChatWorkspace.js',
+  './js/ui/aiChatWorkspaceUi.js',
+  './js/ui/analyticsView.js',
   './js/ui/consistencyView.js',
+  './js/ui/documentThumbnailHelper.js',
   './js/ui/editor.js',
   './js/ui/icons.js',
   './js/ui/imageCanvasHelper.js',
@@ -103,6 +109,7 @@ const PRECACHE_ASSETS = [
   './js/ui/schoolProfileView.js',
   './js/ui/settingsView.js',
   './js/ui/simdikPickerModal.js',
+  './js/ui/studentCasesView.js',
   './js/ui/vaultView.js',
   './js/ui/vaultSaveHelper.js',
   './js/ui/verifyView.js',
@@ -117,6 +124,7 @@ const PRECACHE_ASSETS = [
   './js/utils/htmlAst.js',
   './js/utils/htmlSanitizer.js',
   './js/utils/pdfExport.js',
+  './js/utils/smartSearch.js',
   './js/utils/vectorPdfEngine.js',
   './js/utils/xml.js',
   './js/utils/zip.js',

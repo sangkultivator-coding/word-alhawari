@@ -1670,7 +1670,14 @@ export function docModelToSmartPages(docModel, schoolProfile = {}) {
 }
 
 function renderMetaRecipientTableHtml(mr = {}) {
-  const leftLines = (mr.metaRows || [])
+  const effectiveRows = (Array.isArray(mr.metaRows) && mr.metaRows.length > 0)
+    ? mr.metaRows
+    : [
+        ...(mr.sifat ? [{ label: 'Sifat', value: String(mr.sifat) }] : []),
+        ...(mr.lampiran ? [{ label: 'Lampiran', value: String(mr.lampiran) }] : []),
+        ...((mr.perihal || mr.hal) ? [{ label: 'Perihal', value: String(mr.perihal || mr.hal) }] : [])
+      ];
+  const leftLines = effectiveRows
     .map(m => `${escapeHtmlText(m.label || '')} : ${escapeHtmlText(m.value || '')}`)
     .join('<br>');
   const rightLines = (mr.recipientLines || [])
@@ -8286,6 +8293,7 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       clearFindHighlights();
       return;
     }
+    if (document.body?.dataset?.appMode === 'kasus') return;
     const key = String(e.key || '').toLowerCase();
     const ctrl = Boolean(e.ctrlKey || e.metaKey);
     const activeEl = document.activeElement;

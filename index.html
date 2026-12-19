@@ -17,9 +17,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="img/logo.png">
   <link rel="apple-touch-icon" href="img/icon-192.png">
-  <link rel="stylesheet" href="css/app.css?v=20261210_u75">
-  <link rel="stylesheet" href="css/enterprise-redesign.css?v=20261210_u75">
-  <link rel="stylesheet" href="css/mail-merge-enterprise.css?v=20261210_u75">
+  <link rel="stylesheet" href="css/app.css?v=20261219_u76">
+  <link rel="stylesheet" href="css/enterprise-redesign.css?v=20261219_u76">
+  <link rel="stylesheet" href="css/mail-merge-enterprise.css?v=20261219_u76">
   <style id="critical-layout-fix">
     @media screen {
 
@@ -290,6 +290,16 @@
 
         <!-- Identitas Instansi, Profil Pengguna, Notifikasi & PWA -->
         <div class="header-actions">
+          <button type="button" id="header-btn-case-portal" class="hdr-mode-switch-btn hidden"
+            title="Buka Halaman Khusus Pencatatan Kasus &amp; Pembinaan Siswa">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="8.5" cy="7" r="4" />
+              <polyline points="17 11 19 13 23 9" />
+            </svg>
+            <span>Kasus Siswa</span>
+          </button>
           <div id="header-unit-wrap" class="header-unit-wrap hidden">
             <span id="header-unit-badge" class="header-unit-badge"
               title="Ruang Kerja Terpadu SMP &amp; SMK IT Al-Hawari">
@@ -601,6 +611,9 @@
   <div id="mobile-fab-sheet" class="mobile-fab-sheet-backdrop hidden" aria-hidden="true"></div>
   <div id="mobile-nav-sheet" class="mobile-nav-sheet-backdrop hidden" aria-hidden="true"></div>
 
+  <!-- PORTAL HALAMAN KHUSUS PENCATATAN KASUS & PEMBINAAN SISWA (TERPISAH DARI WORD) -->
+  <div id="student-cases-app" class="sc-app-host hidden" aria-live="polite"></div>
+
   <!-- TRAY ANTREAN ACC REAL-TIME (NON-BLOCKING) -->
   <div id="live-acc-tray" class="live-acc-tray"></div>
 
@@ -612,7 +625,7 @@
   <script src="vendor/docx-preview.min.js"></script>
 
   <!-- APLIKASI UTAMA (ES MODULES MURNI) -->
-  <script type="module" src="js/main.js?v=20261210_u75"></script>
+  <script type="module" src="js/main.js?v=20261219_u76"></script>
 </body>
 
 </html>

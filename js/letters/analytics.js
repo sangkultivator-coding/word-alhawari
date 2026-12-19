@@ -191,7 +191,9 @@ export function computeCorrespondenceAnalytics({
     else if (statusKind === 'revoked') revokedCount += 1;
     else unverifiedCount += 1;
 
-    if (item.cloudSynced || item.driveFileId || item.driveUrl) driveSyncedOutgoingCount += 1;
+    if (item.driveSynced || item.driveDocxFileId || item.driveDocxUrl || item.cloudSynced || item.driveFileId || item.driveUrl) {
+      driveSyncedOutgoingCount += 1;
+    }
     if (item.isCombinedMailMerge || item.sourceMode === 'mail_merge') mailMergeCount += 1;
 
     const unit = inferRecordUnit(item);

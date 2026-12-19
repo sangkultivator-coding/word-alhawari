@@ -170,7 +170,7 @@ function searchAllWorkspaceItems(query, { generalDocs = [], outgoing = [], incom
   return scoredHits.slice(0, 6);
 }
 
-export function renderMobileHomeView(container, { onNavigateTab, onOpenMenuSheet } = {}) {
+export function renderMobileHomeView(container, { onNavigateTab, onOpenMenuSheet, onEnterKasus } = {}) {
   const st = (typeof store?.getState === 'function' ? store.getState() : {}) || {};
   const user = st.authUser || null;
   const school = (typeof store?.getSchoolProfile === 'function' ? store.getSchoolProfile() : st.schoolProfile) || {};
@@ -256,6 +256,7 @@ export function renderMobileHomeView(container, { onNavigateTab, onOpenMenuSheet
   ];
 
   const secondaryLinks = [
+    { tab: '__kasus__', label: 'Kasus Siswa', icon: uiIcon('userCheck', 14) },
     { tab: 'analytics', label: 'Statistik & Laporan', icon: uiIcon('barChart', 14) },
     { tab: 'school', label: 'Profil & Kop', icon: uiIcon('institution', 14) },
     { tab: 'settings', label: 'Gudang API', icon: uiIcon('key', 14) },
@@ -387,6 +388,10 @@ export function renderMobileHomeView(container, { onNavigateTab, onOpenMenuSheet
   const goTab = (tab) => {
     if (tab === '__menu__') {
       onOpenMenuSheet?.();
+      return;
+    }
+    if (tab === '__kasus__') {
+      onEnterKasus?.();
       return;
     }
     onNavigateTab?.(tab);

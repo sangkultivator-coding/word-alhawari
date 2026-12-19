@@ -827,6 +827,8 @@ class StateStore {
       incomingLetters: [],
       generalDocuments: [],
       generalDocFolders: [],
+      studentCases: [],
+      pendingCaseLetterLink: null,
       chatSessions: savedChatSessions,
       activeChatId: savedActiveChatId,
       chatAutoApply: savedChatAutoApply,
@@ -1204,6 +1206,8 @@ class StateStore {
         incomingLetters: [],
         generalDocuments: [],
         generalDocFolders: [],
+        studentCases: [],
+        pendingCaseLetterLink: null,
         pendingKepsekRevision: null,
         document: createEmptyDocumentModel(defaultSchool, this.getLetterOptions())
       }, false);
@@ -1379,6 +1383,7 @@ class StateStore {
         incomingLetters: Array.isArray(ws.incomingLetters) ? ws.incomingLetters : [],
         generalDocuments: Array.isArray(ws.generalDocuments) ? filterAndSortGeneralDocs(ws.generalDocuments, { sortBy: 'newest' }) : [],
         generalDocFolders: Array.isArray(ws.generalDocFolders) ? ws.generalDocFolders : [],
+        studentCases: Array.isArray(ws.studentCases) ? ws.studentCases : [],
         letterOptions: finalOpts,
         document: nextDoc,
         smartDocument: preferredSmartDoc,
@@ -1406,6 +1411,7 @@ class StateStore {
       this.saveIncomingLetters(nextPatch.incomingLetters);
       this.saveGeneralDocuments(nextPatch.generalDocuments);
       this.saveGeneralDocFolders(nextPatch.generalDocFolders);
+      this.saveStudentCases(nextPatch.studentCases);
       this.saveLetterVault(nextPatch.letterVault);
       this._persistChatSessions(nextPatch.chatSessions, nextPatch.activeChatId);
       if (typeof localStorage !== 'undefined' && resolvedUser?.id) {
@@ -1465,6 +1471,9 @@ class StateStore {
       if (Array.isArray(ws.generalDocFolders)) {
         nextPatch.generalDocFolders = ws.generalDocFolders;
       }
+      if (Array.isArray(ws.studentCases)) {
+        nextPatch.studentCases = ws.studentCases;
+      }
 
       this.setState(nextPatch, false);
 
@@ -1476,6 +1485,9 @@ class StateStore {
       }
       if (nextPatch.generalDocFolders) {
         this.saveGeneralDocFolders(nextPatch.generalDocFolders);
+      }
+      if (nextPatch.studentCases) {
+        this.saveStudentCases(nextPatch.studentCases);
       }
 
       if (nextPatch.outgoingLetters) {
@@ -3289,6 +3301,147 @@ class StateStore {
     this.saveToIndexedDb(STORE_GENERAL_DOCS, this._unitKey('general_doc_folders_list'), Array.isArray(list) ? list : []);
   }
 
+  getDocument() {
+    return this.state.document || null;
+  }
+
+  setDocument(nextDoc, recordHistory = true) {
+    if (!nextDoc || typeof nextDoc !== 'object') return null;
+    this.setState({ document: nextDoc }, recordHistory);
+    return this.state.document;
+  }
+
+  _resolveDocBlockIndex(doc, indexOrId) {
+    if (!doc || !Array.isArray(doc.blocks)) return -1;
+    if (typeof indexOrId === 'number' && Number.isInteger(indexOrId)) {
+      return indexOrId >= 0 && indexOrId < doc.blocks.length ? indexOrId : -1;
+    }
+    const idStr = String(indexOrId || '').trim();
+    if (!idStr) return -1;
+    return doc.blocks.findIndex(b => b?.id === idStr);
+  }
+
+  addBlock(newBlock) {
+    if (!newBlock || typeof newBlock !== 'object') return null;
+    const doc = this.state.document || { profile: 'suratdinas', meta: { title: 'Dokumen' }, blocks: [] };
+    const blockWithId = newBlock.id
+      ? { ...newBlock }
+      : { ...newBlock, id: `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` };
+    const nextBlocks = [...(Array.isArray(doc.blocks) ? doc.blocks : []), blockWithId];
+    this.setDocument({ ...doc, blocks: nextBlocks }, true);
+    return blockWithId;
+  }
+
+  updateBlock(indexOrId, updatedBlock) {
+    const doc = this.state.document;
+    const idx = this._resolveDocBlockIndex(doc, indexOrId);
+    if (idx < 0 || !updatedBlock || typeof updatedBlock !== 'object') return false;
+    const nextBlocks = doc.blocks.map((b, i) => (i === idx ? { ...b, ...updatedBlock } : b));
+    this.setDocument({ ...doc, blocks: nextBlocks }, true);
+    return true;
+  }
+
+  removeBlock(indexOrId) {
+    const doc = this.state.document;
+    const idx = this._resolveDocBlockIndex(doc, indexOrId);
+    if (idx < 0) return false;
+    const nextBlocks = doc.blocks.filter((_, i) => i !== idx);
+    this.setDocument({ ...doc, blocks: nextBlocks }, true);
+    return true;
+  }
+
+  moveBlock(fromIndexOrId, toIndex) {
+    const doc = this.state.document;
+    const fromIdx = this._resolveDocBlockIndex(doc, fromIndexOrId);
+    const targetIdx = Number(toIndex);
+    if (fromIdx < 0 || !Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx >= doc.blocks.length) {
+      return false;
+    }
+    if (fromIdx === targetIdx) return true;
+    const nextBlocks = [...doc.blocks];
+    const [moved] = nextBlocks.splice(fromIdx, 1);
+    nextBlocks.splice(targetIdx, 0, moved);
+    this.setDocument({ ...doc, blocks: nextBlocks }, true);
+    return true;
+  }
+
+  getStudentCases() {
+    return Array.isArray(this.state.studentCases) ? this.state.studentCases : [];
+  }
+
+  saveStudentCases(list) {
+    this.saveToIndexedDb(STORE_GENERAL_DOCS, this._unitKey('student_cases_list'), Array.isArray(list) ? list : []);
+  }
+
+  setStudentCasesList(list) {
+    const clean = Array.isArray(list) ? list : [];
+    this.setState({ studentCases: clean }, false);
+    this.saveStudentCases(clean);
+    return clean;
+  }
+
+  upsertStudentCaseLocal(caseItem) {
+    if (!caseItem || typeof caseItem !== 'object' || !caseItem.id) return this.getStudentCases();
+    const list = this.getStudentCases();
+    const exists = list.some(c => c?.id === caseItem.id);
+    const next = exists
+      ? list.map(c => (c?.id === caseItem.id ? { ...c, ...caseItem } : c))
+      : [caseItem, ...list];
+    return this.setStudentCasesList(next);
+  }
+
+  removeStudentCaseLocal(caseId) {
+    if (!caseId) return this.getStudentCases();
+    const next = this.getStudentCases().filter(c => c?.id !== caseId);
+    return this.setStudentCasesList(next);
+  }
+
+  setPendingCaseLetterLink(linkInfo = null) {
+    this.setState({ pendingCaseLetterLink: linkInfo }, false);
+  }
+
+  linkOutgoingToStudentCaseLocal(caseId, outgoingEntry) {
+    if (!caseId || !outgoingEntry) return null;
+    const list = this.getStudentCases();
+    const idx = list.findIndex(c => c?.id === caseId);
+    if (idx < 0) return null;
+    const target = list[idx];
+    const nowIso = new Date().toISOString();
+    const linked = Array.isArray(target.linkedLetters) ? [...target.linkedLetters] : [];
+    if (!linked.some(l => l.outgoingId && l.outgoingId === outgoingEntry.id)) {
+      linked.unshift({
+        outgoingId: outgoingEntry.id || '',
+        nomorSurat: outgoingEntry.nomorSurat || '-',
+        typeCode: outgoingEntry.typeCode || '',
+        title: outgoingEntry.title || 'Surat Tindak Lanjut',
+        directive: target.leadershipDirective || '',
+        createdAt: nowIso,
+        createdBy: outgoingEntry.recordedBy || this.state.authUser?.username || 'system'
+      });
+    }
+    const logs = Array.isArray(target.logs) ? [...target.logs] : [];
+    logs.unshift({
+      id: `log-${Date.now()}`,
+      at: nowIso,
+      actorName: this.state.authUser?.displayName || this.state.authUser?.username || 'Sistem',
+      actorRole: this.state.authUser?.role || 'tu',
+      type: 'surat',
+      note: `Surat resmi tercatat: ${outgoingEntry.title || 'Surat Kasus'} (${outgoingEntry.nomorSurat || '-'}).`,
+      statusAfter: target.status === 'baru' ? 'surat_tindak_lanjut' : target.status,
+      linkedNomorSurat: outgoingEntry.nomorSurat || ''
+    });
+    const updatedCase = {
+      ...target,
+      status: target.status === 'baru' || target.status === 'pembinaan' ? 'surat_tindak_lanjut' : target.status,
+      linkedLetters: linked,
+      logs,
+      updatedAt: nowIso
+    };
+    this.upsertStudentCaseLocal(updatedCase);
+    this.setState({ pendingCaseLetterLink: null }, false);
+    return updatedCase;
+  }
+
   upsertGeneralDocFolderLocal(folderObj = {}) {
     const cleanName = sanitizeDriveCompatibleFolderName(folderObj.name || folderObj.nama || '', '');
     if (!cleanName) return null;
@@ -3962,6 +4115,12 @@ class StateStore {
       reqFolders.onsuccess = () => {
         if (isOfflineOrLocalBoot() && Array.isArray(reqFolders.result)) {
           this.setState({ generalDocFolders: reqFolders.result }, false);
+        }
+      };
+      const reqCases = generalStore.get(uKey('student_cases_list'));
+      reqCases.onsuccess = () => {
+        if (isOfflineOrLocalBoot() && Array.isArray(reqCases.result)) {
+          this.setState({ studentCases: reqCases.result }, false);
         }
       };
     } catch (e) {}

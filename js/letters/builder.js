@@ -380,7 +380,15 @@ export function buildLetterTitleXml(title, nomor, metaRecipient = null) {
 export function buildLetterMetaRecipientXml(block = {}) {
   if (!block || block.isDeleted) return '';
 
-  const metaRows = Array.isArray(block.metaRows) ? block.metaRows.filter(r => (r.label && r.label.trim()) || (r.value && r.value.trim())) : [];
+  const fallbackRows = (!Array.isArray(block.metaRows) || block.metaRows.length === 0)
+    ? [
+        ...(block.sifat ? [{ label: 'Sifat', value: String(block.sifat) }] : []),
+        ...(block.lampiran ? [{ label: 'Lampiran', value: String(block.lampiran) }] : []),
+        ...((block.perihal || block.hal) ? [{ label: 'Perihal', value: String(block.perihal || block.hal) }] : [])
+      ]
+    : [];
+  const metaRows = (Array.isArray(block.metaRows) && block.metaRows.length > 0 ? block.metaRows : fallbackRows)
+    .filter(r => (r.label && r.label.trim()) || (r.value && r.value.trim()));
   const recipientLines = Array.isArray(block.recipientLines) ? block.recipientLines.filter(l => typeof l === 'string' && l.trim().length > 0) : [];
 
   if (metaRows.length === 0 && recipientLines.length === 0) return '';

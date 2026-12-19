@@ -201,7 +201,13 @@ export function renderAccessControlView(container) {
                     const targetIsSuper = Boolean(u.isSuperAdmin || String(u.username || '').toLowerCase() === 'admin');
                     const targetIsBuiltIn = Boolean(u.isBuiltInAccount || ['admin', 'kepsek', 'tu', 'kepsek_smp', 'tu_smp'].includes(String(u.username || '').toLowerCase()));
                     const isSso = u.authSource === 'simdik_sso';
-                    const rChip = u.role === 'admin' ? 'status-chip-purple' : u.role === 'kepsek' ? 'status-chip-green' : 'status-chip-blue';
+                    const rChip = u.role === 'admin'
+                      ? 'status-chip-purple'
+                      : u.role === 'kepsek'
+                        ? 'status-chip-green'
+                        : u.role === 'walas'
+                          ? 'status-chip-amber'
+                          : 'status-chip-blue';
                     const uScope = String(u.unitId || 'smk').toLowerCase();
                     const uUnitLabel = uScope === 'all' ? 'Yayasan (SMP & SMK)' : (uScope === 'smp' ? 'SMP IT Al-Hawari' : 'SMK IT Al-Hawari');
                     const uUnitChip = uScope === 'all' ? 'status-chip-purple' : (uScope === 'smp' ? 'status-chip-blue' : 'status-chip-green');
@@ -224,7 +230,10 @@ export function renderAccessControlView(container) {
                           ${u.nip ? `<small style="font-size:11px;color:#64748b;">NIP: ${escapeHtml(u.nip)}</small>` : ''}
                         </td>
                         <td><span class="status-chip ${uUnitChip}" style="font-size:11px;">${escapeHtml(uUnitLabel)}</span></td>
-                        <td><span class="status-chip ${rChip}" style="font-size:11px;">${escapeHtml(getRoleLabel(u.role))}</span></td>
+                        <td>
+                          <div><span class="status-chip ${rChip}" style="font-size:11px;">${escapeHtml(getRoleLabel(u.role))}</span></div>
+                          ${u.assignedClass ? `<small style="font-size:11px;color:#475569;display:block;margin-top:3px;">Kelas: <strong>${escapeHtml(u.assignedClass)}</strong></small>` : ''}
+                        </td>
                         <td>
                           <span class="status-chip ${u.active !== false ? 'status-chip-green' : 'status-chip-red'}" style="font-size:11px;">
                             ${u.active !== false ? `${uiIcon('check', 11)}<span>Aktif</span>` : `${uiIcon('ban', 11)}<span>Nonaktif</span>`}
@@ -419,9 +428,14 @@ export function renderAccessControlView(container) {
             <label style="font-size:12px;">Peran Akses</label>
             <select id="select-admin-user-role" class="form-control">
               <option value="tu">Tata Usaha (TU)</option>
+              <option value="walas">Wali Kelas (Kasus Siswa &amp; Laporan Bulanan)</option>
               <option value="kepsek">Kepala Sekolah</option>
               <option value="admin">Administrator (Akses Penuh)</option>
             </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label style="font-size:12px;">Kelas Binaan (Opsional, untuk Wali Kelas)</label>
+            <input type="text" id="input-admin-user-class" class="form-control" placeholder="mis: X DKV 1 atau VIII A (kosongkan jika bukan walas)" />
           </div>
           <div class="form-group" style="margin:0;">
             <label style="font-size:12px;" id="label-admin-user-pass">Password / PIN (minimal 6 karakter)</label>
@@ -625,6 +639,7 @@ function bindAccessControlEvents(container) {
   const displayInput = container.querySelector('#input-admin-user-display');
   const unitSelect = container.querySelector('#select-admin-user-unit');
   const roleSelect = container.querySelector('#select-admin-user-role');
+  const classInput = container.querySelector('#input-admin-user-class');
   const passInput = container.querySelector('#input-admin-user-pass');
   const passLabel = container.querySelector('#label-admin-user-pass');
   const modalTitle = container.querySelector('#modal-admin-user-title');
@@ -645,6 +660,7 @@ function bindAccessControlEvents(container) {
     }
     roleSelect.value = 'tu';
     roleSelect.disabled = false;
+    if (classInput) classInput.value = '';
     passInput.value = '';
     passInput.required = true;
     passLabel.textContent = 'Password / PIN Awal (minimal 6 karakter)';
@@ -666,6 +682,7 @@ function bindAccessControlEvents(container) {
       }
       roleSelect.value = target.role || 'tu';
       roleSelect.disabled = Boolean(target.isSuperAdmin);
+      if (classInput) classInput.value = target.assignedClass || '';
       passInput.value = '';
       passInput.required = false;
       passLabel.textContent = target.authSource === 'simdik_sso'
@@ -685,6 +702,7 @@ function bindAccessControlEvents(container) {
           displayName: displayInput.value.trim(),
           assignedUnitId: unitSelect?.value || 'smk',
           role: roleSelect.value,
+          assignedClass: classInput?.value?.trim() || '',
           ...(passInput.value.trim() ? { newPassword: passInput.value } : {})
         }
       : {
@@ -693,6 +711,7 @@ function bindAccessControlEvents(container) {
           displayName: displayInput.value.trim(),
           assignedUnitId: unitSelect?.value || 'smk',
           role: roleSelect.value,
+          assignedClass: classInput?.value?.trim() || '',
           password: passInput.value
         };
 

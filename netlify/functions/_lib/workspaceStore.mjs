@@ -35,6 +35,7 @@ export const BLOB_KEYS = Object.freeze({
   GENERAL_DOCS_LIST: 'data_general_docs_list',
   GENERAL_DOC_FILE_PREFIX: 'general_doc_file_',
   GENERAL_DOC_FOLDERS: 'data_general_doc_folders',
+  STUDENT_CASES: 'data_student_cases',
   DOC_DRAFTS: 'data_doc_drafts',
   SYNC_META: 'sync_meta'
 });
@@ -502,6 +503,7 @@ export function sanitizePublicUser(user) {
     isBuiltInAccount: isProtectedBuiltInAccount(user),
     authSource: user.authSource || 'local',
     nip: user.nip || '',
+    assignedClass: String(user.assignedClass || '').trim(),
     hasLocalPassword: Boolean(user.passwordSalt && user.passwordHash),
     createdAt: user.createdAt || '',
     updatedAt: user.updatedAt || '',
@@ -640,6 +642,13 @@ export function canUserUseSignerRole(user, permissions, requestedRole = 'kepala_
             reason: 'Hak pengesahan bersama Kepala Sekolah & TU belum diizinkan oleh Kepala Sekolah atau Admin.'
           };
     }
+  }
+
+  if (user.role === 'walas') {
+    return {
+      allowed: false,
+      reason: 'Akun Wali Kelas hanya dapat mengajukan ACC ke Kepala Sekolah, tidak dapat menerbitkan QR langsung.'
+    };
   }
 
   return { allowed: false, reason: 'Peran pengguna tidak dikenali.' };

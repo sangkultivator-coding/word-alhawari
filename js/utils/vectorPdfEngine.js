@@ -1749,7 +1749,14 @@ async function renderSingleDocModelIntoPdf(pdfDoc, docModel = {}, options = {}) 
 
   // Render helper: Letter Meta Recipient (2 columns)
   async function renderMetaRecipientBlock(mr) {
-    const metaRows = Array.isArray(mr?.metaRows) ? mr.metaRows : [];
+    const rawRows = Array.isArray(mr?.metaRows) && mr.metaRows.length > 0
+      ? mr.metaRows
+      : [
+          ...(mr?.sifat ? [{ label: 'Sifat', value: String(mr.sifat) }] : []),
+          ...(mr?.lampiran ? [{ label: 'Lampiran', value: String(mr.lampiran) }] : []),
+          ...((mr?.perihal || mr?.hal) ? [{ label: 'Perihal', value: String(mr.perihal || mr.hal) }] : [])
+        ];
+    const metaRows = rawRows;
     const recipientLines = Array.isArray(mr?.recipientLines) ? mr.recipientLines : [];
     if (metaRows.length === 0 && recipientLines.length === 0) return;
 

@@ -23,6 +23,7 @@ import { renderMailMergeView } from './ui/mailMergeView.js';
 import { renderMobileHomeView } from './ui/mobileHomeView.js';
 import { renderAboutView } from './ui/aboutView.js';
 import { renderAnalyticsView } from './ui/analyticsView.js';
+import { renderStudentCasesPortal } from './ui/studentCasesView.js';
 import {
   renderLiveAccTray,
   recordCompletedAccForTray,
@@ -40,7 +41,8 @@ import {
   getPendingAccLetters,
   getRoleLabel,
   getUnitDisplayName,
-  isCanvasLockedForUser
+  isCanvasLockedForUser,
+  isWalasUser
 } from './auth/permissions.js';
 import {
   clearActiveWorkspaceUnitId,
@@ -49,6 +51,7 @@ import {
   getActiveWorkspaceUnitId,
   getStoredAuthToken,
   onWorkspaceUnauthorized,
+  saveStudentCaseCloud,
   setActiveWorkspaceUnitId
 } from './sync/workspaceClient.js';
 import { initPwa } from './pwa.js';
@@ -102,6 +105,10 @@ async function initApp() {
   }
 
   let currentTab = 'smart-canvas';
+  let activeAppMode = 'word'; // 'word' | 'kasus'
+  const appRootEl = document.getElementById('app');
+  const studentCasesHostEl = document.getElementById('student-cases-app');
+  const headerCasePortalBtn = document.getElementById('header-btn-case-portal');
   const appHeaderEl = document.getElementById('app-header');
   const brandHomeEl = document.getElementById('header-brand-home');
   const brandSubtitleEl = document.getElementById('header-brand-subtitle');
@@ -242,7 +249,12 @@ async function initApp() {
   });
 
   brandHomeEl?.addEventListener('click', () => {
-    const isKepsek = store.getState().authUser?.role === 'kepsek';
+    const curUser = store.getState().authUser;
+    if (isWalasUser(curUser)) {
+      enterStudentCasesMode();
+      return;
+    }
+    const isKepsek = curUser?.role === 'kepsek';
     if (typeof window !== 'undefined' && window.innerWidth <= 860) {
       activateNavTab('mobile-home');
       return;
@@ -444,6 +456,7 @@ async function initApp() {
       `,
       ...[...navTabs].map(tab => {
         const key = tab.dataset.tab;
+        if (isWalasUser(user) && !['smart-canvas', 'about'].includes(key)) return '';
         const iconHtml = tab.querySelector('svg')?.outerHTML || '';
         const labelText = tab.querySelector('span')?.textContent?.trim() || key;
         const isActive = currentTab === key || (currentTab === 'canvas' && key === 'smart-canvas');
@@ -473,6 +486,10 @@ async function initApp() {
           <button type="button" id="btn-close-mobile-nav-sheet" class="btn btn-sm btn-secondary" aria-label="Tutup Menu">${uiIcon('x', 14)}</button>
         </div>
         <div class="mobile-nav-sheet-grid">
+          <button type="button" class="mobile-nav-sheet-tile ${activeAppMode === 'kasus' ? 'is-active' : ''}" id="btn-mobile-sheet-kasus">
+            <span class="mobile-nav-tile-icon">${uiIcon('userCheck', 15)}</span>
+            <span class="mobile-nav-tile-label">Kasus Siswa</span>
+          </button>
           ${moduleTiles}
         </div>
         <div class="mobile-nav-sheet-foot">
@@ -491,6 +508,10 @@ async function initApp() {
     mobileNavSheet.onclick = (e) => {
       if (e.target === mobileNavSheet) closeMobileNavSheet();
     };
+    mobileNavSheet.querySelector('#btn-mobile-sheet-kasus')?.addEventListener('click', () => {
+      closeMobileNavSheet();
+      enterStudentCasesMode();
+    });
     mobileNavSheet.querySelectorAll('[data-mobile-nav-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const target = btn.dataset.mobileNavTab;
@@ -515,7 +536,32 @@ async function initApp() {
     const pendingCount = getPendingAccLetters(stNow.outgoingLetters || []).length;
     const canvasLocked = isCanvasLockedForUser(user);
 
-    const actions = canvasLocked || user?.role === 'kepsek'
+    const actions = isWalasUser(user)
+      ? [
+          {
+            id: 'sheet-kasus',
+            icon: uiIcon('userCheck', 18),
+            title: 'Portal Pencatatan Kasus Siswa',
+            sub: 'Catat kronologi kasus siswa & laporan bulanan Wali Kelas',
+            highlight: true,
+            onClick: () => enterStudentCasesMode()
+          },
+          {
+            id: 'sheet-wordpro',
+            icon: uiIcon('filePlus', 18),
+            title: 'Editor Laporan & Surat (Word Pro)',
+            sub: 'Edit & cetak draf laporan bulanan atau surat pembinaan',
+            onClick: () => activateNavTab('smart-canvas')
+          },
+          {
+            id: 'sheet-about',
+            icon: uiIcon('bookOpen', 18),
+            title: 'Panduan Penggunaan Sistem',
+            sub: 'Lihat cara kerja pencatatan kasus & laporan bulanan',
+            onClick: () => activateNavTab('about')
+          }
+        ]
+      : canvasLocked || user?.role === 'kepsek'
       ? [
           {
             id: 'sheet-acc',
@@ -566,6 +612,13 @@ async function initApp() {
             title: 'Statistik & Laporan Otomatis',
             sub: 'Grafik tren bulanan, SLA ACC, & buat laporan rekap resmi',
             onClick: () => activateNavTab('analytics')
+          },
+          {
+            id: 'sheet-kasus',
+            icon: uiIcon('userCheck', 18),
+            title: 'Portal Pencatatan Kasus Siswa',
+            sub: 'Kronologi kasus siswa, pembinaan, & surat ketentuan Kepsek',
+            onClick: () => enterStudentCasesMode()
           },
           {
             id: 'sheet-school',
@@ -632,6 +685,13 @@ async function initApp() {
             title: 'Statistik & Laporan Rekapitulasi',
             sub: 'Grafik tren surat, pantau SLA ACC, & cetak laporan otomatis',
             onClick: () => activateNavTab('analytics')
+          },
+          {
+            id: 'sheet-kasus',
+            icon: uiIcon('userCheck', 18),
+            title: 'Portal Pencatatan Kasus Siswa',
+            sub: 'Catat kronologi kasus siswa & buat surat tindak lanjut',
+            onClick: () => enterStudentCasesMode()
           }
         ];
 
@@ -830,6 +890,14 @@ async function initApp() {
 
   function activateNavTab(rawTabName) {
     const tabName = rawTabName === 'canvas' ? 'smart-canvas' : rawTabName;
+    const curUser = store.getState()?.authUser;
+    if (isWalasUser(curUser) && tabName !== 'smart-canvas' && tabName !== 'about') {
+      setMobileMenuOpen(false);
+      closeMobileFabSheet();
+      closeMobileNavSheet();
+      enterStudentCasesMode();
+      return;
+    }
     if (tabName === 'outgoing' || tabName === 'acc-queue') {
       void store.flushPendingQrPlacementSync?.();
     }
@@ -881,7 +949,8 @@ async function initApp() {
       case 'mobile-home':
         renderMobileHomeView(container, {
           onNavigateTab: activateNavTab,
-          onOpenMenuSheet: openMobileNavSheet
+          onOpenMenuSheet: openMobileNavSheet,
+          onEnterKasus: enterStudentCasesMode
         });
         break;
       case 'canvas':
@@ -952,8 +1021,22 @@ async function initApp() {
 
     document.body.classList.toggle('role-kepsek', Boolean(isKepsek));
     document.body.classList.toggle('role-tu', user?.role === 'tu');
+    document.body.classList.toggle('role-walas', user?.role === 'walas');
     document.body.classList.toggle('kepsek-mobile-locked', Boolean(canvasLocked));
     document.body.classList.toggle('is-logged-in', Boolean(user));
+
+    if (headerCasePortalBtn) {
+      headerCasePortalBtn.classList.toggle('hidden', !user);
+    }
+
+    navTabs.forEach(t => {
+      if (isWalasUser(user)) {
+        const allowedForWalas = t.dataset.tab === 'smart-canvas' || t.dataset.tab === 'about';
+        t.classList.toggle('hidden', !allowedForWalas);
+      } else {
+        t.classList.remove('hidden');
+      }
+    });
 
     if (bottomHomeLabelEl) {
       bottomHomeLabelEl.textContent = 'Beranda';
@@ -1147,7 +1230,74 @@ async function initApp() {
     }
   });
 
+  function enterStudentCasesMode() {
+    if (!appRootEl || !studentCasesHostEl) return;
+    activeAppMode = 'kasus';
+    if (document.body) document.body.dataset.appMode = 'kasus';
+    appRootEl.classList.add('hidden');
+    studentCasesHostEl.classList.remove('hidden');
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('app', 'kasus');
+      window.history.replaceState(null, '', nextUrl.toString());
+    } catch {}
+    renderStudentCasesPortal(studentCasesHostEl, {
+      onExitToWord: () => exitStudentCasesMode(),
+      onOpenInWordPro: () => exitStudentCasesMode('smart-canvas'),
+      onLogout: () => logoutBtn?.click()
+    });
+  }
+
+  function exitStudentCasesMode(targetTab = null) {
+    if (!appRootEl || !studentCasesHostEl) return;
+    activeAppMode = 'word';
+    if (document.body) document.body.dataset.appMode = 'word';
+    studentCasesHostEl.classList.add('hidden');
+    studentCasesHostEl.innerHTML = '';
+    appRootEl.classList.remove('hidden');
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('app');
+      window.history.replaceState(null, '', nextUrl.toString());
+    } catch {}
+    if (targetTab) {
+      activateNavTab(targetTab);
+    } else {
+      layoutDesktopModuleNav();
+    }
+  }
+
+  headerCasePortalBtn?.addEventListener('click', () => enterStudentCasesMode());
+
+  // Tautkan otomatis Surat Keluar yang baru saja dibuat/diajukan dari Portal Kasus Siswa
+  window.addEventListener('docbuilder:outgoing-updated', (ev) => {
+    const detail = ev?.detail || {};
+    if (detail.action !== 'add' || !detail.item) return;
+    const pendingLink = store.getState().pendingCaseLetterLink;
+    if (!pendingLink?.caseId) return;
+    const updatedCase = store.linkOutgoingToStudentCaseLocal(pendingLink.caseId, detail.item);
+    if (updatedCase) {
+      void saveStudentCaseCloud(updatedCase, { unitId: updatedCase.unitId });
+    }
+  });
+
+  store.subscribe(() => {
+    if (activeAppMode === 'kasus' && studentCasesHostEl && !studentCasesHostEl.classList.contains('hidden')) {
+      // Refresh ringan jika user tidak sedang mengetik di modal kasus
+      const openModal = studentCasesHostEl.querySelector('.modal-overlay:not(.hidden)');
+      const activeTag = document.activeElement?.tagName;
+      if (!openModal && activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+        renderStudentCasesPortal(studentCasesHostEl, {
+          onExitToWord: () => exitStudentCasesMode(),
+          onOpenInWordPro: () => exitStudentCasesMode('smart-canvas'),
+          onLogout: () => logoutBtn?.click()
+        });
+      }
+    }
+  });
+
   const requireLoginPrompt = (msg = '') => {
+    if (activeAppMode === 'kasus') exitStudentCasesMode();
     setMobileMenuOpen(false);
     renderLoginView(mainContainer, {
       statusMessage: msg,
@@ -1308,7 +1458,9 @@ async function initApp() {
   function openInitialTab() {
     hideLoginView();
     const stNow = store.getState();
-    const requestedRaw = new URLSearchParams(window.location.search).get('tab');
+    const sp = new URLSearchParams(window.location.search);
+    const requestedApp = sp.get('app');
+    const requestedRaw = sp.get('tab');
     const requestedTab = requestedRaw === 'canvas' ? 'smart-canvas' : requestedRaw;
     let savedSessionTab = '';
     try {
@@ -1323,6 +1475,7 @@ async function initApp() {
       (candidateTab === 'mobile-home' || document.querySelector(`.nav-tab[data-tab="${CSS.escape(candidateTab)}"]`))
     );
     const isKepsek = stNow.authUser?.role === 'kepsek';
+    const isWalas = isWalasUser(stNow.authUser);
     const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 860;
     const target = isValidCandidate
       ? candidateTab
@@ -1335,6 +1488,9 @@ async function initApp() {
     updateHeaderSessionUi(stNow);
     activateNavTab(target);
     startLiveSync(stNow.syncRev);
+    if (requestedApp === 'kasus' || (isWalas && !requestedTab)) {
+      enterStudentCasesMode();
+    }
   }
 
   // Inisialisasi PWA (Service Worker & Install App Prompt)

@@ -8,7 +8,8 @@ import { SIGNER_ROLE_OPTIONS } from '../letters/verification.js';
 export const ROLE_LABELS = Object.freeze({
   admin: 'Administrator',
   kepsek: 'Kepala Sekolah',
-  tu: 'Tata Usaha (TU)'
+  tu: 'Tata Usaha (TU)',
+  walas: 'Wali Kelas'
 });
 
 export const DEFAULT_ACCESS_PERMISSIONS = Object.freeze({
@@ -34,6 +35,33 @@ export function isAdminUser(user) {
 
 export function isKepsekUser(user) {
   return Boolean(user && user.role === 'kepsek' && user.active !== false);
+}
+
+export function isWalasUser(user) {
+  return Boolean(user && user.role === 'walas' && user.active !== false);
+}
+
+export function canAccessStudentCases(user) {
+  if (!user) return true;
+  if (user.active === false) return false;
+  return ['admin', 'kepsek', 'tu', 'walas'].includes(user.role);
+}
+
+export function canDeleteStudentCase(user, caseItem = null) {
+  if (!user) return true;
+  if (user.active === false) return false;
+  if (user.role === 'admin' || user.role === 'kepsek') return true;
+  if (user.role === 'tu') return true;
+  if (user.role === 'walas' && caseItem?.createdBy && user.username) {
+    return String(caseItem.createdBy).toLowerCase() === String(user.username).toLowerCase();
+  }
+  return false;
+}
+
+export function canIssueOfficialCaseLetter(user) {
+  if (!user) return true;
+  if (user.active === false) return false;
+  return ['admin', 'kepsek', 'tu'].includes(user.role);
 }
 
 export function canManageUsers(user) {
@@ -155,8 +183,9 @@ export function isMobileOrPhoneEnvironment({ innerWidth, userAgent } = {}) {
 }
 
 export function isCanvasLockedForUser(user, env = undefined) {
-  if (!user || user.role !== 'kepsek') return false;
-  return isMobileOrPhoneEnvironment(env);
+  if (!user) return false;
+  if (user.role === 'kepsek') return isMobileOrPhoneEnvironment(env);
+  return false;
 }
 
 export function canApproveOrRejectAcc(user) {

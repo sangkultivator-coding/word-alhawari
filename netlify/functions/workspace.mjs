@@ -503,6 +503,7 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     incomingList,
     generalDocsList,
     generalDocFoldersList,
+    studentCasesList,
     permissions,
     users,
     driveCfg,
@@ -514,7 +515,8 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     legacySmpVault,
     legacySmpOutgoing,
     legacySmpIncoming,
-    legacySmpGeneralDocs
+    legacySmpGeneralDocs,
+    legacySmpCases
   ] = await Promise.all([
     getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.KOP_GALLERY, { type: 'json' }),
@@ -525,6 +527,7 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     getUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOC_FOLDERS, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.STUDENT_CASES, { type: 'json' }),
     getEffectivePermissions(wsStore, unitId),
     user.role === 'admin' ? ensureInitialUsers(wsStore, env) : Promise.resolve(null),
     getDriveConfigSafe(wsStore, env),
@@ -536,7 +539,8 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
     shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.LETTER_VAULT, { type: 'json' }) : Promise.resolve(null),
     shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.OUTGOING_LIST, { type: 'json' }) : Promise.resolve(null),
     shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.INCOMING_LIST, { type: 'json' }) : Promise.resolve(null),
-    shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }) : Promise.resolve(null)
+    shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }) : Promise.resolve(null),
+    shouldMergeLegacySmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.STUDENT_CASES, { type: 'json' }) : Promise.resolve(null)
   ]);
 
   let schoolProfile = storedSchoolProfile || defaults.schoolProfile;
@@ -606,6 +610,12 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
         (Array.isArray(legacySmpGeneralDocs) ? legacySmpGeneralDocs : []).map(d => ({ ...d, unitId: d?.unitId || 'smp' }))
       )
     : (Array.isArray(generalDocsList) ? generalDocsList : []);
+  const rawStudentCases = shouldMergeLegacySmp
+    ? mergeCollectionById(
+        Array.isArray(studentCasesList) ? studentCasesList : [],
+        (Array.isArray(legacySmpCases) ? legacySmpCases : []).map(c => ({ ...c, unitId: c?.unitId || 'smp' }))
+      )
+    : (Array.isArray(studentCasesList) ? studentCasesList : []);
 
   const sortedOutgoing = sortOutgoingList(rawOutgoing).map(compactOutgoingEntryForList);
   const sortedIncoming = sortIncomingLetters(rawIncoming, 'newest');
@@ -643,7 +653,8 @@ async function handleBootstrap(user, unitId, wsStore, env, { explicitUnit = '' }
       outgoingLetters: sortedOutgoing,
       incomingLetters: sortedIncoming,
       generalDocuments: sortedGeneralDocs,
-      generalDocFolders: Array.isArray(generalDocFoldersList) ? generalDocFoldersList : []
+      generalDocFolders: Array.isArray(generalDocFoldersList) ? generalDocFoldersList : [],
+      studentCases: rawStudentCases
     },
     syncedAt: new Date().toISOString()
   }, 200);
@@ -2098,8 +2109,9 @@ async function handleManageUsers(user, body, wsStore, env) {
   if (op === 'create') {
     const username = String(body.username || '').trim().toLowerCase().replace(/[^a-z0-9._@-]/g, '');
     const displayName = String(body.displayName || '').trim();
-    const role = ['admin', 'kepsek', 'tu'].includes(body.role) ? body.role : 'tu';
+    const role = ['admin', 'kepsek', 'tu', 'walas'].includes(body.role) ? body.role : 'tu';
     const assignedUnitId = normalizeUserUnitScope(body.assignedUnitId ?? body.userUnitId ?? body.unitId, role);
+    const assignedClass = String(body.assignedClass || '').trim().slice(0, 60);
     const defaultUnit = assignedUnitId === 'smp' ? 'smp' : 'smk';
     const password = String(body.password || '');
 
@@ -2118,6 +2130,7 @@ async function handleManageUsers(user, body, wsStore, env) {
       role,
       unitId: assignedUnitId,
       defaultUnit,
+      assignedClass,
       active: true,
       isDefaultAccount: false,
       authSource: 'local',
@@ -2140,12 +2153,15 @@ async function handleManageUsers(user, body, wsStore, env) {
   const target = users[idx];
 
   if (op === 'update') {
-    const nextRole = ['admin', 'kepsek', 'tu'].includes(body.role) ? body.role : target.role;
+    const nextRole = ['admin', 'kepsek', 'tu', 'walas'].includes(body.role) ? body.role : target.role;
     const rawUnitOverride = body.assignedUnitId ?? body.userUnitId;
     const nextUnitScope = rawUnitOverride !== undefined
       ? normalizeUserUnitScope(rawUnitOverride, nextRole)
       : normalizeUserUnitScope(target.unitId, nextRole);
     const nextDefaultUnit = nextUnitScope === 'smp' ? 'smp' : (nextUnitScope === 'smk' ? 'smk' : (target.defaultUnit || 'smk'));
+    const nextAssignedClass = body.assignedClass !== undefined
+      ? String(body.assignedClass || '').trim().slice(0, 60)
+      : String(target.assignedClass || '').trim();
     const nextActive = body.active !== undefined ? Boolean(body.active) : (target.active !== false);
 
     // Super Admin utama ('admin' / usr_admin_1) tidak dapat dinonaktifkan atau diturunkan perannya oleh siapa pun
@@ -2180,6 +2196,7 @@ async function handleManageUsers(user, body, wsStore, env) {
       role: nextRole,
       unitId: nextUnitScope,
       defaultUnit: nextDefaultUnit,
+      assignedClass: nextAssignedClass,
       active: nextActive,
       roleCustomizedByAdmin: adminCustomizedRole,
       updatedAt: nowIso
@@ -2270,10 +2287,12 @@ async function handleConfigureDrive(user, body, wsStore, env, fetchImpl) {
 
 async function handleSyncDrive(user, unitId, body, wsStore, env, fetchImpl) {
   const defaults = getUnitDefaultsSnapshot(unitId);
-  const [outgoingList, incomingList, generalDocsList, letterVault, kopGallery, schoolProfile, apiVault] = await Promise.all([
+  const [outgoingList, incomingList, generalDocsList, generalDocFoldersList, studentCasesList, letterVault, kopGallery, schoolProfile, apiVault] = await Promise.all([
     getUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOC_FOLDERS, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.STUDENT_CASES, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.LETTER_VAULT, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.KOP_GALLERY, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' }),
@@ -2281,12 +2300,14 @@ async function handleSyncDrive(user, unitId, body, wsStore, env, fetchImpl) {
   ]);
 
   if (body.mode === 'single_outgoing' && body.outgoingId) {
-    const list = Array.isArray(outgoingList) ? outgoingList : [];
-    const target = list.find(i => i.id === body.outgoingId);
+    const { target, targetUnitId, list } = await findOutgoingItemWithUnit(wsStore, user, unitId, String(body.outgoingId).trim());
     if (!target) return jsonResponse({ ok: false, error: 'Surat tidak ditemukan.' }, 404);
+    const targetSchoolProfile = targetUnitId === unitId
+      ? (schoolProfile || defaults.schoolProfile)
+      : ((await getUnitBlob(wsStore, targetUnitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' })) || getUnitDefaultsSnapshot(targetUnitId).schoolProfile);
     const gasRes = await callGasBridge(wsStore, env, 'archive_outgoing', {
-      unitId,
-      schoolName: (schoolProfile || defaults.schoolProfile).schoolName,
+      unitId: targetUnitId,
+      schoolName: targetSchoolProfile.schoolName,
       item: target,
       docxBase64: body.docxBase64 || '',
       actorUsername: user.username
@@ -2306,9 +2327,10 @@ async function handleSyncDrive(user, unitId, body, wsStore, env, fetchImpl) {
           }
         : i
     ));
-    await setUnitBlob(wsStore, unitId, BLOB_KEYS.OUTGOING_LIST, updated);
+    await setUnitBlob(wsStore, targetUnitId, BLOB_KEYS.OUTGOING_LIST, updated);
+    await bumpSyncMeta(wsStore, 'outgoing_drive_synced', updated, targetUnitId);
     const { publicStatus } = await getDriveConfigSafe(wsStore, env);
-    return jsonResponse({ ok: true, unitId, item: updated.find(i => i.id === target.id), driveStatus: publicStatus }, 200);
+    return jsonResponse({ ok: true, unitId: targetUnitId, item: updated.find(i => i.id === target.id), driveStatus: publicStatus }, 200);
   }
 
   const backupSnapshot = {
@@ -2319,6 +2341,8 @@ async function handleSyncDrive(user, unitId, body, wsStore, env, fetchImpl) {
     outgoingLetters: (Array.isArray(outgoingList) ? outgoingList : []).map(({ manageToken, qrDataUrl, ...rest }) => rest),
     incomingLetters: (Array.isArray(incomingList) ? incomingList : []).map(({ previewThumbDataUrl, ...rest }) => rest),
     generalDocuments: Array.isArray(generalDocsList) ? generalDocsList : [],
+    generalDocFolders: Array.isArray(generalDocFoldersList) ? generalDocFoldersList : [],
+    studentCases: Array.isArray(studentCasesList) ? studentCasesList : [],
     letterVault: Array.isArray(letterVault) ? letterVault : [],
     kopGalleryCount: Array.isArray(kopGallery) ? kopGallery.length : 0,
     apiVaultCount: Array.isArray(apiVault?.items) ? apiVault.items.length : 0
@@ -2405,6 +2429,7 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
   }
 
   const defaults = getUnitDefaultsSnapshot(unitId);
+  const shouldMergeUnifiedSmp = unitId === 'smk' && normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
   const [
     permissions,
     sortedOutgoing,
@@ -2415,7 +2440,11 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
     schoolProfile,
     kopGallery,
     letterVault,
-    apiVault
+    apiVault,
+    studentCasesList,
+    smpIncomingList,
+    smpGeneralDocsList,
+    smpCasesList
   ] = await Promise.all([
     getEffectivePermissions(wsStore, unitId),
     loadPollOutgoingLetters(wsStore, user, unitId),
@@ -2426,11 +2455,34 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
     getUnitBlob(wsStore, unitId, BLOB_KEYS.SCHOOL_PROFILE, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.KOP_GALLERY, { type: 'json' }),
     getUnitBlob(wsStore, unitId, BLOB_KEYS.LETTER_VAULT, { type: 'json' }),
-    wsStore.get(BLOB_KEYS.API_VAULT, { type: 'json' })
+    wsStore.get(BLOB_KEYS.API_VAULT, { type: 'json' }),
+    getUnitBlob(wsStore, unitId, BLOB_KEYS.STUDENT_CASES, { type: 'json' }),
+    shouldMergeUnifiedSmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.INCOMING_LIST, { type: 'json' }) : Promise.resolve(null),
+    shouldMergeUnifiedSmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }) : Promise.resolve(null),
+    shouldMergeUnifiedSmp ? getUnitBlob(wsStore, 'smp', BLOB_KEYS.STUDENT_CASES, { type: 'json' }) : Promise.resolve(null)
   ]);
 
-  const sortedIncoming = Array.isArray(incomingList) ? sortIncomingLetters(incomingList, 'newest') : [];
-  const sortedGeneralDocs = Array.isArray(generalDocsList) ? filterAndSortGeneralDocs(generalDocsList, { sortBy: 'newest' }) : [];
+  const rawIncoming = shouldMergeUnifiedSmp
+    ? mergeCollectionById(
+        Array.isArray(incomingList) ? incomingList : [],
+        (Array.isArray(smpIncomingList) ? smpIncomingList : []).map(i => ({ ...i, unitId: i?.unitId || 'smp' }))
+      )
+    : (Array.isArray(incomingList) ? incomingList : []);
+  const rawGeneralDocs = shouldMergeUnifiedSmp
+    ? mergeCollectionById(
+        Array.isArray(generalDocsList) ? generalDocsList : [],
+        (Array.isArray(smpGeneralDocsList) ? smpGeneralDocsList : []).map(d => ({ ...d, unitId: d?.unitId || 'smp' }))
+      )
+    : (Array.isArray(generalDocsList) ? generalDocsList : []);
+  const rawStudentCases = shouldMergeUnifiedSmp
+    ? mergeCollectionById(
+        Array.isArray(studentCasesList) ? studentCasesList : [],
+        (Array.isArray(smpCasesList) ? smpCasesList : []).map(c => ({ ...c, unitId: c?.unitId || 'smp' }))
+      )
+    : (Array.isArray(studentCasesList) ? studentCasesList : []);
+
+  const sortedIncoming = sortIncomingLetters(rawIncoming, 'newest');
+  const sortedGeneralDocs = filterAndSortGeneralDocs(rawGeneralDocs, { sortBy: 'newest' });
   const pendingAccCount = sortedOutgoing.filter(
     i => i?.verificationStatus === 'pending_acc' || i?.accStatus === 'pending'
   ).length;
@@ -2453,7 +2505,8 @@ async function handlePollUpdates(user, unitId, url, wsStore, env) {
       outgoingLetters: sortedOutgoing,
       incomingLetters: sortedIncoming,
       generalDocuments: sortedGeneralDocs,
-      generalDocFolders: Array.isArray(generalDocFoldersList) ? generalDocFoldersList : []
+      generalDocFolders: Array.isArray(generalDocFoldersList) ? generalDocFoldersList : [],
+      studentCases: rawStudentCases
     },
     syncedAt: new Date().toISOString()
   }, 200);
@@ -2991,12 +3044,24 @@ async function handleRecordIncoming(user, unitId, body, wsStore, env, fetchImpl)
   await setUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, nextList);
   const syncMeta = await bumpSyncMeta(wsStore, 'incoming_recorded', null, unitId);
   const { publicStatus } = await getDriveConfigSafe(wsStore, env);
+  let returnIncoming = nextList;
+  if (normalizeUserUnitScope(user?.unitId, user?.role) === 'all') {
+    const otherU = unitId === 'smp' ? 'smk' : 'smp';
+    const otherList = (await getUnitBlob(wsStore, otherU, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
+    returnIncoming = sortIncomingLetters(
+      mergeCollectionById(
+        nextList,
+        (Array.isArray(otherList) ? otherList : []).map(i => ({ ...i, unitId: i?.unitId || otherU }))
+      ),
+      'newest'
+    );
+  }
 
   return jsonResponse({
     ok: true,
     unitId,
     item: finalItem,
-    incomingLetters: nextList,
+    incomingLetters: returnIncoming,
     syncRev: syncMeta.rev,
     driveStatus: publicStatus,
     driveSync: {
@@ -3013,15 +3078,25 @@ async function handleRecordIncoming(user, unitId, body, wsStore, env, fetchImpl)
 /**
  * Mengambil berkas lampiran Surat Masuk (Gambar/PDF/Foto) dari cloud blob untuk pratinjau atau unduhan.
  */
-async function handleGetIncomingFile(unitId, url, wsStore) {
+async function handleGetIncomingFile(user, unitId, url, wsStore) {
   const id = String(url.searchParams.get('id') || '').trim();
   if (!id) {
     return jsonResponse({ ok: false, error: 'Parameter id Surat Masuk wajib diisi.' }, 400);
   }
-  const fileRecord = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`, { type: 'json' });
+  let resolvedUnit = unitId;
+  let fileRecord = await getUnitBlob(wsStore, resolvedUnit, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`, { type: 'json' });
+  if ((!fileRecord || !fileRecord.fileBase64) && normalizeUserUnitScope(user?.unitId, user?.role) === 'all') {
+    const altUnit = unitId === 'smp' ? 'smk' : 'smp';
+    const altRecord = await getUnitBlob(wsStore, altUnit, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`, { type: 'json' });
+    if (altRecord?.fileBase64) {
+      fileRecord = altRecord;
+      resolvedUnit = altUnit;
+    }
+  }
   if (!fileRecord || !fileRecord.fileBase64) {
     return jsonResponse({ ok: false, error: 'Berkas lampiran Surat Masuk tidak ditemukan di penyimpanan cloud.' }, 404);
   }
+  unitId = resolvedUnit;
 
   const chunkIdxParam = url.searchParams.get('chunkIndex');
   const chunkSizeParam = Number(url.searchParams.get('chunkSize')) || SERVER_INCOMING_CHUNK_SIZE;
@@ -3074,29 +3149,49 @@ async function handleGetIncomingFile(unitId, url, wsStore) {
  * Mengunggah ulang berkas Surat Masuk yang belum tersinkron ke Google Drive.
  */
 async function handleSyncIncomingDrive(user, unitId, body, wsStore, env, fetchImpl) {
-  const defaults = getUnitDefaultsSnapshot(unitId);
   const id = String(body.incomingId || '').trim();
   if (!id) {
     return jsonResponse({ ok: false, error: 'ID Surat Masuk wajib diisi.' }, 400);
   }
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
-  const list = Array.isArray(existingList) ? existingList : [];
-  const target = list.find(i => i.id === id);
+  const isUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  let targetUnit = unitId;
+  const existingList = (await getUnitBlob(wsStore, targetUnit, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
+  let list = Array.isArray(existingList) ? existingList : [];
+  let target = list.find(i => i.id === id);
+  if (!target && isUnified) {
+    const altUnit = unitId === 'smp' ? 'smk' : 'smp';
+    const altList = (await getUnitBlob(wsStore, altUnit, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
+    const altFound = Array.isArray(altList) ? altList.find(i => i.id === id) : null;
+    if (altFound) {
+      targetUnit = altUnit;
+      list = altList;
+      target = altFound;
+    }
+  }
   if (!target) {
     return jsonResponse({ ok: false, error: 'Catatan Surat Masuk tidak ditemukan.' }, 404);
   }
+  const defaults = getUnitDefaultsSnapshot(targetUnit);
 
   let fileBase64 = '';
   try {
     fileBase64 = await resolveIncomingBase64FromBodyOrChunks(unitId, body, wsStore);
   } catch (chunkErr) {
-    return jsonResponse({ ok: false, error: chunkErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+    if (targetUnit !== unitId) {
+      try {
+        fileBase64 = await resolveIncomingBase64FromBodyOrChunks(targetUnit, body, wsStore);
+      } catch (altErr) {
+        return jsonResponse({ ok: false, error: altErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+      }
+    } else {
+      return jsonResponse({ ok: false, error: chunkErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+    }
   }
   let fileName = target.fileName;
   let mimeType = target.mimeType;
 
   if (!fileBase64) {
-    const fileRec = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`, { type: 'json' });
+    const fileRec = await getUnitBlob(wsStore, targetUnit, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`, { type: 'json' });
     if (fileRec?.fileBase64) {
       fileBase64 = fileRec.fileBase64;
       fileName = fileRec.fileName || fileName;
@@ -3111,7 +3206,7 @@ async function handleSyncIncomingDrive(user, unitId, body, wsStore, env, fetchIm
   }
 
   const gasRes = await callGasBridge(wsStore, env, 'archive_incoming', {
-    unitId,
+    unitId: targetUnit,
     schoolName: defaults.schoolProfile.schoolName,
     item: target,
     fileBase64,
@@ -3137,7 +3232,7 @@ async function handleSyncIncomingDrive(user, unitId, body, wsStore, env, fetchIm
       ? `Kuota Google Drive Apps Script sedang terbatas (${errStr || 'Limit Exceeded: Drive'}). File tetap aman di Server Cloud — coba Kirim ke Drive lagi setelah beberapa saat atau perbarui Script Drive hemat kuota.`
       : (gasRes.error || 'Google Drive Bridge belum mengembalikan ID file untuk archive_incoming.');
     const updatedErrList = list.map(i => (i.id === id ? { ...i, driveSynced: false, driveError: errMsg } : i));
-    await setUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, updatedErrList);
+    await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.INCOMING_LIST, updatedErrList);
     return jsonResponse({
       ok: false,
       needGasUpdate,
@@ -3157,15 +3252,27 @@ async function handleSyncIncomingDrive(user, unitId, body, wsStore, env, fetchIm
     driveError: ''
   };
   const nextList = sortIncomingLetters(list.map(i => (i.id === id ? updatedItem : i)), 'newest');
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, nextList);
-  const syncMeta = await bumpSyncMeta(wsStore, 'incoming_drive_synced', null, unitId);
+  await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.INCOMING_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'incoming_drive_synced', null, targetUnit);
   const { publicStatus } = await getDriveConfigSafe(wsStore, env);
+  let returnIncoming = nextList;
+  if (isUnified) {
+    const otherU = targetUnit === 'smp' ? 'smk' : 'smp';
+    const otherList = (await getUnitBlob(wsStore, otherU, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
+    returnIncoming = sortIncomingLetters(
+      mergeCollectionById(
+        nextList,
+        (Array.isArray(otherList) ? otherList : []).map(i => ({ ...i, unitId: i?.unitId || otherU }))
+      ),
+      'newest'
+    );
+  }
 
   return jsonResponse({
     ok: true,
-    unitId,
+    unitId: targetUnit,
     item: updatedItem,
-    incomingLetters: nextList,
+    incomingLetters: returnIncoming,
     syncRev: syncMeta.rev,
     driveStatus: publicStatus
   }, 200);
@@ -3181,25 +3288,44 @@ async function handleDeleteIncoming(user, unitId, body, wsStore, env, fetchImpl)
     return jsonResponse({ ok: false, error: 'Anda tidak memiliki izin menghapus arsip Surat Masuk.' }, 403);
   }
   const id = String(body.incomingId || '').trim();
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
-  const list = Array.isArray(existingList) ? existingList : [];
-  const target = list.find(i => i.id === id);
+  const isUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  let targetUnit = unitId;
+  let list = Array.isArray(await getUnitBlob(wsStore, targetUnit, BLOB_KEYS.INCOMING_LIST, { type: 'json' }))
+    ? (await getUnitBlob(wsStore, targetUnit, BLOB_KEYS.INCOMING_LIST, { type: 'json' }))
+    : [];
+  let target = list.find(i => i.id === id);
+  if (!target && isUnified) {
+    const altUnit = unitId === 'smp' ? 'smk' : 'smp';
+    const altList = (await getUnitBlob(wsStore, altUnit, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
+    const altFound = Array.isArray(altList) ? altList.find(i => i.id === id) : null;
+    if (altFound) {
+      targetUnit = altUnit;
+      list = altList;
+      target = altFound;
+    }
+  }
   const nextList = list.filter(i => i.id !== id);
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.INCOMING_LIST, nextList);
+  await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.INCOMING_LIST, nextList);
 
-  await deleteUnitBlob(wsStore, unitId, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`);
+  await deleteUnitBlob(wsStore, targetUnit, `${BLOB_KEYS.INCOMING_FILE_PREFIX}${id}`);
 
   if (target?.driveFileId) {
     await callGasBridge(wsStore, env, 'delete_incoming', {
-      unitId,
+      unitId: targetUnit,
       incomingId: id,
       driveFileId: target.driveFileId,
       actorUsername: user.username
     }, fetchImpl);
   }
 
-  const syncMeta = await bumpSyncMeta(wsStore, 'incoming_deleted', null, unitId);
-  return jsonResponse({ ok: true, unitId, remaining: nextList.length, incomingLetters: nextList, syncRev: syncMeta.rev }, 200);
+  const syncMeta = await bumpSyncMeta(wsStore, 'incoming_deleted', null, targetUnit);
+  let returnIncoming = nextList;
+  if (isUnified) {
+    const otherU = targetUnit === 'smp' ? 'smk' : 'smp';
+    const otherList = (await getUnitBlob(wsStore, otherU, BLOB_KEYS.INCOMING_LIST, { type: 'json' })) || [];
+    returnIncoming = sortIncomingLetters(mergeCollectionById(nextList, otherList), 'newest');
+  }
+  return jsonResponse({ ok: true, unitId: targetUnit, remaining: returnIncoming.length, incomingLetters: returnIncoming, syncRev: syncMeta.rev }, 200);
 }
 
 function sanitizeGeneralDocThumbDataUrl(raw) {
@@ -3339,12 +3465,24 @@ async function handleRecordGeneralDoc(user, unitId, body, wsStore, env, fetchImp
   await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, nextList);
   const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_recorded', null, unitId);
   const { publicStatus } = await getDriveConfigSafe(wsStore, env);
+  let returnDocs = nextList;
+  if (normalizeUserUnitScope(user?.unitId, user?.role) === 'all') {
+    const otherU = unitId === 'smp' ? 'smk' : 'smp';
+    const otherList = (await getUnitBlob(wsStore, otherU, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+    returnDocs = filterAndSortGeneralDocs(
+      mergeCollectionById(
+        nextList,
+        (Array.isArray(otherList) ? otherList : []).map(d => ({ ...d, unitId: d?.unitId || otherU }))
+      ),
+      { sortBy: 'newest' }
+    );
+  }
 
   return jsonResponse({
     ok: true,
     unitId,
     item: finalItem,
-    generalDocuments: nextList,
+    generalDocuments: returnDocs,
     syncRev: syncMeta.rev,
     driveStatus: publicStatus,
     driveSync: {
@@ -3361,15 +3499,25 @@ async function handleRecordGeneralDoc(user, unitId, body, wsStore, env, fetchImp
 /**
  * Mengambil berkas biner dokumen non-persuratan (PDF/Word/Excel) dari cloud blob (mendukung chunked GET).
  */
-async function handleGetGeneralDocFile(unitId, url, wsStore) {
+async function handleGetGeneralDocFile(user, unitId, url, wsStore) {
   const id = String(url.searchParams.get('id') || '').trim();
   if (!id) {
     return jsonResponse({ ok: false, error: 'Parameter id dokumen wajib diisi.' }, 400);
   }
-  const fileRecord = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, { type: 'json' });
+  let resolvedUnit = unitId;
+  let fileRecord = await getUnitBlob(wsStore, resolvedUnit, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, { type: 'json' });
+  if ((!fileRecord || !fileRecord.fileBase64) && normalizeUserUnitScope(user?.unitId, user?.role) === 'all') {
+    const altUnit = unitId === 'smp' ? 'smk' : 'smp';
+    const altRecord = await getUnitBlob(wsStore, altUnit, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, { type: 'json' });
+    if (altRecord?.fileBase64) {
+      fileRecord = altRecord;
+      resolvedUnit = altUnit;
+    }
+  }
   if (!fileRecord || !fileRecord.fileBase64) {
     return jsonResponse({ ok: false, error: 'Berkas dokumen tidak ditemukan di penyimpanan cloud.' }, 404);
   }
+  unitId = resolvedUnit;
 
   const chunkIdxParam = url.searchParams.get('chunkIndex');
   const chunkSizeParam = Number(url.searchParams.get('chunkSize')) || SERVER_INCOMING_CHUNK_SIZE;
@@ -3429,9 +3577,18 @@ async function handleUpdateGeneralDoc(user, unitId, body, wsStore) {
     return jsonResponse({ ok: false, error: 'ID dokumen wajib diisi.' }, 400);
   }
   const targetSet = new Set(targetIds);
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
-  const list = Array.isArray(existingList) ? existingList : [];
-  if (!list.some(d => targetSet.has(d?.id))) {
+  const isUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  const unitsToInspect = isUnified ? [unitId, unitId === 'smp' ? 'smk' : 'smp'] : [unitId];
+  const listsByUnit = new Map();
+  let totalMatched = 0;
+
+  for (const uCheck of unitsToInspect) {
+    const raw = (await getUnitBlob(wsStore, uCheck, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+    const arr = Array.isArray(raw) ? raw : [];
+    listsByUnit.set(uCheck, arr);
+    totalMatched += arr.filter(d => targetSet.has(d?.id)).length;
+  }
+  if (totalMatched === 0) {
     return jsonResponse({ ok: false, error: 'Dokumen tidak ditemukan di Gudang Dokumen.' }, 404);
   }
 
@@ -3439,7 +3596,7 @@ async function handleUpdateGeneralDoc(user, unitId, body, wsStore) {
   const nowIso = new Date().toISOString();
   const isSingle = targetSet.size === 1;
 
-  const updatedList = list.map((item) => {
+  const applyDocPatch = (item) => {
     if (!targetSet.has(item?.id)) return item;
     const nextItem = { ...item, updatedAt: nowIso, updatedBy: user.username };
     if (isSingle && patch.judul !== undefined) {
@@ -3470,19 +3627,34 @@ async function handleUpdateGeneralDoc(user, unitId, body, wsStore) {
       nextItem.thumbDataUrl = sanitizeGeneralDocThumbDataUrl(patch.thumbDataUrl);
     }
     return nextItem;
-  });
+  };
 
-  const sorted = filterAndSortGeneralDocs(updatedList, { sortBy: 'newest' });
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, sorted);
-  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_updated', null, unitId);
+  let lastSyncMeta = null;
+  let resolvedSingleUnit = unitId;
+  for (const uCheck of unitsToInspect) {
+    const arr = listsByUnit.get(uCheck) || [];
+    if (!arr.some(d => targetSet.has(d?.id))) continue;
+    resolvedSingleUnit = uCheck;
+    const sortedUnit = filterAndSortGeneralDocs(arr.map(applyDocPatch), { sortBy: 'newest' });
+    listsByUnit.set(uCheck, sortedUnit);
+    await setUnitBlob(wsStore, uCheck, BLOB_KEYS.GENERAL_DOCS_LIST, sortedUnit);
+    lastSyncMeta = await bumpSyncMeta(wsStore, 'general_doc_updated', null, uCheck);
+  }
+
+  let returnDocs = listsByUnit.get(unitId) || [];
+  if (isUnified) {
+    const otherU = unitId === 'smp' ? 'smk' : 'smp';
+    const otherArr = (listsByUnit.get(otherU) || []).map(d => ({ ...d, unitId: d?.unitId || otherU }));
+    returnDocs = filterAndSortGeneralDocs(mergeCollectionById(returnDocs, otherArr), { sortBy: 'newest' });
+  }
 
   return jsonResponse({
     ok: true,
-    unitId,
-    updatedCount: targetSet.size,
-    item: isSingle ? sorted.find(d => targetSet.has(d.id)) || null : null,
-    generalDocuments: sorted,
-    syncRev: syncMeta.rev
+    unitId: isSingle ? resolvedSingleUnit : unitId,
+    updatedCount: totalMatched,
+    item: isSingle ? returnDocs.find(d => targetSet.has(d.id)) || null : null,
+    generalDocuments: returnDocs,
+    syncRev: lastSyncMeta?.rev || 1
   }, 200);
 }
 
@@ -3490,29 +3662,49 @@ async function handleUpdateGeneralDoc(user, unitId, body, wsStore) {
  * Mengunggah ulang berkas Gudang Dokumen ke Google Drive melalui Bridge Apps Script.
  */
 async function handleSyncGeneralDocDrive(user, unitId, body, wsStore, env, fetchImpl) {
-  const defaults = getUnitDefaultsSnapshot(unitId);
   const id = String(body.docId || body.id || '').trim();
   if (!id) {
     return jsonResponse({ ok: false, error: 'ID dokumen wajib diisi.' }, 400);
   }
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
-  const list = Array.isArray(existingList) ? existingList : [];
-  const target = list.find(d => d.id === id);
+  const isUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  let targetUnit = unitId;
+  const existingList = (await getUnitBlob(wsStore, targetUnit, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+  let list = Array.isArray(existingList) ? existingList : [];
+  let target = list.find(d => d.id === id);
+  if (!target && isUnified) {
+    const altUnit = unitId === 'smp' ? 'smk' : 'smp';
+    const altList = (await getUnitBlob(wsStore, altUnit, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+    const altFound = Array.isArray(altList) ? altList.find(d => d.id === id) : null;
+    if (altFound) {
+      targetUnit = altUnit;
+      list = altList;
+      target = altFound;
+    }
+  }
   if (!target) {
     return jsonResponse({ ok: false, error: 'Dokumen tidak ditemukan.' }, 404);
   }
+  const defaults = getUnitDefaultsSnapshot(targetUnit);
 
   let fileBase64 = '';
   try {
     fileBase64 = await resolveIncomingBase64FromBodyOrChunks(unitId, body, wsStore);
   } catch (chunkErr) {
-    return jsonResponse({ ok: false, error: chunkErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+    if (targetUnit !== unitId) {
+      try {
+        fileBase64 = await resolveIncomingBase64FromBodyOrChunks(targetUnit, body, wsStore);
+      } catch (altErr) {
+        return jsonResponse({ ok: false, error: altErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+      }
+    } else {
+      return jsonResponse({ ok: false, error: chunkErr?.message || 'Gagal menggabungkan bagian berkas.' }, 400);
+    }
   }
   let fileName = target.fileName;
   let mimeType = target.mimeType;
 
   if (!fileBase64) {
-    const fileRec = await getUnitBlob(wsStore, unitId, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, { type: 'json' });
+    const fileRec = await getUnitBlob(wsStore, targetUnit, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`, { type: 'json' });
     if (fileRec?.fileBase64) {
       fileBase64 = fileRec.fileBase64;
       fileName = fileRec.fileName || fileName;
@@ -3525,7 +3717,7 @@ async function handleSyncGeneralDocDrive(user, unitId, body, wsStore, env, fetch
   if (fileBase64.length > SERVER_GAS_MAX_SAFE_BASE64_LEN) {
     const errMsg = 'Ukuran berkas melebihi batas kirim langsung Google Apps Script (~33 MB). Berkas tetap aman di Server Cloud; kompres berkas terlebih dahulu bila ingin mengirim ke Google Drive.';
     const updatedErrList = list.map(d => (d.id === id ? { ...d, driveSynced: false, driveError: errMsg } : d));
-    await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, updatedErrList);
+    await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.GENERAL_DOCS_LIST, updatedErrList);
     return jsonResponse({
       ok: false,
       error: errMsg,
@@ -3534,7 +3726,7 @@ async function handleSyncGeneralDocDrive(user, unitId, body, wsStore, env, fetch
   }
 
   const gasRes = await callGasBridge(wsStore, env, 'archive_general_doc', {
-    unitId,
+    unitId: targetUnit,
     schoolName: defaults.schoolProfile.schoolName,
     item: target,
     fileBase64,
@@ -3560,7 +3752,7 @@ async function handleSyncGeneralDocDrive(user, unitId, body, wsStore, env, fetch
       ? `Kuota Google Drive Apps Script sedang penuh sementara (${errStr || 'Limit Exceeded: Drive'}). File tetap aman di Server Cloud.`
       : (gasRes.error || 'Google Drive Bridge belum mengembalikan ID file untuk archive_general_doc.');
     const updatedErrList = list.map(d => (d.id === id ? { ...d, driveSynced: false, driveError: errMsg } : d));
-    await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, updatedErrList);
+    await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.GENERAL_DOCS_LIST, updatedErrList);
     return jsonResponse({
       ok: false,
       needGasUpdate,
@@ -3580,17 +3772,241 @@ async function handleSyncGeneralDocDrive(user, unitId, body, wsStore, env, fetch
     driveError: ''
   };
   const nextList = filterAndSortGeneralDocs(list.map(d => (d.id === id ? updatedItem : d)), { sortBy: 'newest' });
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, nextList);
-  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_drive_synced', null, unitId);
+  await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.GENERAL_DOCS_LIST, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_drive_synced', null, targetUnit);
   const { publicStatus } = await getDriveConfigSafe(wsStore, env);
+  let returnDocs = nextList;
+  if (isUnified) {
+    const otherU = targetUnit === 'smp' ? 'smk' : 'smp';
+    const otherList = (await getUnitBlob(wsStore, otherU, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+    returnDocs = filterAndSortGeneralDocs(
+      mergeCollectionById(
+        nextList,
+        (Array.isArray(otherList) ? otherList : []).map(d => ({ ...d, unitId: d?.unitId || otherU }))
+      ),
+      { sortBy: 'newest' }
+    );
+  }
 
   return jsonResponse({
     ok: true,
-    unitId,
+    unitId: targetUnit,
     item: updatedItem,
-    generalDocuments: nextList,
+    generalDocuments: returnDocs,
     syncRev: syncMeta.rev,
     driveStatus: publicStatus
+  }, 200);
+}
+
+async function loadMergedStudentCasesForUser(wsStore, user, primaryUnit, primaryList) {
+  if (normalizeUserUnitScope(user?.unitId, user?.role) !== 'all') {
+    return primaryList;
+  }
+  const otherUnit = primaryUnit === 'smp' ? 'smk' : 'smp';
+  const otherRaw = (await getUnitBlob(wsStore, otherUnit, BLOB_KEYS.STUDENT_CASES, { type: 'json' })) || [];
+  const otherList = Array.isArray(otherRaw) ? otherRaw.map(c => ({ ...c, unitId: c?.unitId || otherUnit })) : [];
+  return mergeCollectionById(primaryList, otherList);
+}
+
+/**
+ * Menyimpan atau memperbarui catatan Kasus & Pembinaan Siswa (beserta kronologi & tautan surat).
+ */
+async function handleSaveStudentCase(user, unitId, body, wsStore) {
+  if (!['admin', 'kepsek', 'tu', 'walas'].includes(user.role)) {
+    return jsonResponse({ ok: false, error: 'Peran Anda tidak diizinkan mencatat kasus siswa.' }, 403);
+  }
+  const rawCase = body.caseItem && typeof body.caseItem === 'object' ? body.caseItem : body;
+  if (!rawCase || typeof rawCase !== 'object') {
+    return jsonResponse({ ok: false, error: 'Data kasus siswa wajib diisi.' }, 400);
+  }
+
+  const isUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  const explicitRawUnit = ['smp', 'smk'].includes(String(rawCase.unitId || '').toLowerCase())
+    ? String(rawCase.unitId).toLowerCase()
+    : '';
+  let targetUnit = explicitRawUnit && isUnified ? explicitRawUnit : unitId;
+  const studentName = String(rawCase.studentName || '').trim();
+  const chronology = String(rawCase.chronology || rawCase.summary || '').trim();
+  if (!studentName || !chronology) {
+    return jsonResponse({ ok: false, error: 'Nama siswa dan kronologi kasus wajib diisi.' }, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  const itemId = String(rawCase.id || '').trim() || `case-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+  const existingList = (await getUnitBlob(wsStore, targetUnit, BLOB_KEYS.STUDENT_CASES, { type: 'json' })) || [];
+  let list = Array.isArray(existingList) ? existingList : [];
+  let prevIdx = list.findIndex(c => c?.id === itemId);
+  let prev = prevIdx >= 0 ? list[prevIdx] : null;
+  let migratedFromUnit = '';
+
+  if (prevIdx < 0 && isUnified && rawCase.id) {
+    const altUnit = targetUnit === 'smp' ? 'smk' : 'smp';
+    const altRaw = (await getUnitBlob(wsStore, altUnit, BLOB_KEYS.STUDENT_CASES, { type: 'json' })) || [];
+    const altList = Array.isArray(altRaw) ? altRaw : [];
+    const altIdx = altList.findIndex(c => c?.id === itemId);
+    if (altIdx >= 0) {
+      prev = altList[altIdx];
+      if (!explicitRawUnit) {
+        targetUnit = altUnit;
+        list = altList;
+        prevIdx = altIdx;
+      } else {
+        migratedFromUnit = altUnit;
+        await setUnitBlob(
+          wsStore,
+          altUnit,
+          BLOB_KEYS.STUDENT_CASES,
+          altList.filter((_, idx) => idx !== altIdx)
+        );
+      }
+    }
+  }
+
+  const normalizedSeverity = ['ringan', 'sedang', 'berat'].includes(String(rawCase.severity || '').toLowerCase())
+    ? String(rawCase.severity).toLowerCase()
+    : 'ringan';
+  const normalizedStatus = ['baru', 'pembinaan', 'surat_tindak_lanjut', 'pemantauan', 'selesai'].includes(String(rawCase.status || '').toLowerCase())
+    ? String(rawCase.status).toLowerCase()
+    : 'baru';
+
+  const cleanLogs = Array.isArray(rawCase.logs)
+    ? rawCase.logs.slice(0, 80).map(l => ({
+        id: String(l?.id || `log-${Date.now()}`),
+        at: String(l?.at || nowIso),
+        actorName: String(l?.actorName || user.displayName || user.username),
+        actorRole: String(l?.actorRole || user.role),
+        type: String(l?.type || 'catatan'),
+        note: String(l?.note || '').slice(0, 2000),
+        statusAfter: String(l?.statusAfter || ''),
+        linkedNomorSurat: String(l?.linkedNomorSurat || '')
+      }))
+    : (prev?.logs || []);
+
+  const cleanLinkedLetters = Array.isArray(rawCase.linkedLetters)
+    ? rawCase.linkedLetters.slice(0, 30).map(x => ({
+        outgoingId: String(x?.outgoingId || ''),
+        nomorSurat: String(x?.nomorSurat || ''),
+        typeCode: String(x?.typeCode || ''),
+        title: String(x?.title || ''),
+        directive: String(x?.directive || '').slice(0, 500),
+        createdAt: String(x?.createdAt || nowIso),
+        createdBy: String(x?.createdBy || user.username)
+      }))
+    : (prev?.linkedLetters || []);
+
+  const cleanAttachments = Array.isArray(rawCase.attachments)
+    ? rawCase.attachments.slice(0, 6).map(a => ({
+        id: String(a?.id || `att-${Date.now()}`),
+        name: String(a?.name || 'Lampiran').slice(0, 140),
+        mimeType: String(a?.mimeType || ''),
+        sizeBytes: Number(a?.sizeBytes) || 0,
+        dataUrl: typeof a?.dataUrl === 'string' && a.dataUrl.length <= 260_000 ? a.dataUrl : '',
+        addedAt: String(a?.addedAt || nowIso)
+      }))
+    : (prev?.attachments || []);
+
+  const nextItem = {
+    id: itemId,
+    caseCode: String(rawCase.caseCode || prev?.caseCode || `KS-${String(list.length + 1).padStart(3, '0')}/${new Date().getFullYear()}`).trim(),
+    unitId: targetUnit,
+    studentId: String(rawCase.studentId || prev?.studentId || '').trim(),
+    studentName,
+    studentNis: String(rawCase.studentNis || prev?.studentNis || '').trim(),
+    studentNisn: String(rawCase.studentNisn || prev?.studentNisn || '').trim(),
+    studentClass: String(rawCase.studentClass || prev?.studentClass || '').trim(),
+    homeroomTeacher: String(rawCase.homeroomTeacher || prev?.homeroomTeacher || '').trim(),
+    parentName: String(rawCase.parentName || prev?.parentName || '').trim(),
+    parentPhone: String(rawCase.parentPhone || prev?.parentPhone || '').trim(),
+    studentAddress: String(rawCase.studentAddress || prev?.studentAddress || '').trim(),
+    incidentDate: String(rawCase.incidentDate || prev?.incidentDate || nowIso.slice(0, 10)).trim(),
+    category: String(rawCase.category || prev?.category || 'Kedisiplinan / Tata Tertib').trim(),
+    severity: normalizedSeverity,
+    status: normalizedStatus,
+    title: String(rawCase.title || prev?.title || `${studentName} — ${rawCase.category || 'Kasus Siswa'}`).trim().slice(0, 180),
+    chronology: chronology.slice(0, 8000),
+    handlingPlan: String(rawCase.handlingPlan ?? prev?.handlingPlan ?? '').trim().slice(0, 3000),
+    leadershipDirective: String(rawCase.leadershipDirective ?? prev?.leadershipDirective ?? '').trim().slice(0, 3000),
+    directiveBy: String(rawCase.directiveBy ?? prev?.directiveBy ?? '').trim().slice(0, 120),
+    isConfidential: Boolean(rawCase.isConfidential ?? prev?.isConfidential),
+    logs: cleanLogs,
+    linkedLetters: cleanLinkedLetters,
+    attachments: cleanAttachments,
+    createdAt: prev?.createdAt || rawCase.createdAt || nowIso,
+    createdBy: prev?.createdBy || rawCase.createdBy || user.username,
+    createdByName: prev?.createdByName || rawCase.createdByName || user.displayName || user.username,
+    createdByRole: prev?.createdByRole || rawCase.createdByRole || user.role,
+    updatedAt: nowIso,
+    updatedBy: user.username,
+    updatedByName: user.displayName || user.username
+  };
+
+  const nextList = prevIdx >= 0
+    ? list.map((item, i) => (i === prevIdx ? nextItem : item))
+    : [nextItem, ...list];
+
+  await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.STUDENT_CASES, nextList);
+  if (migratedFromUnit) {
+    await bumpSyncMeta(wsStore, 'student_case_migrated', null, migratedFromUnit);
+  }
+  const syncMeta = await bumpSyncMeta(wsStore, 'student_case_saved', null, targetUnit);
+  const returnCases = await loadMergedStudentCasesForUser(wsStore, user, targetUnit, nextList);
+
+  return jsonResponse({
+    ok: true,
+    item: nextItem,
+    studentCases: returnCases,
+    syncRev: syncMeta.rev
+  }, 200);
+}
+
+/**
+ * Menghapus catatan kasus siswa (Admin, Kepsek, TU, atau Wali Kelas pembuat catatan).
+ */
+async function handleDeleteStudentCase(user, unitId, body, wsStore) {
+  const caseId = String(body.caseId || body.id || '').trim();
+  if (!caseId) {
+    return jsonResponse({ ok: false, error: 'ID kasus siswa wajib diisi.' }, 400);
+  }
+  const isUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  let targetUnit = (isUnified && ['smp', 'smk'].includes(String(body.unitId || '').toLowerCase()))
+    ? String(body.unitId).toLowerCase()
+    : unitId;
+
+  const rawPrimaryList = await getUnitBlob(wsStore, targetUnit, BLOB_KEYS.STUDENT_CASES, { type: 'json' });
+  let list = Array.isArray(rawPrimaryList) ? rawPrimaryList : [];
+  let target = list.find(c => c?.id === caseId);
+  if (!target && isUnified) {
+    const altUnit = targetUnit === 'smp' ? 'smk' : 'smp';
+    const altList = (await getUnitBlob(wsStore, altUnit, BLOB_KEYS.STUDENT_CASES, { type: 'json' })) || [];
+    const altFound = Array.isArray(altList) ? altList.find(c => c?.id === caseId) : null;
+    if (altFound) {
+      targetUnit = altUnit;
+      list = altList;
+      target = altFound;
+    }
+  }
+  if (!target) {
+    return jsonResponse({ ok: false, error: 'Catatan kasus tidak ditemukan.' }, 404);
+  }
+
+  const canDel = user.role === 'admin'
+    || user.role === 'kepsek'
+    || user.role === 'tu'
+    || (user.role === 'walas' && String(target.createdBy || '').toLowerCase() === String(user.username || '').toLowerCase());
+  if (!canDel) {
+    return jsonResponse({ ok: false, error: 'Anda hanya dapat menghapus catatan kasus yang Anda buat sendiri.' }, 403);
+  }
+
+  const nextList = list.filter(c => c?.id !== caseId);
+  await setUnitBlob(wsStore, targetUnit, BLOB_KEYS.STUDENT_CASES, nextList);
+  const syncMeta = await bumpSyncMeta(wsStore, 'student_case_deleted', null, targetUnit);
+  const returnCases = await loadMergedStudentCasesForUser(wsStore, user, targetUnit, nextList);
+
+  return jsonResponse({
+    ok: true,
+    deletedId: caseId,
+    studentCases: returnCases,
+    syncRev: syncMeta.rev
   }, 200);
 }
 
@@ -3612,22 +4028,36 @@ async function handleDeleteGeneralDoc(user, unitId, body, wsStore, env, fetchImp
   }
 
   const targetSet = new Set(targetIds);
-  const existingList = (await getUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
-  const list = Array.isArray(existingList) ? existingList : [];
-  const removedItems = list.filter(d => targetSet.has(d?.id));
-  const nextList = list.filter(d => !targetSet.has(d?.id));
+  const isUnified = normalizeUserUnitScope(user?.unitId, user?.role) === 'all';
+  const unitsToClean = isUnified ? [unitId, unitId === 'smp' ? 'smk' : 'smp'] : [unitId];
+  const removedItems = [];
+  let primaryNextList = [];
 
-  await setUnitBlob(wsStore, unitId, BLOB_KEYS.GENERAL_DOCS_LIST, nextList);
-
-  for (const id of targetSet) {
-    await deleteUnitBlob(wsStore, unitId, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`);
+  for (const uCheck of unitsToClean) {
+    const existingList = (await getUnitBlob(wsStore, uCheck, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+    const list = Array.isArray(existingList) ? existingList : [];
+    const foundHere = list.filter(d => targetSet.has(d?.id));
+    const keptHere = list.filter(d => !targetSet.has(d?.id));
+    if (uCheck === unitId) primaryNextList = keptHere;
+    if (foundHere.length > 0 || uCheck === unitId) {
+      await setUnitBlob(wsStore, uCheck, BLOB_KEYS.GENERAL_DOCS_LIST, keptHere);
+    }
+    for (const hit of foundHere) {
+      removedItems.push({ ...hit, _resolvedUnit: uCheck });
+      await deleteUnitBlob(wsStore, uCheck, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${hit.id}`);
+    }
+    if (uCheck === unitId) {
+      for (const id of targetSet) {
+        await deleteUnitBlob(wsStore, uCheck, `${BLOB_KEYS.GENERAL_DOC_FILE_PREFIX}${id}`);
+      }
+    }
   }
 
   for (const target of removedItems) {
     if (target?.driveFileId) {
       try {
         await callGasBridge(wsStore, env, 'delete_general_doc', {
-          unitId,
+          unitId: target._resolvedUnit || unitId,
           docId: target.id,
           driveFileId: target.driveFileId,
           actorUsername: user.username
@@ -3637,12 +4067,18 @@ async function handleDeleteGeneralDoc(user, unitId, body, wsStore, env, fetchImp
   }
 
   const syncMeta = await bumpSyncMeta(wsStore, 'general_doc_deleted', null, unitId);
+  let returnDocs = primaryNextList;
+  if (isUnified) {
+    const otherU = unitId === 'smp' ? 'smk' : 'smp';
+    const otherList = (await getUnitBlob(wsStore, otherU, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' })) || [];
+    returnDocs = filterAndSortGeneralDocs(mergeCollectionById(primaryNextList, otherList), { sortBy: 'newest' });
+  }
   return jsonResponse({
     ok: true,
     unitId,
     deletedCount: removedItems.length,
-    remaining: nextList.length,
-    generalDocuments: nextList,
+    remaining: returnDocs.length,
+    generalDocuments: returnDocs,
     syncRev: syncMeta.rev
   }, 200);
 }
@@ -3800,6 +4236,8 @@ async function handleExportCloudBackup(user, wsStore) {
       outgoingListRaw,
       incomingListRaw,
       generalDocsListRaw,
+      generalDocFoldersRaw,
+      studentCasesListRaw,
       syncMeta
     ] = await Promise.all([
       getUnitBlob(wsStore, uId, BLOB_KEYS.PERMISSIONS, { type: 'json' }),
@@ -3812,6 +4250,8 @@ async function handleExportCloudBackup(user, wsStore) {
       getUnitBlob(wsStore, uId, BLOB_KEYS.OUTGOING_LIST, { type: 'json' }),
       getUnitBlob(wsStore, uId, BLOB_KEYS.INCOMING_LIST, { type: 'json' }),
       getUnitBlob(wsStore, uId, BLOB_KEYS.GENERAL_DOCS_LIST, { type: 'json' }),
+      getUnitBlob(wsStore, uId, BLOB_KEYS.GENERAL_DOC_FOLDERS, { type: 'json' }),
+      getUnitBlob(wsStore, uId, BLOB_KEYS.STUDENT_CASES, { type: 'json' }),
       getUnitBlob(wsStore, uId, BLOB_KEYS.SYNC_META, { type: 'json' })
     ]);
 
@@ -3819,6 +4259,8 @@ async function handleExportCloudBackup(user, wsStore) {
     const outgoingList = Array.isArray(outgoingListRaw) ? outgoingListRaw : [];
     const incomingList = Array.isArray(incomingListRaw) ? incomingListRaw : [];
     const generalDocsList = Array.isArray(generalDocsListRaw) ? generalDocsListRaw : [];
+    const generalDocFoldersList = Array.isArray(generalDocFoldersRaw) ? generalDocFoldersRaw : [];
+    const studentCasesList = Array.isArray(studentCasesListRaw) ? studentCasesListRaw : [];
     totalVault += letterVault.length;
     totalOutgoing += outgoingList.length;
     totalIncoming += incomingList.length;
@@ -3831,10 +4273,21 @@ async function handleExportCloudBackup(user, wsStore) {
     }
 
     const outgoingSnapshots = {};
+    const outgoingPdfs = {};
     for (const o of outgoingList) {
       if (!o?.id) continue;
       const snap = await getUnitBlob(wsStore, uId, `${BLOB_KEYS.OUTGOING_SNAPSHOT_PREFIX}${o.id}`, { type: 'json' });
       if (snap && typeof snap === 'object') outgoingSnapshots[o.id] = snap;
+      if (o.hasArchivedPdf && totalExternalBytes < MAX_INCOMING_BIN_BYTES) {
+        const pdfRec = await getUnitBlob(wsStore, uId, `${BLOB_KEYS.OUTGOING_PDF_PREFIX}${o.id}`, { type: 'json' });
+        if (pdfRec && typeof pdfRec === 'object') {
+          const approxPdf = JSON.stringify(pdfRec).length;
+          if (totalExternalBytes + approxPdf <= MAX_INCOMING_BIN_BYTES) {
+            outgoingPdfs[o.id] = pdfRec;
+            totalExternalBytes += approxPdf;
+          }
+        }
+      }
     }
 
     const incomingFiles = {};
@@ -3870,9 +4323,12 @@ async function handleExportCloudBackup(user, wsStore) {
       vaultDetails,
       outgoingList,
       outgoingSnapshots,
+      outgoingPdfs,
       incomingList,
       incomingFiles,
       generalDocsList,
+      generalDocFoldersList,
+      studentCasesList,
       privateWorkspaces,
       syncMeta: syncMeta || null
     };
@@ -4000,6 +4456,11 @@ async function handleRestoreCloudBackup(user, unitId, body, wsStore) {
         if (snapObj) await setUnitBlob(wsStore, uId, `${BLOB_KEYS.OUTGOING_SNAPSHOT_PREFIX}${id}`, snapObj);
       }
     }
+    if (unitData.outgoingPdfs && typeof unitData.outgoingPdfs === 'object') {
+      for (const [id, pdfObj] of Object.entries(unitData.outgoingPdfs)) {
+        if (pdfObj) await setUnitBlob(wsStore, uId, `${BLOB_KEYS.OUTGOING_PDF_PREFIX}${id}`, pdfObj);
+      }
+    }
 
     if (Array.isArray(unitData.incomingList)) {
       await setUnitBlob(wsStore, uId, BLOB_KEYS.INCOMING_LIST, unitData.incomingList);
@@ -4007,6 +4468,12 @@ async function handleRestoreCloudBackup(user, unitId, body, wsStore) {
     }
     if (Array.isArray(unitData.generalDocsList)) {
       await setUnitBlob(wsStore, uId, BLOB_KEYS.GENERAL_DOCS_LIST, unitData.generalDocsList);
+    }
+    if (Array.isArray(unitData.generalDocFoldersList)) {
+      await setUnitBlob(wsStore, uId, BLOB_KEYS.GENERAL_DOC_FOLDERS, unitData.generalDocFoldersList);
+    }
+    if (Array.isArray(unitData.studentCasesList)) {
+      await setUnitBlob(wsStore, uId, BLOB_KEYS.STUDENT_CASES, unitData.studentCasesList);
     }
     if (unitData.incomingFiles && typeof unitData.incomingFiles === 'object') {
       for (const [id, fileObj] of Object.entries(unitData.incomingFiles)) {
@@ -4239,10 +4706,10 @@ export async function handleWorkspaceRequest(req, options = {}) {
       return handleGetPrivateWorkspace(user, unitId, wsStore);
     }
     if (action === 'get_incoming_file') {
-      return handleGetIncomingFile(unitId, url, wsStore);
+      return handleGetIncomingFile(user, unitId, url, wsStore);
     }
     if (action === 'get_general_doc_file') {
-      return handleGetGeneralDocFile(unitId, url, wsStore);
+      return handleGetGeneralDocFile(user, unitId, url, wsStore);
     }
     if (action === 'get_outgoing_detail') {
       return handleGetOutgoingDetail(user, unitId, url, wsStore);
@@ -4278,6 +4745,24 @@ export async function handleWorkspaceRequest(req, options = {}) {
       return jsonResponse({ ok: false, error: unitCheck.error }, unitCheck.status || 403);
     }
     const unitId = unitCheck.unitId;
+
+    const WALAS_ALLOWED_POST_ACTIONS = new Set([
+      'save_student_case',
+      'delete_student_case',
+      'save_private_workspace',
+      'change_password',
+      'request_acc',
+      'upload_incoming_chunk',
+      'record_outgoing'
+    ]);
+    if (user.role === 'walas') {
+      if (!WALAS_ALLOWED_POST_ACTIONS.has(action) || (action === 'record_outgoing' && Boolean(body.authorizeSah))) {
+        return jsonResponse({
+          ok: false,
+          error: 'Akun Wali Kelas khusus untuk Pencatatan Kasus Siswa, Laporan Bulanan, & Pengajuan ACC Kepala Sekolah.'
+        }, 403);
+      }
+    }
 
     switch (action) {
       case 'save_state':
@@ -4344,6 +4829,10 @@ export async function handleWorkspaceRequest(req, options = {}) {
         return handleDeleteGeneralDoc(user, unitId, body, wsStore, env, fetchImpl);
       case 'save_general_doc_folders':
         return handleSaveGeneralDocFolders(user, unitId, body, wsStore);
+      case 'save_student_case':
+        return handleSaveStudentCase(user, unitId, body, wsStore);
+      case 'delete_student_case':
+        return handleDeleteStudentCase(user, unitId, body, wsStore);
       default:
         return jsonResponse({ ok: false, error: `Aksi POST tidak dikenali: ${action}` }, 400);
     }

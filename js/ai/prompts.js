@@ -377,3 +377,37 @@ ${staffSection}
 Kembalikan HANYA objek JSON valid sesuai sistem prompt (utamakan "editScope": "surgical" + "patches", dan gunakan nama lengkap beserta gelar dari DAFTAR RESMI GURU bila menyebut nama guru secara singkat/panggilan).
 `.trim();
 }
+
+export const OUTLINE_SYSTEM_PROMPT = `
+Kamu adalah penyusun kerangka dokumen akademik & laporan resmi berbahasa Indonesia baku.
+Kembalikan HANYA JSON valid berbentuk: { "title": "Judul Dokumen", "chapters": [{ "title": "BAB I PENDAHULUAN", "subchapters": ["1.1 Latar Belakang", "1.2 Tujuan"] }] }.
+`.trim();
+
+export function buildOutlineUserPrompt({ topic = '', profileName = 'pkl', notes = '' } = {}) {
+  return `Susun kerangka outline dokumen (${profileName}) untuk topik: "${topic}".${notes ? `\nCatatan tambahan: ${notes}` : ''}`.trim();
+}
+
+export const SECTION_SYSTEM_PROMPT = `
+Kamu adalah penulis subbab laporan akademik/resmi berbahasa Indonesia baku.
+Kembalikan HANYA JSON valid berbentuk: { "summary": "Ringkasan singkat subbab", "blocks": [{ "type": "heading", "level": 2, "text": "..." }, { "type": "paragraph", "text": "..." }] }.
+`.trim();
+
+export function buildSectionUserPrompt({ docTitle = '', chapterTitle = '', subchapterTitle = '', contextSummary = '' } = {}) {
+  return [
+    `Judul Dokumen: ${docTitle}`,
+    `Bab: ${chapterTitle}`,
+    `Subbab yang ditulis: ${subchapterTitle}`,
+    contextSummary ? `Ringkasan konteks sebelumnya: ${contextSummary}` : '',
+    'Tuliskan isi subbab secara lengkap dan kembalikan JSON { "summary", "blocks" }.'
+  ].filter(Boolean).join('\n');
+}
+
+export const REWRITE_SYSTEM_PROMPT = `
+Kamu adalah penyunting paragraf resmi berbahasa Indonesia baku (PUEBI).
+Kembalikan HANYA JSON valid berbentuk satu blok paragraf: { "type": "paragraph", "runs": [{ "text": "..." }] }.
+`.trim();
+
+export function buildRewriteUserPrompt({ action = 'formalkan', currentBlock = {} } = {}) {
+  const rawText = currentBlock?.text || (currentBlock?.runs || []).map(r => r?.text || '').join('');
+  return `Tindakan: ${action}\nTeks asal:\n"""\n${rawText}\n"""\nKembalikan JSON blok paragraph hasil revisi.`;
+}

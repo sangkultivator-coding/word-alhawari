@@ -996,3 +996,21 @@ export async function restoreCloudBackupFile(file, { passphrase = '', onProgress
   });
   return res || { ok: false, error: 'Tidak ada respons dari server.' };
 }
+
+export async function saveStudentCaseCloud(caseItem, { unitId = '' } = {}) {
+  return requestWorkspace('save_student_case', {
+    method: 'POST',
+    body: { caseItem },
+    unitId: unitId || caseItem?.unitId || '',
+    timeoutMs: 25000
+  });
+}
+
+export async function deleteStudentCaseCloud(caseId, { unitId = '' } = {}) {
+  return requestWorkspace('delete_student_case', {
+    method: 'POST',
+    body: { caseId, unitId },
+    unitId,
+    timeoutMs: 20000
+  });
+}

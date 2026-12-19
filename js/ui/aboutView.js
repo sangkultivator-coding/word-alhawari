@@ -119,6 +119,20 @@ export const ABOUT_GUIDE_SECTIONS = Object.freeze([
     ]
   },
   {
+    id: 'student-cases',
+    category: 'student-cases',
+    tab: 'about',
+    badge: 'Portal Kasus & BK',
+    title: 'Halaman Khusus Pencatatan Kasus Siswa & Wali Kelas',
+    summary: 'Ruang kerja terpisah dari editor Word (diakses lewat tombol "Kasus Siswa" di kanan atas atau ?app=kasus) untuk mencatat kronologi kasus tingkat Ringan/Sedang/Berat tanpa poin, laporan bulanan Wali Kelas, dan pembuatan surat sesuai ketentuan Kepala Sekolah/Kesiswaan.',
+    steps: [
+      'Klik tombol "Kasus Siswa" di kanan atas header (atau dari Beranda Mobile / Menu) untuk berpindah ke Portal Kasus Siswa tanpa membuka tab browser baru.',
+      'Klik "Catat Kasus Baru", tarik biodata siswa langsung dari SIMDIK (otomatis mengisi kelas, NIS, dan nama/HP Orang Tua), pilih tingkat Ringan/Sedang/Berat, lalu tulis kronologinya.',
+      'Pada kasus yang membutuhkan surat resmi, klik "Buat Surat" lalu isi ketentuan yang diminta Kepala Sekolah / Kesiswaan (Panggilan Ortu PGL, SP 1/2/3, Surat Perjanjian, Berita Acara, atau ketentuan khusus) dan buka di Word Pro untuk disahkan QR.',
+      'Akun ber-peran Wali Kelas (walas) otomatis masuk ke portal ini saat login dan dapat langsung menyusun Laporan Bulanan Wali Kelas dalam format Word Pro, .docx, PDF, maupun Excel.'
+    ]
+  },
+  {
     id: 'faq',
     category: 'faq',
     tab: 'about',
@@ -143,6 +157,7 @@ const CATEGORY_TABS = [
   { id: 'mail-merge', label: 'Mail Merge' },
   { id: 'vaults', label: 'Gudang & Drive' },
   { id: 'analytics', label: 'Statistik & Laporan' },
+  { id: 'student-cases', label: 'Kasus Siswa' },
   { id: 'faq', label: 'Kendala & Solusi (FAQ)' }
 ];
 
