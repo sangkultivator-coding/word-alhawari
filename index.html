@@ -17,9 +17,12 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" href="img/logo.png">
   <link rel="apple-touch-icon" href="img/icon-192.png">
-  <link rel="stylesheet" href="css/app.css?v=20261219_u76">
-  <link rel="stylesheet" href="css/enterprise-redesign.css?v=20261219_u76">
-  <link rel="stylesheet" href="css/mail-merge-enterprise.css?v=20261219_u76">
+  <link rel="stylesheet" href="css/app.css?v=20261225_u80">
+  <link rel="stylesheet" href="css/enterprise-redesign.css?v=20261225_u90">
+  <link rel="stylesheet" href="css/mail-merge-enterprise.css?v=20261225_u80">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Dancing+Script:wght@600;700&family=Great+Vibes&family=Montserrat:wght@500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&family=Poppins:wght@500;600;700&display=swap">
   <style id="critical-layout-fix">
     @media screen {
 
@@ -290,6 +293,15 @@
 
         <!-- Identitas Instansi, Profil Pengguna, Notifikasi & PWA -->
         <div class="header-actions">
+          <button type="button" id="header-btn-cert-portal" class="hdr-mode-switch-btn"
+            title="Buka CertiPro — Studio Pembuatan Sertifikat Profesional (Halaman Penuh)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="6" />
+              <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+            </svg>
+            <span>CertiPro</span>
+          </button>
           <button type="button" id="header-btn-case-portal" class="hdr-mode-switch-btn hidden"
             title="Buka Halaman Khusus Pencatatan Kasus &amp; Pembinaan Siswa">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -409,6 +421,15 @@
             <path d="M7 9l2 6 2.5-4.5L14 15l2-6" />
           </svg>
           <span>Word Pro</span>
+        </button>
+        <button class="btn btn-sm nav-tab" data-tab="certificates"
+          title="Generator Sertifikat &amp; Piagam (Satuan, Massal Excel, AI &amp; QR SAH)">
+          <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="6" />
+            <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+          </svg>
+          <span>Sertifikat</span>
         </button>
         <button class="btn btn-sm nav-tab" data-tab="ai-chat" title="AI Asisten Percakapan &amp; Penyusun Surat Cerdas">
           <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -614,6 +635,9 @@
   <!-- PORTAL HALAMAN KHUSUS PENCATATAN KASUS & PEMBINAAN SISWA (TERPISAH DARI WORD) -->
   <div id="student-cases-app" class="sc-app-host hidden" aria-live="polite"></div>
 
+  <!-- STUDIO HALAMAN KHUSUS CERTIPRO — PEMBUATAN SERTIFIKAT PROFESIONAL (TERPISAH DARI WORD) -->
+  <div id="certificates-app" class="cpro-app-host hidden" aria-live="polite"></div>
+
   <!-- TRAY ANTREAN ACC REAL-TIME (NON-BLOCKING) -->
   <div id="live-acc-tray" class="live-acc-tray"></div>
 
@@ -625,7 +649,7 @@
   <script src="vendor/docx-preview.min.js"></script>
 
   <!-- APLIKASI UTAMA (ES MODULES MURNI) -->
-  <script type="module" src="js/main.js?v=20261219_u76"></script>
+  <script type="module" src="js/main.js?v=20261225_u90"></script>
 </body>
 
 </html>

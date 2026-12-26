@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="mg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="45%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+    <linearGradient id="mr" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#1e3a8a"/>
+    </linearGradient>
+    <linearGradient id="mc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#dc2626"/>
+      <stop offset="100%" stop-color="#991b1b"/>
+    </linearGradient>
+  </defs>
+  <polygon points="146,24 226,24 264,200 198,214" fill="url(#mr)"/>
+  <polygon points="366,24 286,24 248,200 314,214" fill="url(#mc)"/>
+  <polygon points="174,24 202,24 238,204 214,209" fill="#fde047" opacity="0.85"/>
+  <polygon points="338,24 310,24 274,204 298,209" fill="#fde047" opacity="0.85"/>
+  <circle cx="256" cy="316" r="144" fill="url(#mg)" stroke="#78350f" stroke-width="8"/>
+  <circle cx="256" cy="316" r="118" fill="none" stroke="#fef9c3" stroke-width="5" stroke-dasharray="10 6"/>
+  <circle cx="256" cy="316" r="102" fill="url(#mg)" stroke="#b45309" stroke-width="4"/>
+  <polygon points="256,232 278,284 334,289 291,326 304,380 256,351 208,380 221,326 178,289 234,284" fill="#fffbeb" stroke="#b45309" stroke-width="4"/>
+</svg>

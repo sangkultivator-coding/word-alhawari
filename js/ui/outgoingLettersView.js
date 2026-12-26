@@ -1121,7 +1121,7 @@ function bindOutgoingEvents(container) {
       showDeleteActions = false;
       return;
     }
-    if (document.body?.dataset?.appMode === 'kasus') return;
+    if (document.body?.dataset?.appMode && document.body.dataset.appMode !== 'word') return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'd' || e.key === 'D' || e.code === 'KeyD')) {
       e.preventDefault();
       toggleDeleteMode();

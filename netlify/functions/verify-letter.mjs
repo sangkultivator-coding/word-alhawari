@@ -105,7 +105,7 @@ export async function handleVerifyRequest(req, context = {}, storeFactory = defa
     const sanitized = sanitizePublicRecord(record, sealCheck);
     if (sanitized && sanitized.status === 'revoked') {
       delete sanitized.signerSignatureImage;
-    } else if (sanitized && sanitized.status === 'sah' && !sanitized.signerSignatureImage && sanitized.signerRole !== 'tata_usaha') {
+    } else if (sanitized && sanitized.status === 'sah' && sanitized.typeCode !== 'SERT' && !sanitized.signerSignatureImage && sanitized.signerRole !== 'tata_usaha') {
       try {
         const [{ defaultWorkspaceStoreFactory, getUnitBlob, BLOB_KEYS }, { sanitizeSignatureDataUrl }, { resolveSchoolProfileForUnit }] = await Promise.all([
           import('./_lib/workspaceStore.mjs'),
@@ -181,7 +181,8 @@ export async function handleVerifyRequest(req, context = {}, storeFactory = defa
       const signerRole = String(item.signerRole || 'kepala_sekolah').slice(0, 40);
       const schoolName = String(item.schoolName || 'SMK IT AL-HAWARI').slice(0, 160);
       const unitId = item.unitId === 'smp' || /\bsmp\b/i.test(schoolName) ? 'smp' : 'smk';
-      const rawSig = signerRole === 'tata_usaha' ? '' : (item.signerSignatureImage || '');
+      const normalizedTypeCode = String(item.typeCode || 'DINAS').toUpperCase().slice(0, 20);
+      const rawSig = (signerRole === 'tata_usaha' || normalizedTypeCode === 'SERT') ? '' : (item.signerSignatureImage || '');
 
       const baseRec = {
         verificationId: vId,

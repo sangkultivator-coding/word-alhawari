@@ -46,18 +46,19 @@ function getSignerRoleBadge(role) {
 export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
   const isSah = v.status === 'sah';
   const isRevoked = v.status === 'revoked';
+  const isCertificate = String(v.typeCode || '').toUpperCase() === 'SERT';
   const logoSrc = v.schoolLogo || store.getState().schoolProfile?.logo || DEFAULT_SCHOOL_PROFILE.logo || '';
   const rawTypeLabel = v.typeLabel && typeof v.typeLabel === 'object' ? v.typeLabel.label : v.typeLabel;
   const typeLabel = (rawTypeLabel && rawTypeLabel !== '[object Object]') ? rawTypeLabel : getTypeLabel(v.typeCode);
   const details = Array.isArray(v.details) && v.details.length > 0
     ? v.details
     : [
-        { label: 'Jenis Surat', value: `${typeLabel} (${v.typeCode || 'TU'})` },
-        { label: 'Nomor Surat Resmi', value: v.nomorSurat || '-' },
-        { label: 'Judul Surat', value: v.title || '-' },
-        { label: 'Perihal', value: v.perihal || '-' },
-        { label: 'Tujuan / Penerima', value: v.recipientName || '-' },
-        { label: 'Tanggal Surat', value: v.tanggalSurat || '-' }
+        { label: 'Jenis Dokumen', value: `${typeLabel} (${v.typeCode || 'TU'})` },
+        { label: isCertificate ? 'Nomor Sertifikat Resmi' : 'Nomor Surat Resmi', value: v.nomorSurat || '-' },
+        { label: isCertificate ? 'Judul Piagam / Sertifikat' : 'Judul Surat', value: v.title || '-' },
+        { label: isCertificate ? 'Kegiatan / Predikat' : 'Perihal', value: v.perihal || '-' },
+        { label: isCertificate ? 'Nama Penerima' : 'Tujuan / Penerima', value: v.recipientName || '-' },
+        { label: isCertificate ? 'Tanggal Diterbitkan' : 'Tanggal Surat', value: v.tanggalSurat || '-' }
       ];
 
   const isTampered = v.integrityStatus === 'tampered';
@@ -78,9 +79,13 @@ export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
       <div class="verify-status-hero verify-status-sah">
         <div class="verify-status-icon">✓</div>
         <div>
-          <div class="verify-status-kicker">${isCryptoVerified ? 'VERIFIKASI DIGITAL &amp; SEGEL HMAC-SHA256 VALID' : 'VERIFIKASI DIGITAL BERHASIL'}</div>
-          <h2>DOKUMEN ASLI &amp; DINYATAKAN SAH</h2>
-          <p>Surat keluar ini terdaftar resmi dalam sistem persuratan ${esc(v.schoolName || 'SMK IT Al-Hawari')}.</p>
+          <div class="verify-status-kicker">${isCryptoVerified
+            ? (isCertificate ? 'CAP LEGAL DIGITAL ASLI &amp; SEGEL HMAC-SHA256 VALID' : 'VERIFIKASI DIGITAL &amp; SEGEL HMAC-SHA256 VALID')
+            : (isCertificate ? 'CAP LEGAL DIGITAL ASLI TERVERIFIKASI' : 'VERIFIKASI DIGITAL BERHASIL')}</div>
+          <h2>${isCertificate ? 'SERTIFIKAT ASLI &amp; TERVERIFIKASI' : 'DOKUMEN ASLI &amp; DINYATAKAN SAH'}</h2>
+          <p>${isCertificate
+            ? `Sertifikat / Piagam ini terdaftar resmi dan tervalidasi keasliannya melalui Cap Legal Digital ${esc(v.schoolName || 'SMK IT Al-Hawari')}.`
+            : `Surat keluar ini terdaftar resmi dalam sistem persuratan ${esc(v.schoolName || 'SMK IT Al-Hawari')}.`}</p>
         </div>
       </div>
     `
@@ -111,7 +116,7 @@ export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
       <div class="verify-school-banner">
         ${logoSrc ? `<img src="${esc(logoSrc)}" alt="Logo Sekolah" class="verify-school-logo" />` : '<div class="verify-school-logo-fallback">🏫</div>'}
         <div class="verify-school-meta">
-          <div class="verify-portal-tag">PORTAL VERIFIKASI SURAT RESMI</div>
+          <div class="verify-portal-tag">${isCertificate ? 'PORTAL VERIFIKASI SERTIFIKAT &amp; CAP LEGAL ASLI' : 'PORTAL VERIFIKASI SURAT RESMI'}</div>
           <h1>${esc(v.schoolName || 'SMK IT Al-Hawari')}</h1>
           <p>${v.schoolNpsn ? `NPSN: ${esc(v.schoolNpsn)} • ` : ''}${esc(v.schoolAddress || 'Cibiuk, Kabupaten Garut')}</p>
         </div>
@@ -119,7 +124,7 @@ export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
 
       ${isLocalPreview ? `
         <div class="verify-local-notice">
-          ℹ️ Pratinjau dari Arsip Lokal Perangkat (pastikan tombol <strong>Sinkron Cloud</strong> sudah aktif sebelum surat diedarkan agar dapat dipindai dari HP mana saja).
+          ℹ️ Pratinjau dari Arsip Lokal Perangkat (pastikan tombol <strong>Sinkron Cloud</strong> sudah aktif sebelum dokumen diedarkan agar dapat dipindai dari HP mana saja).
         </div>
       ` : ''}
 
@@ -127,14 +132,14 @@ export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
 
       <div class="verify-section">
         <div class="verify-section-header">
-          <span>Pernyataan Pengesahan Pejabat</span>
-          <span class="verify-role-pill">${esc(getSignerRoleBadge(v.signerRole))}</span>
+          <span>${isCertificate ? 'Validasi Cap Legal Digital Asli' : 'Pernyataan Pengesahan Pejabat'}</span>
+          <span class="verify-role-pill">${esc(isCertificate ? 'Cap Legal Resmi · Validasi Keaslian' : getSignerRoleBadge(v.signerRole))}</span>
         </div>
         <div class="verify-authority-box">
-          <p class="verify-statement-text">${esc(v.verificationStatement || `Surat ini disahkan atas nama ${v.signerTitle || 'Kepala Sekolah'} (${v.signerName || '-'}).`)}</p>
+          <p class="verify-statement-text">${esc(v.verificationStatement || `Dokumen ini diterbitkan resmi atas nama ${v.signerTitle || 'Kepala Sekolah'} (${v.signerName || '-'}).`)}</p>
           <div class="verify-signer-grid">
             <div>
-              <span class="verify-field-label">Pejabat Pengesahan</span>
+              <span class="verify-field-label">${isCertificate ? 'Pejabat Penerbit' : 'Pejabat Pengesahan'}</span>
               <strong>${esc(v.signerName || '-')}</strong>
             </div>
             <div>
@@ -146,11 +151,11 @@ export function buildVerificationCardHtml(v, { isLocalPreview = false } = {}) {
               <strong>${esc(v.signerNip && v.signerNip !== '-' ? v.signerNip : '-')}</strong>
             </div>
             <div>
-              <span class="verify-field-label">Waktu Pengesahan</span>
+              <span class="verify-field-label">${isCertificate ? 'Waktu Registrasi Cap Legal' : 'Waktu Pengesahan'}</span>
               <strong>${esc(formatDateTimeId(v.issuedAt || v.authorizedAt))}</strong>
             </div>
           </div>
-          ${!isTampered && v.status !== 'revoked' && typeof v.signerSignatureImage === 'string' && v.signerSignatureImage.startsWith('data:image/') ? `
+          ${!isCertificate && !isTampered && v.status !== 'revoked' && typeof v.signerSignatureImage === 'string' && v.signerSignatureImage.startsWith('data:image/') ? `
             <div class="verify-digital-sig-box">
               <div class="verify-digital-sig-badge">Tanda Tangan Digital Kepala Sekolah</div>
               <div class="verify-digital-sig-frame">

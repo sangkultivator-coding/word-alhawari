@@ -1102,12 +1102,16 @@ async function handleRecordOutgoing(user, unitId, body, wsStore, verifyStore, en
     if (!payload.schoolName) payload.schoolName = effectiveUnitSchool.schoolName;
     if (!payload.schoolNpsn && effectiveUnitSchool.npsn) payload.schoolNpsn = effectiveUnitSchool.npsn;
     if (!payload.principalName) payload.principalName = effectiveUnitSchool.principalName;
-    if (!payload.signerSignatureImage && (payload.signerRole || requestedSignerRole) !== 'tata_usaha') {
+    const isSertPayload = String(payload.typeCode || '').toUpperCase() === 'SERT';
+    if (!isSertPayload && !payload.signerSignatureImage && (payload.signerRole || requestedSignerRole) !== 'tata_usaha') {
       payload.signerSignatureImage = sanitizeSignatureDataUrl(effectiveUnitSchool?.principalSignatureImage || '');
+    }
+    if (isSertPayload) {
+      payload.signerSignatureImage = '';
     }
     if (Array.isArray(payload.details)) {
       payload.details = payload.details.map(d => (
-        d?.label === 'Nomor Surat Resmi' ? { ...d, value: finalNomor } : d
+        (d?.label === 'Nomor Surat Resmi' || d?.label === 'Nomor Sertifikat Resmi') ? { ...d, value: finalNomor } : d
       ));
     }
     const pubRec = buildPublicVerificationRecord(payload, user, authorizeSah ? roleCheck.delegated : Boolean(entry.delegatedByKepsek));

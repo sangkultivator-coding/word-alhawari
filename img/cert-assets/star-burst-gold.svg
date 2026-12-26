@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="320" viewBox="0 0 512 320">
+  <defs>
+    <linearGradient id="sbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef9c3"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+  </defs>
+  <polygon points="256,24 288,112 382,118 308,176 332,268 256,216 180,268 204,176 130,118 224,112" fill="url(#sbg)" stroke="#78350f" stroke-width="5"/>
+  <polygon points="102,114 120,162 172,165 131,197 144,246 102,218 60,246 73,197 32,165 84,162" fill="url(#sbg)" stroke="#78350f" stroke-width="4"/>
+  <polygon points="410,114 428,162 480,165 439,197 452,246 410,218 368,246 381,197 340,165 392,162" fill="url(#sbg)" stroke="#78350f" stroke-width="4"/>
+</svg>

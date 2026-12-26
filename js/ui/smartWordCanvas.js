@@ -8293,7 +8293,7 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       clearFindHighlights();
       return;
     }
-    if (document.body?.dataset?.appMode === 'kasus') return;
+    if (document.body?.dataset?.appMode && document.body.dataset.appMode !== 'word') return;
     const key = String(e.key || '').toLowerCase();
     const ctrl = Boolean(e.ctrlKey || e.metaKey);
     const activeEl = document.activeElement;

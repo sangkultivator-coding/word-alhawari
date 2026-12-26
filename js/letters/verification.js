@@ -433,6 +433,7 @@ const TYPE_AUTHENTICATION_NOTES = Object.freeze({
   PRM: 'Surat Permohonan resmi institusi sekolah kepada pihak eksternal/terkait.',
   KUR: 'Surat kedinasan bidang Kurikulum & Evaluasi Pembelajaran.',
   KES: 'Surat kedinasan bidang Kesiswaan & Pembinaan Siswa.',
+  SERT: 'Sertifikat / Piagam Penghargaan Resmi Sekolah (verifikasi keaslian penerima & kegiatan).',
   TU: 'Surat Dinas Umum Ketatausahaan Sekolah.'
 });
 
@@ -449,14 +450,24 @@ export function buildTypeSpecificVerificationDetails(typeCode = 'TU', entry = {}
   const nomor = entry.nomorSurat || '-';
   const tanggal = entry.tanggalSurat || '-';
 
-  const details = [
-    { label: 'Jenis Dokumen', value: `${typeLabel} (Kode: ${code})` },
-    { label: 'Nomor Surat Resmi', value: nomor },
-    { label: 'Judul Surat', value: entry.title || typeLabel },
-    { label: 'Perihal / Maksud', value: perihal },
-    { label: 'Tujuan / Penerima', value: recipient },
-    { label: 'Tanggal Surat', value: tanggal }
-  ];
+  const details = code === 'SERT'
+    ? [
+        { label: 'Jenis Dokumen', value: `${typeLabel} (Kode: ${code})` },
+        { label: 'Nomor Sertifikat Resmi', value: nomor },
+        { label: 'Judul Piagam / Sertifikat', value: entry.title || typeLabel },
+        { label: 'Nama Penerima', value: recipient },
+        { label: 'Kegiatan / Predikat', value: perihal },
+        { label: 'Tanggal Diterbitkan', value: tanggal },
+        { label: 'Fungsi Barcode QR', value: 'Cap Legal Digital Asli (Validasi Keaslian Sertifikat — Bukan Pengganti TTD)' }
+      ]
+    : [
+        { label: 'Jenis Dokumen', value: `${typeLabel} (Kode: ${code})` },
+        { label: 'Nomor Surat Resmi', value: nomor },
+        { label: 'Judul Surat', value: entry.title || typeLabel },
+        { label: 'Perihal / Maksud', value: perihal },
+        { label: 'Tujuan / Penerima', value: recipient },
+        { label: 'Tanggal Surat', value: tanggal }
+      ];
 
   if (code === 'ST') {
     details.push({ label: 'Pihak Ditugaskan / Tujuan', value: recipient });
@@ -512,6 +523,11 @@ export function buildVerificationPayload({
   const schoolName = school?.schoolName || school?.name || 'SMK IT Al-Hawari';
   const unitId = school?.unitId === 'smp' || /\bsmp\b/i.test(String(schoolName)) ? 'smp' : 'smk';
 
+  const isCertificate = code === 'SERT';
+  const verificationStatement = isCertificate
+    ? `Sertifikat / Piagam resmi ini asli dan tervalidasi melalui Cap Legal Digital yang diterbitkan oleh ${schoolName} (Pejabat Penerbit: ${signerInfo.signerTitle} — ${signerInfo.signerName}). Barcode QR ini berfungsi sebagai cap legal keaslian dokumen, bukan pengganti tanda tangan.`
+    : signerInfo.verificationStatement;
+
   return {
     verificationId: vId,
     unitId,
@@ -536,8 +552,8 @@ export function buildVerificationPayload({
     principalName: signerInfo.principalName,
     signerNip: signerInfo.signerNip,
     signerRank: signerInfo.signerRank,
-    signerSignatureImage: signerInfo.signerSignatureImage || '',
-    verificationStatement: signerInfo.verificationStatement,
+    signerSignatureImage: isCertificate ? '' : (signerInfo.signerSignatureImage || ''),
+    verificationStatement,
     details,
     summary
   };

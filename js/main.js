@@ -20,6 +20,7 @@ import { renderAccessControlView } from './ui/accessControlView.js';
 import { renderAccApprovalView } from './ui/accApprovalView.js';
 import { renderAiChatWorkspace } from './ui/aiChatWorkspace.js';
 import { renderMailMergeView } from './ui/mailMergeView.js';
+import { renderCertificatesPortal } from './ui/certificatesView.js';
 import { renderMobileHomeView } from './ui/mobileHomeView.js';
 import { renderAboutView } from './ui/aboutView.js';
 import { renderAnalyticsView } from './ui/analyticsView.js';
@@ -105,10 +106,12 @@ async function initApp() {
   }
 
   let currentTab = 'smart-canvas';
-  let activeAppMode = 'word'; // 'word' | 'kasus'
+  let activeAppMode = 'word'; // 'word' | 'kasus' | 'sertifikat'
   const appRootEl = document.getElementById('app');
   const studentCasesHostEl = document.getElementById('student-cases-app');
+  const certificatesHostEl = document.getElementById('certificates-app');
   const headerCasePortalBtn = document.getElementById('header-btn-case-portal');
+  const headerCertPortalBtn = document.getElementById('header-btn-cert-portal');
   const appHeaderEl = document.getElementById('app-header');
   const brandHomeEl = document.getElementById('header-brand-home');
   const brandSubtitleEl = document.getElementById('header-brand-subtitle');
@@ -652,6 +655,13 @@ async function initApp() {
             onClick: () => activateNavTab('mail-merge')
           },
           {
+            id: 'sheet-certificates',
+            icon: uiIcon('award', 18),
+            title: 'Generator Sertifikat & Piagam (Massal + QR)',
+            sub: 'Desain sertifikat AI, import Excel peserta, & cetak PDF ber-QR SAH',
+            onClick: () => activateNavTab('certificates')
+          },
+          {
             id: 'sheet-incoming',
             icon: uiIcon('inbox', 18),
             title: 'Catat & Foto Surat Masuk (Drive)',
@@ -898,6 +908,13 @@ async function initApp() {
       enterStudentCasesMode();
       return;
     }
+    if (tabName === 'certificates') {
+      setMobileMenuOpen(false);
+      closeMobileFabSheet();
+      closeMobileNavSheet();
+      enterCertificatesMode();
+      return;
+    }
     if (tabName === 'outgoing' || tabName === 'acc-queue') {
       void store.flushPendingQrPlacementSync?.();
     }
@@ -966,6 +983,9 @@ async function initApp() {
         break;
       case 'mail-merge':
         renderMailMergeView(container, { onNavigateTab: activateNavTab });
+        break;
+      case 'certificates':
+        enterCertificatesMode();
         break;
       case 'acc-queue':
         renderAccApprovalView(container, { onNavigateTab: activateNavTab });
@@ -1269,6 +1289,47 @@ async function initApp() {
 
   headerCasePortalBtn?.addEventListener('click', () => enterStudentCasesMode());
 
+  function enterCertificatesMode() {
+    if (!appRootEl || !certificatesHostEl) return;
+    if (activeAppMode === 'kasus' && studentCasesHostEl) {
+      studentCasesHostEl.classList.add('hidden');
+      studentCasesHostEl.innerHTML = '';
+    }
+    activeAppMode = 'sertifikat';
+    if (document.body) document.body.dataset.appMode = 'sertifikat';
+    appRootEl.classList.add('hidden');
+    certificatesHostEl.classList.remove('hidden');
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('app', 'sertifikat');
+      window.history.replaceState(null, '', nextUrl.toString());
+    } catch {}
+    renderCertificatesPortal(certificatesHostEl, {
+      onExitToWord: () => exitCertificatesMode()
+    });
+  }
+
+  function exitCertificatesMode(targetTab = null) {
+    if (!appRootEl || !certificatesHostEl) return;
+    activeAppMode = 'word';
+    if (document.body) document.body.dataset.appMode = 'word';
+    certificatesHostEl.classList.add('hidden');
+    certificatesHostEl.innerHTML = '';
+    appRootEl.classList.remove('hidden');
+    try {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('app');
+      window.history.replaceState(null, '', nextUrl.toString());
+    } catch {}
+    if (targetTab) {
+      activateNavTab(targetTab);
+    } else {
+      layoutDesktopModuleNav();
+    }
+  }
+
+  headerCertPortalBtn?.addEventListener('click', () => enterCertificatesMode());
+
   // Tautkan otomatis Surat Keluar yang baru saja dibuat/diajukan dari Portal Kasus Siswa
   window.addEventListener('docbuilder:outgoing-updated', (ev) => {
     const detail = ev?.detail || {};
@@ -1298,6 +1359,7 @@ async function initApp() {
 
   const requireLoginPrompt = (msg = '') => {
     if (activeAppMode === 'kasus') exitStudentCasesMode();
+    if (activeAppMode === 'sertifikat') exitCertificatesMode();
     setMobileMenuOpen(false);
     renderLoginView(mainContainer, {
       statusMessage: msg,
@@ -1490,6 +1552,8 @@ async function initApp() {
     startLiveSync(stNow.syncRev);
     if (requestedApp === 'kasus' || (isWalas && !requestedTab)) {
       enterStudentCasesMode();
+    } else if (requestedApp === 'sertifikat' && !isWalas) {
+      enterCertificatesMode();
     }
   }
 
