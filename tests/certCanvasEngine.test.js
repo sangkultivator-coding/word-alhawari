@@ -18,11 +18,14 @@ import {
   expandSelectionWithGroups,
   findMarqueeHits,
   getCombinedBounds,
+  getDocDimensions,
   getSelectionHandles,
   getVectorPathBounds,
+  getVisualLayerList,
   groupObjects,
   hitTestSelectionHandle,
   joinVectorPaths,
+  moveLayerInVisualOrder,
   moveVectorAnchorPoint,
   moveVectorBezierHandle,
   normalizeImageObject,
@@ -276,4 +279,59 @@ test('transaction-based history records 1 drag = 1 entry (not hundreds of frames
   assert.equal(hist.canRedo(), true);
   const next = hist.redo('{"x":10}');
   assert.equal(next, '{"x":210}');
+});
+
+test('Paket B Visual Layers Panel: urutan depan-ke-belakang, klasifikasi tipe & drag-reorder', () => {
+  const cfg = makeMockConfig();
+  const s1 = createShapeObject('rect', { id: 'shape_bg', label: 'Kotak Latar' });
+  const p1 = createVectorPathObject([{ x: 10, y: 10 }, { x: 80, y: 80 }], { id: 'path_line', label: 'Garis Vektor' });
+  cfg.customShapes = [s1];
+  cfg.customPaths = [p1];
+  cfg.elements.qrBlock = { id: 'qrBlock', label: 'Cap Legal QR', visible: true, xPct: 89, yPct: 85 };
+  cfg.showQr = false;
+
+  const visual = getVisualLayerList(cfg);
+  assert.ok(visual.length >= 4);
+  // Layer terakhir di layerOrder berada di indeks 0 pada daftar visual (paling depan)
+  assert.equal(visual[0].id, cfg.layerOrder[cfg.layerOrder.length - 1]);
+  const shapeEntry = visual.find(v => v.id === 'shape_bg');
+  const pathEntry = visual.find(v => v.id === 'path_line');
+  const qrEntry = visual.find(v => v.id === 'qrBlock');
+  assert.equal(shapeEntry.kind, 'shape');
+  assert.equal(pathEntry.kind, 'path');
+  assert.equal(qrEntry.kind, 'qr');
+  assert.equal(qrEntry.visible, false, 'QR yang belum disahkan harus tampil tidak aktif di daftar layer');
+
+  // Drag-and-drop: pindahkan shape_bg ke posisi teratas (target visual[0].id)
+  const topId = visual[0].id;
+  moveLayerInVisualOrder(cfg, 'shape_bg', topId);
+  const after = getVisualLayerList(cfg);
+  assert.equal(after[0].id, 'shape_bg');
+  assert.equal(cfg.layerOrder[cfg.layerOrder.length - 1], 'shape_bg');
+});
+
+test('Paket C Dimensi Kertas & Orientasi: A4, F4, A5 x Landscape & Portrait', () => {
+  const a4L = getDocDimensions({ paperSize: 'a4', orientation: 'landscape' });
+  const a4P = getDocDimensions({ paperSize: 'a4', orientation: 'portrait' });
+  assert.equal(a4L.W, 1754);
+  assert.equal(a4L.H, 1240);
+  assert.equal(a4P.W, 1240);
+  assert.equal(a4P.H, 1754);
+  assert.equal(a4P.mmW, 210);
+  assert.equal(a4P.mmH, 297);
+
+  const f4P = getDocDimensions({ paperSize: 'f4', orientation: 'portrait' });
+  assert.equal(f4P.W, 1270);
+  assert.equal(f4P.H, 1949);
+  assert.equal(f4P.mmW, 215);
+  assert.equal(f4P.mmH, 330);
+
+  const a5L = getDocDimensions({ paperSize: 'a5', orientation: 'landscape' });
+  const a5P = getDocDimensions({ paperSize: 'a5', orientation: 'portrait' });
+  assert.equal(a5L.W, 1240);
+  assert.equal(a5L.H, 874);
+  assert.equal(a5P.W, 874);
+  assert.equal(a5P.H, 1240);
+  assert.equal(a5P.mmW, 148);
+  assert.equal(a5P.mmH, 210);
 });

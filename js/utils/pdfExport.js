@@ -14,6 +14,7 @@ import { runBatchVectorPdfInWorker } from '../workers/workerClient.js';
 const PDF_PAPER_PT = {
   a4: { w: 595.28, h: 841.89, mmW: 210, mmH: 297 },
   f4: { w: 609.45, h: 935.43, mmW: 215, mmH: 330 },
+  a5: { w: 419.53, h: 595.28, mmW: 148, mmH: 210 },
   letter: { w: 612.0, h: 792.0, mmW: 215.9, mmH: 279.4 },
   legal: { w: 612.0, h: 1008.0, mmW: 215.9, mmH: 355.6 }
 };

@@ -29,8 +29,17 @@ export const IMAGE_MASK_SHAPES = Object.freeze([
 ]);
 
 export function getDocDimensions(config = {}) {
-  const isF4 = config?.paperSize === 'f4';
-  return { W: isF4 ? 1949 : 1754, H: isF4 ? 1270 : 1240 };
+  const size = String(config?.paperSize || 'a4').toLowerCase();
+  const orientation = String(config?.orientation || 'landscape').toLowerCase() === 'portrait' ? 'portrait' : 'landscape';
+  const base = size === 'f4'
+    ? { W: 1949, H: 1270, mmW: 330, mmH: 215 }
+    : (size === 'a5'
+      ? { W: 1240, H: 874, mmW: 210, mmH: 148 }
+      : { W: 1754, H: 1240, mmW: 297, mmH: 210 });
+  if (orientation === 'portrait') {
+    return { W: base.H, H: base.W, mmW: base.mmH, mmH: base.mmW, orientation, paperSize: size };
+  }
+  return { W: base.W, H: base.H, mmW: base.mmW, mmH: base.mmH, orientation, paperSize: size };
 }
 
 export function createShapeObject(kind = 'rect', overrides = {}) {
@@ -157,8 +166,9 @@ export function ensureLayerOrder(config) {
   const existing = Array.isArray(config.layerOrder) ? config.layerOrder.filter(id => allMap.has(id)) : [];
   const seen = new Set(existing);
   const defaults = [
-    'logoLeft', 'logoRight', 'headerOrg', 'title', 'nomor', 'subtitle',
-    'recipientName', 'preRole', 'roleBadge', 'bodyText', 'signatureBlock', 'qrBlock'
+    'logoLeft', 'logoRight', 'headerFoundation', 'headerSchool', 'headerAddress',
+    'title', 'nomor', 'subtitle', 'recipientName', 'preRole', 'roleBadge', 'bodyText',
+    'sigDate', 'sigTitle', 'sigImage', 'sigName', 'sigNip', 'qrBlock'
   ];
   for (const id of defaults) {
     if (allMap.has(id) && !seen.has(id)) { existing.push(id); seen.add(id); }
@@ -200,6 +210,69 @@ export function reorderLayers(config, ids = [], action = 'forward') {
     }
     config.layerOrder = next;
   }
+  return config.layerOrder;
+}
+
+/**
+ * Mengembalikan daftar layer berurutan dari PALING DEPAN (atas) ke PALING BELAKANG (bawah)
+ * untuk ditampilkan pada Panel Layer visual ala Canva/Figma.
+ */
+export function getVisualLayerList(config = {}) {
+  const order = ensureLayerOrder(config);
+  const allMap = getAllObjectMap(config);
+  const customTextIds = new Set((config.customTexts || []).map(x => x.id));
+  const customShapeIds = new Set((config.customShapes || []).map(x => x.id));
+  const customImageIds = new Set((config.customImages || []).map(x => x.id));
+  const customPathIds = new Set((config.customPaths || []).map(x => x.id));
+
+  const classifyKind = (id, ref) => {
+    if (customImageIds.has(id) || ref?.type === 'image') return 'image';
+    if (customShapeIds.has(id) || ref?.type === 'shape') return 'shape';
+    if (customPathIds.has(id) || ref?.type === 'path') return 'path';
+    if (id === 'logoLeft' || id === 'logoRight') return 'logo';
+    if (id === 'sigImage') return 'signature';
+    if (id === 'qrBlock') return 'qr';
+    if (customTextIds.has(id)) return 'text';
+    return 'text';
+  };
+
+  const out = [];
+  for (let i = order.length - 1; i >= 0; i -= 1) {
+    const id = order[i];
+    const ref = allMap.get(id);
+    if (!ref) continue;
+    const isCustom = customTextIds.has(id) || customShapeIds.has(id) || customImageIds.has(id) || customPathIds.has(id);
+    const kind = classifyKind(id, ref);
+    const visible = id === 'qrBlock'
+      ? (config.showQr === true && ref.visible !== false)
+      : (ref.visible !== false);
+    out.push({
+      id,
+      label: String(ref.label || ref.text || id).trim().slice(0, 42),
+      kind,
+      visible,
+      locked: Boolean(ref.locked),
+      groupId: ref.groupId || '',
+      isCustom,
+      zIndex: i
+    });
+  }
+  return out;
+}
+
+/**
+ * Memindahkan satu layer (`sourceId`) ke posisi layer target (`targetId`) berdasarkan urutan visual (atas = depan).
+ */
+export function moveLayerInVisualOrder(config, sourceId, targetId) {
+  const order = ensureLayerOrder(config);
+  if (!sourceId || !targetId || sourceId === targetId) return order;
+  const visual = [...order].reverse();
+  const fromIdx = visual.indexOf(sourceId);
+  const toIdx = visual.indexOf(targetId);
+  if (fromIdx < 0 || toIdx < 0) return order;
+  const [moved] = visual.splice(fromIdx, 1);
+  visual.splice(toIdx, 0, moved);
+  config.layerOrder = visual.reverse();
   return config.layerOrder;
 }
 
@@ -698,7 +771,7 @@ export function equalizeCanvasObjects(config, ids = [], hitBoxes = [], dim = 'wi
     if (ref.kind) {
       if (dim === 'width') ref.wPx = Math.round(targetVal);
       else ref.hPx = Math.round(targetVal);
-    } else if (ref.src || ['logoLeft', 'logoRight', 'qrBlock'].includes(ref.id)) {
+    } else if (ref.src || ['logoLeft', 'logoRight', 'sigImage', 'qrBlock'].includes(ref.id)) {
       ref.sizePx = Math.round(Math.max(40, Math.min(520, targetVal)));
     }
   }

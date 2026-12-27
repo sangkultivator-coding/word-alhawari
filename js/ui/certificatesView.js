@@ -12,6 +12,7 @@ import { showToast } from './notification.js';
 import { attachCanvasPinchAndWheelZoom } from './workspaceShellHelper.js';
 import { downloadFile } from '../utils/download.js';
 import { buildPdfFromJpegPages } from '../utils/pdfExport.js';
+import { getJSZip } from '../utils/zip.js';
 import { buildSampleXlsxBytes } from '../letters/mailMerge.js';
 import { resolveSchoolProfileForUnit } from '../letters/schoolProfile.js';
 import { canSignWithRole, getSelectableSignerRoles } from '../auth/permissions.js';
@@ -44,9 +45,11 @@ import {
   getObjectRef,
   getSelectionHandles,
   getVectorPathBounds,
+  getVisualLayerList,
   groupObjects,
   hitTestSelectionHandle,
   joinVectorPaths,
+  moveLayerInVisualOrder,
   moveVectorAnchorPoint,
   moveVectorBezierHandle,
   normalizeImageObject,
@@ -79,23 +82,72 @@ import {
   CERTIFICATE_TEMPLATES,
   CERTIFICATE_TEXT_EFFECTS,
   SAMPLE_CERTIFICATE_ROWS,
+  buildBatchExportFilename,
   buildCertificateBatchItems,
+  buildCertificateBatchRecapCsv,
+  buildCertificateBatchRecapRows,
   buildCertificateVerificationRecord,
   buildConfigFromTemplate,
+  buildParticipantWhatsAppMessage,
+  computeAutoFitFontSize,
+  computeBackPageSummary,
   createCertificateImageElement,
   createCertificateShapeElement,
+  createDefaultBackPageConfig,
   createDefaultCertificateConfig,
   createDefaultCertificateElements,
+  findLongestBatchParticipantIndex,
   formatCertificateNomor,
   generateCertificateCopyWithAi,
   getCertificateTemplateById,
   guessCertificateColumnMapping,
-  parseCertificateSpreadsheet
+  migrateLegacyGroupedElements,
+  parseCertProjectPayload,
+  parseCertificateSpreadsheet,
+  runCertificatePreflightChecks,
+  sanitizeCertificateFilename,
+  serializeCertProjectPayload
 } from '../letters/certificates.js';
 
 const CERT_PREFS_KEY = 'ai_docbuilder_cert_config_v4';
 const CERT_PROJECTS_KEY = 'ai_docbuilder_cert_projects_v1';
 const CERT_FAVS_KEY = 'ai_docbuilder_cert_favs_v1';
+const CERT_CUSTOM_TPLS_KEY = 'ai_docbuilder_cert_custom_templates_v1';
+const CERT_CUSTOM_FONTS_KEY = 'ai_docbuilder_cert_custom_fonts_v1';
+
+const loadedCustomFontNames = new Set();
+function loadCustomFontsList() {
+  try {
+    const raw = localStorage.getItem(CERT_CUSTOM_FONTS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+}
+function saveCustomFontsList(list) {
+  try { localStorage.setItem(CERT_CUSTOM_FONTS_KEY, JSON.stringify((list || []).slice(0, 12))); } catch {}
+}
+async function registerCustomFontFace(entry) {
+  if (!entry?.familyName || !entry?.dataUrl || typeof FontFace === 'undefined') return false;
+  if (loadedCustomFontNames.has(entry.familyName)) return true;
+  try {
+    const ff = new FontFace(entry.familyName, `url(${entry.dataUrl})`);
+    const loaded = await ff.load();
+    document.fonts.add(loaded);
+    loadedCustomFontNames.add(entry.familyName);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function getAllCertificateFonts() {
+  const custom = loadCustomFontsList().map(f => ({
+    id: f.id,
+    label: `${f.label} (Kustom)`,
+    family: `"${f.familyName}", serif`,
+    isCustom: true
+  }));
+  return [...custom, ...CERTIFICATE_FONTS];
+}
 
 const imageCache = new Map();
 function loadCanvasImage(src) {
@@ -375,6 +427,14 @@ function drawImageObjectOnCanvas(ctx, rawCi, cImg, W, H) {
   ctx.save();
   traceMaskPath();
   ctx.clip();
+
+  // Filter kustom warna/hue/saturasi/kecerahan non-destruktif untuk elemen & gambar
+  const hue = Number(ci.hueRotate) || 0;
+  const sat = Number.isFinite(Number(ci.saturate)) ? Number(ci.saturate) : 100;
+  const bri = Number.isFinite(Number(ci.brightness)) ? Number(ci.brightness) : 100;
+  if ((hue !== 0 || sat !== 100 || bri !== 100) && 'filter' in ctx) {
+    ctx.filter = `hue-rotate(${hue}deg) saturate(${sat}%) brightness(${bri}%)`;
+  }
 
   // Non-destructive crop & fit/fill calculation
   const crop = ci.crop;
@@ -800,6 +860,361 @@ function drawBackgroundPattern(ctx, w, h, patternId, color, opacityPct = 10) {
     }
     for (let x = 12; x < w; x += 18) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+  } else if (patternId === 'batik-kawung') {
+    // Corak Batik Kawung klasik: 4 kelopak oval simetris + titik inti
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    const step = 104;
+    for (let y = step / 2; y < h + step; y += step) {
+      for (let x = step / 2; x < w + step; x += step) {
+        const cx = ((Math.round(y / step) % 2) * step) / 2 + x - step / 2;
+        ctx.save();
+        ctx.translate(cx, y);
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.lineWidth = 1.6;
+        for (let k = 0; k < 4; k += 1) {
+          ctx.save();
+          ctx.rotate((k * Math.PI) / 2 + Math.PI / 4);
+          ctx.beginPath();
+          ctx.ellipse(0, -24, 15, 25, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = alpha * 0.22;
+          ctx.fill();
+          ctx.globalAlpha = alpha * 0.65;
+          ctx.beginPath();
+          ctx.arc(0, -34, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.globalAlpha = alpha * 0.7;
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  } else if (patternId === 'batik-parang') {
+    // Corak Batik Parang diagonal berirama dengan aksen mlinjon
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate(-Math.PI / 4);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    const span = Math.hypot(w, h);
+    const bandH = 82;
+    for (let y = -span / 2; y <= span / 2; y += bandH) {
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-span / 2, y);
+      ctx.lineTo(span / 2, y);
+      ctx.stroke();
+      ctx.globalAlpha = alpha * 0.55;
+      ctx.lineWidth = 2.6;
+      for (let x = -span / 2; x <= span / 2; x += 68) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + 18);
+        ctx.bezierCurveTo(x + 18, y + 6, x + 36, y + bandH - 12, x + 54, y + bandH - 22);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(x + 28, y + bandH / 2, 7, 3.5, 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  } else if (patternId === 'batik-mega-mendung') {
+    // Awan Mega Mendung berlapis khas Cirebon (halus di area tepi & sudut)
+    const drawCloud = (cx, cy, sc, flip = 1) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sc * flip, sc);
+      for (const [layer, lw, aMul] of [[1, 3.2, 0.65], [0.74, 2.2, 0.48], [0.48, 1.5, 0.35]]) {
+        ctx.save();
+        ctx.scale(layer, layer);
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = lw;
+        ctx.globalAlpha = alpha * aMul * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(-140, 26);
+        ctx.bezierCurveTo(-150, -18, -95, -42, -55, -18);
+        ctx.bezierCurveTo(-30, -68, 42, -70, 62, -22);
+        ctx.bezierCurveTo(106, -40, 152, -8, 138, 26);
+        ctx.quadraticCurveTo(0, 42, -140, 26);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = alpha * aMul;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+    drawCloud(210, 150, 1.25, 1);
+    drawCloud(w - 220, 145, 1.15, -1);
+    drawCloud(240, h - 140, 1.2, 1);
+    drawCloud(w - 220, h - 150, 1.3, -1);
+    drawCloud(w / 2, 115, 0.9, 1);
+    drawCloud(w / 2, h - 115, 0.9, -1);
+  } else if (patternId === 'batik-truntum') {
+    // Taburan bunga bintang Batik Truntum (melati 8 kelopak)
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    const step = 96;
+    for (let y = 48; y < h; y += step) {
+      for (let x = 48; x < w; x += step) {
+        const cx = x + (Math.round(y / step) % 2 ? step / 2 : 0);
+        if (cx > w) continue;
+        ctx.save();
+        ctx.translate(cx, y);
+        ctx.globalAlpha = alpha * 0.55;
+        for (let k = 0; k < 8; k += 1) {
+          ctx.save();
+          ctx.rotate((k * Math.PI) / 4);
+          ctx.beginPath();
+          ctx.ellipse(0, -13, 3.2, 8.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.globalAlpha = alpha * 0.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  } else if (patternId === 'botanical-leaves') {
+    // Ranting daun eucalyptus & zaitun lembut di tepi kiri/kanan & sudut
+    const drawSprig = (cx, cy, rot, sc) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.scale(sc, sc);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 120);
+      ctx.quadraticCurveTo(22, 0, 0, -130);
+      ctx.stroke();
+      for (let i = -3; i <= 3; i += 1) {
+        const ly = i * 32;
+        const side = i % 2 === 0 ? 1 : -1;
+        ctx.save();
+        ctx.translate(6 - Math.abs(i), ly);
+        ctx.rotate(side * 0.72);
+        ctx.globalAlpha = alpha * 0.48;
+        ctx.beginPath();
+        ctx.ellipse(side * 24, 0, 26, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+    drawSprig(130, 280, 0.45, 1.35);
+    drawSprig(w - 130, 280, -0.45, 1.35);
+    drawSprig(145, h - 250, 2.55, 1.25);
+    drawSprig(w - 145, h - 250, -2.55, 1.25);
+    drawSprig(w / 2 - 420, 120, 1.15, 0.9);
+    drawSprig(w / 2 + 420, 120, -1.15, 0.9);
+  } else if (patternId === 'sakura-floral') {
+    // Cluster bunga sakura 5 kelopak + kelopak beterbangan halus
+    const drawBlossom = (cx, cy, r) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      for (let k = 0; k < 5; k += 1) {
+        ctx.save();
+        ctx.rotate((k * Math.PI * 2) / 5);
+        ctx.fillStyle = color;
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(-r * 0.45, -r * 0.45, -r * 0.4, -r * 1.1, 0, -r);
+        ctx.bezierCurveTo(r * 0.4, -r * 1.1, r * 0.45, -r * 0.45, 0, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    const spots = [
+      [140, 160, 42], [230, 110, 26], [110, 270, 28],
+      [w - 140, 160, 44], [w - 240, 115, 25], [w - 110, 280, 27],
+      [145, h - 165, 42], [245, h - 110, 24], [115, h - 275, 26],
+      [w - 145, h - 160, 40], [w - 255, h - 115, 28], [w - 115, h - 270, 22],
+      [420, 220, 16], [w - 430, 230, 15], [460, h - 210, 14], [w - 470, h - 220, 16]
+    ];
+    for (const [bx, by, br] of spots) drawBlossom(bx, by, br);
+  } else if (patternId === 'tropical-fern') {
+    // Pelepah pakis & daun tropis melengkung di sudut
+    const drawFern = (ox, oy, angle, len) => {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(angle);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(len * 0.5, -len * 0.14, len, 0);
+      ctx.stroke();
+      const pairs = 11;
+      for (let i = 1; i <= pairs; i += 1) {
+        const t = i / (pairs + 1);
+        const px = len * t;
+        const py = -Math.sin(t * Math.PI) * (len * 0.08);
+        const lSize = (1 - Math.abs(t - 0.38) * 1.1) * (len * 0.2);
+        if (lSize < 8) continue;
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(side * (0.9 - t * 0.25));
+          ctx.globalAlpha = alpha * 0.44;
+          ctx.beginPath();
+          ctx.ellipse(lSize * 0.55, 0, lSize * 0.65, lSize * 0.22, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    };
+    drawFern(20, 40, 0.55, 430);
+    drawFern(20, 140, 0.92, 340);
+    drawFern(w - 20, 40, Math.PI - 0.55, 420);
+    drawFern(20, h - 40, -0.55, 400);
+    drawFern(w - 20, h - 40, Math.PI + 0.55, 430);
+    drawFern(w - 20, h - 140, Math.PI + 0.92, 330);
+  } else if (patternId === 'watercolor-wash') {
+    // Gumpalan sapuan cat air lembut transparan di sudut & tepi
+    const blobs = [
+      [190, 170, 340, 210],
+      [w - 210, 180, 360, 220],
+      [210, h - 170, 340, 210],
+      [w - 190, h - 160, 380, 240],
+      [w * 0.5, 90, 310, 120],
+      [w * 0.5, h - 90, 310, 120]
+    ];
+    for (const [bx, by, rx, ry] of blobs) {
+      ctx.save();
+      ctx.translate(bx, by);
+      const rg = ctx.createRadialGradient(0, 0, 10, 0, 0, Math.max(rx, ry));
+      rg.addColorStop(0, color);
+      rg.addColorStop(0.58, color);
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = alpha * 0.42;
+      ctx.fillStyle = rg;
+      ctx.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry));
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(rx, ry), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (patternId === 'stained-mosaic') {
+    // Kisi mozaik kaca patri geometris berlian & segitiga
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    const step = 96;
+    for (let y = 0; y < h + step; y += step) {
+      for (let x = 0; x < w + step; x += step) {
+        const isEdge = x < 240 || x > w - 240 || y < 180 || y > h - 180;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.globalAlpha = alpha * (isEdge ? 0.58 : 0.16);
+        ctx.beginPath();
+        ctx.moveTo(0, -step / 2); ctx.lineTo(step / 2, 0); ctx.lineTo(0, step / 2); ctx.lineTo(-step / 2, 0);
+        ctx.closePath();
+        if (((x + y) / step) % 2 === 0) ctx.fill();
+        ctx.globalAlpha = alpha * (isEdge ? 0.8 : 0.25);
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  } else if (patternId === 'constellation') {
+    // Rasi bintang malam & titik bintang berkilau
+    const stars = [
+      [140, 180], [260, 120], [340, 240], [210, 320],
+      [w - 150, 170], [w - 290, 130], [w - 360, 260], [w - 200, 330],
+      [160, h - 180], [290, h - 130], [380, h - 250], [210, h - 320],
+      [w - 160, h - 170], [w - 280, h - 120], [w - 370, h - 250], [w - 220, h - 330],
+      [w * 0.5 - 240, 140], [w * 0.5, 95], [w * 0.5 + 240, 145],
+      [w * 0.5 - 210, h - 135], [w * 0.5 + 210, h - 135]
+    ];
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = alpha * 0.55;
+    for (let g = 0; g < 16; g += 4) {
+      ctx.beginPath();
+      ctx.moveTo(stars[g][0], stars[g][1]);
+      ctx.lineTo(stars[g + 1][0], stars[g + 1][1]);
+      ctx.lineTo(stars[g + 2][0], stars[g + 2][1]);
+      ctx.lineTo(stars[g + 3][0], stars[g + 3][1]);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    for (const [sx, sy] of stars) {
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha * 0.3;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (patternId === 'origami-facets') {
+    // Segitiga lipatan origami modern di tepi kanvas
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    const tris = [
+      [[0, 0], [340, 0], [160, 210], 0.55],
+      [[0, 0], [160, 210], [0, 320], 0.35],
+      [[w, 0], [w - 360, 0], [w - 180, 200], 0.55],
+      [[w, 0], [w - 180, 200], [w, 300], 0.32],
+      [[0, h], [320, h], [150, h - 190], 0.52],
+      [[0, h], [150, h - 190], [0, h - 310], 0.3],
+      [[w, h], [w - 340, h], [w - 170, h - 210], 0.55],
+      [[w, h], [w - 170, h - 210], [w, h - 320], 0.34]
+    ];
+    for (const [p1, p2, p3, mul] of tris) {
+      ctx.globalAlpha = alpha * mul;
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+  } else if (patternId === 'arabesque-wave') {
+    // Kisi lengkung arabesque / ubin Maroko yang elegan
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha = alpha * 0.55;
+    const r = 46;
+    const dx = r * 1.9;
+    const dy = r * 1.1;
+    for (let row = 0; row * dy < h + r; row += 1) {
+      for (let col = 0; col * dx < w + r; col += 1) {
+        const cx = col * dx + (row % 2 === 1 ? dx / 2 : 0);
+        const cy = row * dy;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, Math.PI * 0.15, Math.PI * 0.85);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy + 8, r * 0.68, Math.PI * 0.2, Math.PI * 0.8);
+        ctx.stroke();
+      }
     }
   }
   ctx.restore();
@@ -1477,6 +1892,516 @@ function drawCustomFrameStyle(ctx, w, h, config, tpl) {
     traceRect(inset, inset, w - inset * 2, h - inset * 2, Math.max(8, rad)); ctx.stroke();
     ctx.strokeStyle = secondary; ctx.lineWidth = 2;
     traceRect(inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2, Math.max(4, rad - 4)); ctx.stroke();
+  } else if (style === 'batik-border') {
+    // Bingkai pita batik Nusantara lebar berisi medali kawung + lis emas ganda
+    const bW = Math.max(28, lw * 1.15);
+    ctx.fillStyle = framePaint;
+    ctx.beginPath();
+    ctx.rect(inset - bW / 2, inset - bW / 2, w - (inset - bW / 2) * 2, h - (inset - bW / 2) * 2);
+    ctx.rect(w - inset - bW / 2, inset + bW / 2, -(w - (inset + bW / 2) * 2), h - (inset + bW / 2) * 2);
+    ctx.fill('evenodd');
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(inset - bW / 2, inset - bW / 2, w - (inset - bW / 2) * 2, h - (inset - bW / 2) * 2);
+    ctx.strokeRect(inset + bW / 2, inset + bW / 2, w - (inset + bW / 2) * 2, h - (inset + bW / 2) * 2);
+    // Deretan motif kawung emas di sepanjang pita bingkai
+    const drawMiniKawung = (kx, ky, kr) => {
+      ctx.save();
+      ctx.translate(kx, ky);
+      ctx.strokeStyle = '#fef9c3';
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.lineWidth = 1.4;
+      for (let k = 0; k < 4; k += 1) {
+        ctx.save();
+        ctx.rotate((k * Math.PI) / 2 + Math.PI / 4);
+        ctx.beginPath(); ctx.ellipse(0, -kr * 0.62, kr * 0.35, kr * 0.56, 0, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath(); ctx.arc(0, 0, kr * 0.22, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    const step = Math.max(40, bW * 1.65);
+    const kr = bW * 0.34;
+    for (let x = inset + step * 0.7; x < w - inset - step * 0.4; x += step) {
+      drawMiniKawung(x, inset, kr);
+      drawMiniKawung(x, h - inset, kr);
+    }
+    for (let y = inset + step * 0.7; y < h - inset - step * 0.4; y += step) {
+      drawMiniKawung(inset, y, kr);
+      drawMiniKawung(w - inset, y, kr);
+    }
+    // Roset sudut batik
+    for (const [cx, cy] of [[inset, inset], [w - inset, inset], [inset, h - inset], [w - inset, h - inset]]) {
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.arc(cx, cy, bW * 0.58, 0, Math.PI * 2); ctx.fill();
+      drawMiniKawung(cx, cy, kr * 1.15);
+    }
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    ctx.strokeRect(inset + bW / 2 + 12, inset + bW / 2 + 12, w - (inset + bW / 2 + 12) * 2, h - (inset + bW / 2 + 12) * 2);
+  } else if (style === 'mega-mendung-frame') {
+    // Bingkai awan Mega Mendung berlapis di sudut & garis ganda halus
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(6, lw * 0.5);
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.2;
+    ctx.strokeRect(inset + 14, inset + 14, w - (inset + 14) * 2, h - (inset + 14) * 2);
+    const drawCornerCloud = (cx, cy, sx, sy) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sx, sy);
+      for (const [col, sc] of [[accent, 1], [secondary, 0.76], [config.frameColor3 || '#dbeafe', 0.52]]) {
+        ctx.save();
+        ctx.scale(sc, sc);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(250, 0);
+        ctx.bezierCurveTo(240, 56, 178, 72, 134, 48);
+        ctx.bezierCurveTo(106, 108, 42, 118, 28, 168);
+        ctx.lineTo(0, 185); ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+    drawCornerCloud(0, 0, 1, 1);
+    drawCornerCloud(w, 0, -1, 1);
+    drawCornerCloud(0, h, 1, -1);
+    drawCornerCloud(w, h, -1, -1);
+  } else if (style === 'botanical-vine') {
+    // Bingkai sulur daun eucalyptus / zaitun lembut mengitari sertifikat
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.2;
+    ctx.strokeRect(inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2);
+    const drawVineLeaf = (lx, ly, rot, size) => {
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(rot);
+      ctx.fillStyle = secondary;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.ellipse(size * 0.6, 0, size * 0.7, size * 0.28, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = accent; ctx.lineWidth = 1; ctx.globalAlpha = 0.9;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(size * 1.15, 0); ctx.stroke();
+      ctx.restore();
+    };
+    const step = 92;
+    for (let x = inset + 70; x < w - inset - 50; x += step) {
+      drawVineLeaf(x, inset, -0.55, 22);
+      drawVineLeaf(x, inset, 0.55, 19);
+      drawVineLeaf(x, h - inset, Math.PI - 0.55, 22);
+      drawVineLeaf(x, h - inset, Math.PI + 0.55, 19);
+    }
+    for (let y = inset + 70; y < h - inset - 50; y += step) {
+      drawVineLeaf(inset, y, Math.PI / 2 - 0.55, 22);
+      drawVineLeaf(inset, y, Math.PI / 2 + 0.55, 19);
+      drawVineLeaf(w - inset, y, -Math.PI / 2 - 0.55, 22);
+      drawVineLeaf(w - inset, y, -Math.PI / 2 + 0.55, 19);
+    }
+    for (const [cx, cy, a0] of [[inset, inset, 0.78], [w - inset, inset, 2.35], [inset, h - inset, -0.78], [w - inset, h - inset, -2.35]]) {
+      drawVineLeaf(cx, cy, a0, 32);
+      drawVineLeaf(cx, cy, a0 - 0.55, 24);
+      drawVineLeaf(cx, cy, a0 + 0.55, 24);
+      ctx.fillStyle = config.frameColor3 || '#fef08a';
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  } else if (style === 'floral-corner') {
+    // Bingkai halus + buket bunga 5-kelopak & daun di empat sudut
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(3, lw * 0.36);
+    traceRect(inset, inset, w - inset * 2, h - inset * 2, rad); ctx.stroke();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
+    traceRect(inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2, Math.max(0, rad - 4)); ctx.stroke();
+    const drawFlower = (fx, fy, fr, petalCol) => {
+      ctx.save();
+      ctx.translate(fx, fy);
+      for (let k = 0; k < 5; k += 1) {
+        ctx.save();
+        ctx.rotate((k * Math.PI * 2) / 5);
+        ctx.fillStyle = petalCol;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(-fr * 0.45, -fr * 0.45, -fr * 0.4, -fr * 1.15, 0, -fr);
+        ctx.bezierCurveTo(fr * 0.4, -fr * 1.15, fr * 0.45, -fr * 0.45, 0, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(0, 0, fr * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    };
+    const drawBouquet = (bx, by, rot) => {
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(rot);
+      // Daun penyangga
+      ctx.fillStyle = '#4d7c0f';
+      for (const [lx, ly, lr] of [[52, 18, 0.2], [18, 52, 1.3], [72, 48, 0.75]]) {
+        ctx.save();
+        ctx.translate(lx, ly); ctx.rotate(lr);
+        ctx.beginPath(); ctx.ellipse(18, 0, 30, 11, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      drawFlower(28, 28, 36, secondary);
+      drawFlower(78, 18, 24, config.frameColor3 || '#fce7f3');
+      drawFlower(20, 82, 24, config.frameColor3 || '#fce7f3');
+      drawFlower(64, 62, 18, accent);
+      ctx.restore();
+    };
+    drawBouquet(inset - 6, inset - 6, 0);
+    drawBouquet(w - inset + 6, inset - 6, Math.PI / 2);
+    drawBouquet(w - inset + 6, h - inset + 6, Math.PI);
+    drawBouquet(inset - 6, h - inset + 6, -Math.PI / 2);
+  } else if (style === 'tropical-canopy') {
+    // Bingkai tipis + pelepah daun tropis rindang di diagonal sudut
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(4, lw * 0.4);
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    const drawLeafCluster = (ox, oy, baseAng) => {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(baseAng);
+      for (const [ang, len, col] of [[-0.25, 250, accent], [0.18, 290, '#16a34a'], [0.62, 230, accent], [0.95, 195, secondary]]) {
+        ctx.save();
+        ctx.rotate(ang);
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.82;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(len * 0.25, -len * 0.22, len * 0.72, -len * 0.18, len, 0);
+        ctx.bezierCurveTo(len * 0.72, len * 0.18, len * 0.25, len * 0.22, 0, 0);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len * 0.9, 0); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+    drawLeafCluster(-10, -10, 0.25);
+    drawLeafCluster(w + 10, h + 10, Math.PI + 0.25);
+    drawLeafCluster(w + 10, -10, Math.PI - 0.55);
+    drawLeafCluster(-10, h + 10, -0.55);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset + 14, inset + 14, w - (inset + 14) * 2, h - (inset + 14) * 2);
+  } else if (style === 'watercolor-brush') {
+    // Sapuan cat air organik artistik di sepanjang sisi + garis emas tipis
+    ctx.shadowColor = 'transparent';
+    const strokes = [
+      [0, 0, w * 0.45, 76, accent, 0.35],
+      [w * 0.55, 0, w * 0.45, 68, config.frameColor3 || secondary, 0.3],
+      [0, h - 78, w * 0.48, 78, config.frameColor3 || secondary, 0.3],
+      [w * 0.52, h - 72, w * 0.48, 72, accent, 0.35],
+      [0, 0, 74, h * 0.52, accent, 0.28],
+      [w - 74, h * 0.46, 74, h * 0.54, accent, 0.28]
+    ];
+    for (const [sx, sy, sw, sh, col, al] of strokes) {
+      ctx.save();
+      ctx.fillStyle = col;
+      ctx.globalAlpha = al;
+      drawRoundedRect(ctx, sx - 18, sy - 18, sw + 36, sh + 36, 48);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.6;
+    traceRect(inset, inset, w - inset * 2, h - inset * 2, Math.max(8, rad)); ctx.stroke();
+    ctx.strokeStyle = accent; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.65;
+    traceRect(inset + 10, inset + 10, w - (inset + 10) * 2, h - (inset + 10) * 2, Math.max(4, rad - 2)); ctx.stroke();
+  } else if (style === 'manuscript-scroll') {
+    // Bingkai naskah gulungan kuno dengan silinder tepi kiri-kanan & sudut paku keling
+    ctx.shadowColor = 'rgba(45, 22, 8, 0.28)'; ctx.shadowBlur = 16;
+    const rollW = 36;
+    for (const rx of [14, w - 14 - rollW]) {
+      const rg = ctx.createLinearGradient(rx, 0, rx + rollW, 0);
+      rg.addColorStop(0, '#5c2d16'); rg.addColorStop(0.35, '#d97706'); rg.addColorStop(0.65, '#fde68a'); rg.addColorStop(1, '#451a03');
+      ctx.fillStyle = rg;
+      drawRoundedRect(ctx, rx, 22, rollW, h - 44, 16);
+      ctx.fill();
+    }
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 4;
+    ctx.strokeRect(inset + 26, inset, w - (inset + 26) * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.8;
+    ctx.strokeRect(inset + 38, inset + 12, w - (inset + 38) * 2, h - (inset + 12) * 2);
+    if (showOrn) {
+      drawFleuronOrnament(ctx, w / 2, inset + 20, 1.05, accent, secondary);
+      drawFleuronOrnament(ctx, w / 2, h - inset - 20, 1.05, accent, secondary);
+    }
+  } else if (style === 'stained-glass-frame') {
+    // Bingkai mozaik kaca patri berlian berwarna permata di dalam rangka logam
+    const bW = Math.max(24, lw);
+    const cols = [accent, secondary, config.frameColor3 || '#be123c', '#0f766e'];
+    const tile = Math.max(28, bW * 1.15);
+    ctx.shadowColor = 'transparent';
+    let idx = 0;
+    for (let x = inset - bW / 2; x < w - inset + bW / 2 - 4; x += tile) {
+      for (const y0 of [inset - bW / 2, h - inset - bW / 2]) {
+        ctx.fillStyle = cols[idx % cols.length]; idx += 1;
+        ctx.fillRect(x, y0, Math.min(tile, w - inset + bW / 2 - x), bW);
+        ctx.strokeStyle = '#fef9c3'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(x, y0, Math.min(tile, w - inset + bW / 2 - x), bW);
+      }
+    }
+    for (let y = inset + bW / 2; y < h - inset - bW / 2 - 4; y += tile) {
+      for (const x0 of [inset - bW / 2, w - inset - bW / 2]) {
+        ctx.fillStyle = cols[idx % cols.length]; idx += 1;
+        ctx.fillRect(x0, y, bW, Math.min(tile, h - inset - bW / 2 - y));
+        ctx.strokeStyle = '#fef9c3'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(x0, y, bW, Math.min(tile, h - inset - bW / 2 - y));
+      }
+    }
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 4;
+    ctx.strokeRect(inset - bW / 2, inset - bW / 2, w - (inset - bW / 2) * 2, h - (inset - bW / 2) * 2);
+    ctx.strokeRect(inset + bW / 2, inset + bW / 2, w - (inset + bW / 2) * 2, h - (inset + bW / 2) * 2);
+  } else if (style === 'islamic-mihrab') {
+    // Bingkai kubah mihrab runcing Islami yang anggun & simetris
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(8, lw * 0.65);
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 3;
+    const ix = inset + 22;
+    const iy = inset + 22;
+    ctx.beginPath();
+    ctx.moveTo(ix, h - iy);
+    ctx.lineTo(ix, iy + 185);
+    ctx.quadraticCurveTo(ix, iy + 40, w * 0.34, iy + 32);
+    ctx.quadraticCurveTo(w * 0.45, iy + 24, w / 2, iy - 12);
+    ctx.quadraticCurveTo(w * 0.55, iy + 24, w * 0.66, iy + 32);
+    ctx.quadraticCurveTo(w - ix, iy + 40, w - ix, iy + 185);
+    ctx.lineTo(w - ix, h - iy);
+    ctx.closePath();
+    ctx.stroke();
+    // Bintang 8-sudut di sudut atas & bawah
+    for (const [cx, cy] of [[ix + 44, iy + 44], [w - ix - 44, iy + 44], [ix + 44, h - iy - 44], [w - ix - 44, h - iy - 44]]) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = secondary;
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.6;
+      ctx.fillRect(-16, -16, 32, 32); ctx.strokeRect(-16, -16, 32, 32);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-16, -16, 32, 32); ctx.strokeRect(-16, -16, 32, 32);
+      ctx.restore();
+    }
+  } else if (style === 'origami-corners') {
+    // Lipatan origami segitiga geometris modern di keempat sudut
+    ctx.shadowColor = 'rgba(15,23,42,0.18)'; ctx.shadowBlur = 12;
+    const c3 = config.frameColor3 || '#be123c';
+    const fold = (cx, cy, sx, sy) => {
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(sx, sy);
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(290, 0); ctx.lineTo(0, 210); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(190, 0); ctx.lineTo(95, 145); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = c3;
+      ctx.beginPath(); ctx.moveTo(0, 120); ctx.lineTo(130, 88); ctx.lineTo(0, 250); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    fold(0, 0, 1, 1);
+    fold(w, 0, -1, 1);
+    fold(0, h, 1, -1);
+    fold(w, h, -1, -1);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.4;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+  } else if (style === 'diagonal-ribbon-gold') {
+    // Pita diagonal ganda tebal di pojok kiri-atas & kanan-bawah (gaya Canva modern)
+    ctx.shadowColor = 'rgba(15,23,42,0.16)'; ctx.shadowBlur = 10;
+    const drawBand = (flip) => {
+      ctx.save();
+      if (flip) { ctx.translate(w, h); ctx.rotate(Math.PI); }
+      ctx.fillStyle = framePaint;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(390, 0); ctx.lineTo(0, 290); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.moveTo(0, 195); ctx.lineTo(260, 0); ctx.lineTo(318, 0); ctx.lineTo(0, 238); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = config.frameColor3 || '#fef08a';
+      ctx.beginPath(); ctx.moveTo(0, 130); ctx.lineTo(175, 0); ctx.lineTo(212, 0); ctx.lineTo(0, 158); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    drawBand(false);
+    drawBand(true);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.8;
+    ctx.strokeRect(inset + 8, inset + 8, w - (inset + 8) * 2, h - (inset + 8) * 2);
+    ctx.strokeStyle = accent; ctx.lineWidth = 1.4;
+    ctx.strokeRect(inset + 18, inset + 18, w - (inset + 18) * 2, h - (inset + 18) * 2);
+  } else if (style === 'hex-corner-cluster') {
+    // Klaster sarang heksagon geometris modern di sudut (gaya Canva top-pick)
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 4;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    const drawHex = (cx, cy, r, fill, stroke) => {
+      ctx.beginPath();
+      for (let k = 0; k < 6; k += 1) {
+        const a = (k * Math.PI) / 3 - Math.PI / 6;
+        const hx = cx + Math.cos(a) * r;
+        const hy = cy + Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2.2; ctx.stroke(); }
+    };
+    const drawCluster = (ox, oy, sx, sy) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.scale(sx, sy);
+      drawHex(72, 68, 56, accent, '#ffffff');
+      drawHex(170, 56, 44, secondary, '#ffffff');
+      drawHex(66, 166, 42, config.frameColor3 || '#fef08a', accent);
+      drawHex(160, 148, 36, 'rgba(255,255,255,0.2)', accent);
+      drawHex(248, 44, 28, accent, secondary);
+      ctx.restore();
+    };
+    drawCluster(0, h, 1, -1);
+    drawCluster(w, 0, -1, 1);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    ctx.strokeRect(inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2);
+  } else if (style === 'curved-wave-split') {
+    // Gelombang lengkung ganda dramatis di atas-kanan & bawah-kiri (ala Canva korporat/seminar)
+    ctx.shadowColor = 'rgba(15,23,42,0.12)'; ctx.shadowBlur = 10;
+    const sweep = (flip) => {
+      ctx.save();
+      if (flip) { ctx.translate(w, h); ctx.rotate(Math.PI); }
+      ctx.fillStyle = framePaint;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(w * 0.52, 0);
+      ctx.bezierCurveTo(w * 0.36, 95, w * 0.14, 70, 0, 290);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = secondary; ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.52 + 8, -4);
+      ctx.bezierCurveTo(w * 0.36, 108, w * 0.14, 86, -4, 312);
+      ctx.stroke();
+      ctx.strokeStyle = config.frameColor3 || '#fef08a'; ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.52 + 24, -4);
+      ctx.bezierCurveTo(w * 0.36, 126, w * 0.15, 106, -4, 338);
+      ctx.stroke();
+      ctx.restore();
+    };
+    sweep(false); sweep(true);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset + 6, inset + 6, w - (inset + 6) * 2, h - (inset + 6) * 2);
+  } else if (style === 'gold-arch-pillar') {
+    // Pilar samping vertikal arsitektural + garis tipis emas bersih
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = framePaint;
+    ctx.fillRect(0, 0, 26, h);
+    ctx.fillRect(w - 26, 0, 26, h);
+    ctx.fillStyle = secondary;
+    ctx.fillRect(26, 0, 8, h);
+    ctx.fillRect(w - 34, 0, 8, h);
+    // Lengkung aksen sudut halus
+    ctx.strokeStyle = secondary; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(58, inset); ctx.lineTo(w - 58, inset);
+    ctx.moveTo(58, h - inset); ctx.lineTo(w - 58, h - inset);
+    ctx.stroke();
+    ctx.strokeStyle = accent; ctx.lineWidth = 1.6;
+    ctx.strokeRect(64, inset + 12, w - 128, h - (inset + 12) * 2);
+    if (showOrn) {
+      drawFleuronOrnament(ctx, w / 2, inset + 2, 1.0, accent, secondary);
+      drawFleuronOrnament(ctx, w / 2, h - inset - 2, 1.0, accent, secondary);
+    }
+  } else if (style === 'vintage-corner-bracket') {
+    // Bingkai ganda klasik dengan siku ornamen vintage di keempat sudut
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 5;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset + 14, inset + 14, w - (inset + 14) * 2, h - (inset + 14) * 2);
+    const drawBracket = (cx, cy, sx, sy) => {
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(sx, sy);
+      ctx.strokeStyle = accent; ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 86); ctx.lineTo(0, 0); ctx.lineTo(86, 0);
+      ctx.stroke();
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(36, 0); ctx.lineTo(0, 36); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(38, 38, 16, Math.PI, Math.PI * 1.5);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(24, 24, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    drawBracket(inset - 8, inset - 8, 1, 1);
+    drawBracket(w - inset + 8, inset - 8, -1, 1);
+    drawBracket(inset - 8, h - inset + 8, 1, -1);
+    drawBracket(w - inset + 8, h - inset + 8, -1, -1);
+  } else if (style === 'multi-pastel-blocks') {
+    // Blok bulat pastel ceria di tepi kiri-kanan (cocok PAUD / TK / SD / anak)
+    ctx.shadowColor = 'transparent';
+    const colors = [accent, secondary, config.frameColor3 || '#f472b6', '#34d399', '#fbbf24'];
+    const radii = [64, 48, 56, 44, 52];
+    for (let i = 0; i < 5; i += 1) {
+      const y = 130 + i * 245;
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.arc(16, y, radii[i], 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = colors[(i + 2) % colors.length];
+      ctx.beginPath(); ctx.arc(w - 16, y, radii[(i + 1) % radii.length], 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = accent; ctx.lineWidth = 3;
+    drawRoundedRect(ctx, inset + 34, inset, w - (inset + 34) * 2, h - inset * 2, 24);
+    ctx.stroke();
+  } else if (style === 'geometric-triangle-mosaic') {
+    // Sudut segitiga geometris tajam warna bertingkat ala Canva modern
+    ctx.shadowColor = 'rgba(15,23,42,0.14)'; ctx.shadowBlur = 8;
+    const c3 = config.frameColor3 || '#fef08a';
+    const triCorner = (ox, oy, sx, sy) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.scale(sx, sy);
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(320, 0); ctx.lineTo(0, 220); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(220, 0); ctx.lineTo(155, 115); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = c3;
+      ctx.beginPath(); ctx.moveTo(0, 90); ctx.lineTo(155, 115); ctx.lineTo(0, 245); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    triCorner(0, 0, 1, 1);
+    triCorner(w, 0, -1, 1);
+    triCorner(0, h, 1, -1);
+    triCorner(w, h, -1, -1);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+    ctx.strokeRect(inset + 8, inset + 8, w - (inset + 8) * 2, h - (inset + 8) * 2);
+  } else if (style === 'circular-mandala-corner') {
+    // Medali seperempat mandala emas simetris mengintip di keempat sudut
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 6;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    const drawMandala = (cx, cy) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = secondary; ctx.fillStyle = accent; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 128, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#fef9c3'; ctx.lineWidth = 1.6;
+      for (let k = 0; k < 12; k += 1) {
+        ctx.save();
+        ctx.rotate((k * Math.PI) / 6);
+        ctx.beginPath(); ctx.ellipse(0, -82, 16, 36, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.arc(0, 0, 42, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    ctx.save();
+    ctx.beginPath(); ctx.rect(inset, inset, w - inset * 2, h - inset * 2); ctx.clip();
+    drawMandala(inset, inset);
+    drawMandala(w - inset, inset);
+    drawMandala(inset, h - inset);
+    drawMandala(w - inset, h - inset);
+    ctx.restore();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset + 14, inset + 14, w - (inset + 14) * 2, h - (inset + 14) * 2);
   }
   ctx.restore();
 
@@ -1832,11 +2757,257 @@ function drawStyledTextLine(ctx, line, x, ly, fontSize, meta, config) {
   ctx.restore();
 }
 
+function drawSafeMarginOverlay(ctx, W, H) {
+  const bleedPad = Math.round(Math.min(W, H) * 0.014);
+  const safePad = Math.round(Math.min(W, H) * 0.036);
+  ctx.save();
+  // Bleed / Trim edge warning guide
+  ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([7, 5]);
+  ctx.strokeRect(bleedPad, bleedPad, W - bleedPad * 2, H - bleedPad * 2);
+
+  // Safe print margin guide
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.72)';
+  ctx.lineWidth = 1.8;
+  ctx.setLineDash([10, 6]);
+  ctx.strokeRect(safePad, safePad, W - safePad * 2, H - safePad * 2);
+
+  // Corner pill label
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.9)';
+  drawRoundedRect(ctx, safePad + 8, safePad + 8, 178, 22, 5);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 11px "Montserrat", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('AREA AMAN CETAK (SAFE)', safePad + 16, safePad + 19);
+  ctx.restore();
+}
+
+export async function renderCertificateBackPageToCanvas(canvas, config, item, schoolProfile, options = {}) {
+  if (!canvas) return [];
+  const { W, H } = getDocDimensions(config);
+  const rScale = (!options.interactive && Number(options.renderScale) > 0 && Number(options.renderScale) < 1)
+    ? Number(options.renderScale)
+    : 1;
+  const targetW = Math.round(W * rScale);
+  const targetH = Math.round(H * rScale);
+  if (canvas.width !== targetW) canvas.width = targetW;
+  if (canvas.height !== targetH) canvas.height = targetH;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return [];
+  ctx.save();
+  if (rScale !== 1) ctx.scale(rScale, rScale);
+  try {
+    const tpl = getCertificateTemplateById(config.templateId);
+    const isDark = Boolean(config.isDark || tpl?.isDark);
+    const bp = { ...createDefaultBackPageConfig(), ...(config.backPage || {}) };
+    const rows = Array.isArray(bp.rows) ? bp.rows : [];
+    const summary = computeBackPageSummary(rows);
+
+    if (config.templateId === 'custom-bg' && config.customBgDataUrl) {
+      const bgImg = await loadCanvasImage(config.customBgDataUrl);
+      if (bgImg) ctx.drawImage(bgImg, 0, 0, W, H);
+      else drawTemplateBackdrop(ctx, W, H, config);
+    } else {
+      drawTemplateBackdrop(ctx, W, H, config);
+    }
+
+    const padX = Math.round(W * 0.085);
+    const padY = Math.round(H * 0.085);
+    const innerW = W - padX * 2;
+    const accent = config.accentColor || tpl.accentColor || '#1e3a8a';
+    const textMain = isDark ? '#f8fafc' : (config.textColor || '#1e293b');
+    const textMuted = isDark ? '#cbd5e1' : '#475569';
+    const tableBg = isDark ? 'rgba(15, 23, 42, 0.65)' : 'rgba(255, 255, 255, 0.92)';
+    const altRowBg = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(241, 245, 249, 0.78)';
+    const borderCol = isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(148, 163, 184, 0.45)';
+
+    let curY = padY + 14;
+    const scaleBase = Math.min(W, H) / 1240;
+
+    // Header Transkrip
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (bp.showHeader !== false) {
+      ctx.fillStyle = isDark ? (config.secondaryColor || '#fde047') : accent;
+      ctx.font = `700 ${Math.round(32 * scaleBase)}px "Montserrat", sans-serif`;
+      ctx.fillText(String(bp.title || 'TRANSKRIP NILAI & MATERI KEGIATAN').toUpperCase(), W / 2, curY);
+      curY += Math.round(36 * scaleBase);
+
+      if (bp.subtitle) {
+        ctx.fillStyle = textMuted;
+        ctx.font = `500 ${Math.round(18 * scaleBase)}px "Montserrat", sans-serif`;
+        ctx.fillText(String(bp.subtitle), W / 2, curY);
+        curY += Math.round(28 * scaleBase);
+      }
+
+      // Garis pemisah tipis
+      ctx.strokeStyle = config.secondaryColor || '#d97706';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - Math.min(280, innerW * 0.3), curY);
+      ctx.lineTo(W / 2 + Math.min(280, innerW * 0.3), curY);
+      ctx.stroke();
+      curY += Math.round(26 * scaleBase);
+    }
+
+    // Identitas Peserta Ringkas
+    const recName = String(item?.recipientName || config.recipientName || '-').trim();
+    const recNo = String(item?.nomorSertifikat || config.nomorSertifikat || '-').trim();
+    const eventNm = String(config.eventName || '-').trim();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = textMain;
+    ctx.font = `600 ${Math.round(17 * scaleBase)}px "Montserrat", sans-serif`;
+    ctx.fillText(`Nama Peserta : ${recName}`, padX, curY);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = textMuted;
+    ctx.font = `500 ${Math.round(15 * scaleBase)}px "Montserrat", sans-serif`;
+    ctx.fillText(`No. Sertifikat : ${recNo}`, W - padX, curY);
+    curY += Math.round(26 * scaleBase);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = textMuted;
+    ctx.font = `500 ${Math.round(15 * scaleBase)}px "Montserrat", sans-serif`;
+    ctx.fillText(`Kegiatan : ${eventNm}`, padX, curY);
+    curY += Math.round(26 * scaleBase);
+
+    // Tabel Transkrip Nilai / Materi / JP
+    const colNoW = Math.round(innerW * 0.07);
+    const colJpW = Math.round(innerW * 0.12);
+    const colNilaiW = Math.round(innerW * 0.13);
+    const colPredW = Math.round(innerW * 0.22);
+    const colMatW = innerW - colNoW - colJpW - colNilaiW - colPredW;
+
+    const headH = Math.round(42 * scaleBase);
+    const rowH = Math.round(Math.max(30, Math.min(44, (H * 0.42) / Math.max(4, rows.length + 1))) * scaleBase);
+    const fontRow = Math.round(Math.max(13, Math.min(16, 15.5 * scaleBase)));
+
+    // Header Row
+    ctx.fillStyle = accent;
+    drawRoundedRect(ctx, padX, curY, innerW, headH, 6);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${fontRow}px "Montserrat", sans-serif`;
+    ctx.textBaseline = 'middle';
+    const hy = curY + headH / 2;
+    ctx.textAlign = 'center';
+    ctx.fillText('No', padX + colNoW / 2, hy);
+    ctx.textAlign = 'left';
+    ctx.fillText('Materi / Kompetensi', padX + colNoW + 14, hy);
+    ctx.textAlign = 'center';
+    ctx.fillText('JP', padX + colNoW + colMatW + colJpW / 2, hy);
+    ctx.fillText('Nilai', padX + colNoW + colMatW + colJpW + colNilaiW / 2, hy);
+    ctx.fillText('Predikat', padX + colNoW + colMatW + colJpW + colNilaiW + colPredW / 2, hy);
+    curY += headH;
+
+    // Data Rows
+    const maxVisibleRows = Math.min(rows.length, 14);
+    for (let i = 0; i < maxVisibleRows; i += 1) {
+      const r = rows[i] || {};
+      ctx.fillStyle = i % 2 === 1 ? altRowBg : tableBg;
+      ctx.fillRect(padX, curY, innerW, rowH);
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padX, curY, innerW, rowH);
+
+      const ry = curY + rowH / 2;
+      ctx.fillStyle = textMain;
+      ctx.font = `500 ${fontRow}px "Montserrat", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), padX + colNoW / 2, ry);
+
+      ctx.textAlign = 'left';
+      const matText = String(r.materi || '-').slice(0, 72);
+      ctx.fillText(matText, padX + colNoW + 14, ry);
+
+      ctx.textAlign = 'center';
+      ctx.fillText(String(r.jp || '-'), padX + colNoW + colMatW + colJpW / 2, ry);
+      ctx.font = `700 ${fontRow}px "Montserrat", sans-serif`;
+      ctx.fillText(String(r.nilai || '-'), padX + colNoW + colMatW + colJpW + colNilaiW / 2, ry);
+      ctx.font = `500 ${fontRow}px "Montserrat", sans-serif`;
+      ctx.fillText(String(r.predikat || '-').slice(0, 24), padX + colNoW + colMatW + colJpW + colNilaiW + colPredW / 2, ry);
+
+      curY += rowH;
+    }
+
+    // Summary Row (Total JP & Rata-rata)
+    if (bp.showSummaryRow !== false) {
+      ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.12)' : '#eff6ff';
+      ctx.fillRect(padX, curY, innerW, headH);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(padX, curY, innerW, headH);
+
+      const sy = curY + headH / 2;
+      ctx.fillStyle = isDark ? '#ffffff' : accent;
+      ctx.font = `700 ${fontRow}px "Montserrat", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.fillText(`TOTAL / RATA-RATA (${summary.rowCount} Materi)`, padX + colNoW + 14, sy);
+      ctx.textAlign = 'center';
+      ctx.fillText(summary.totalJp > 0 ? `${summary.totalJp} JP` : '-', padX + colNoW + colMatW + colJpW / 2, sy);
+      ctx.fillText(summary.avgScore !== null ? String(summary.avgScore) : '-', padX + colNoW + colMatW + colJpW + colNilaiW / 2, sy);
+      ctx.fillText(summary.overallGrade, padX + colNoW + colMatW + colJpW + colNilaiW + colPredW / 2, sy);
+      curY += headH + Math.round(18 * scaleBase);
+    }
+
+    // Catatan Kaki
+    if (bp.notes) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = textMuted;
+      ctx.font = `italic ${Math.round(13.5 * scaleBase)}px "Montserrat", sans-serif`;
+      ctx.fillText(String(bp.notes), padX, curY);
+      curY += Math.round(28 * scaleBase);
+    }
+
+    // Tanda Tangan Halaman Belakang
+    if (bp.showSignature !== false) {
+      const sigX = W - padX - Math.round(innerW * 0.22);
+      const sigTopY = Math.max(curY + 12, H - padY - Math.round(165 * scaleBase));
+      ctx.textAlign = 'center';
+      ctx.fillStyle = textMain;
+      ctx.font = `500 ${Math.round(15 * scaleBase)}px "Montserrat", sans-serif`;
+      ctx.fillText(String(config.eventDatePlace || ''), sigX, sigTopY);
+      ctx.fillText(String(config.signerTitle || 'Kepala Sekolah'), sigX, sigTopY + Math.round(22 * scaleBase));
+
+      if (config.showSignatureImage !== false) {
+        const sigSrc = config.signerRole === 'tata_usaha'
+          ? (schoolProfile?.adminFinanceSignatureImage || '')
+          : (schoolProfile?.principalSignatureImage || '');
+        if (sigSrc) {
+          const sImg = await loadCanvasImage(sigSrc);
+          if (sImg) {
+            const sh = Math.round(70 * scaleBase);
+            const sw = Math.min(Math.round(180 * scaleBase), sh * ((sImg.naturalWidth || 200) / Math.max(1, sImg.naturalHeight || 90)));
+            ctx.drawImage(sImg, sigX - sw / 2, sigTopY + Math.round(30 * scaleBase), sw, sh);
+          }
+        }
+      }
+
+      ctx.font = `700 ${Math.round(16 * scaleBase)}px "Montserrat", sans-serif`;
+      ctx.fillText(String(config.signerName || ''), sigX, sigTopY + Math.round(115 * scaleBase));
+      if (config.signerNip && config.signerNip !== '-') {
+        ctx.fillStyle = textMuted;
+        ctx.font = `500 ${Math.round(13 * scaleBase)}px "Montserrat", sans-serif`;
+        ctx.fillText(`NIP/NIY. ${config.signerNip}`, sigX, sigTopY + Math.round(135 * scaleBase));
+      }
+    }
+
+    if (options.interactive && options.showSafeMargin && !options.previewMode) {
+      drawSafeMarginOverlay(ctx, W, H);
+    }
+    return [];
+  } finally {
+    ctx.restore();
+  }
+}
+
 export async function renderCertificateToCanvas(canvas, config, item, schoolProfile, options = {}) {
   if (!canvas) return [];
-  const isF4 = config.paperSize === 'f4';
-  const W = isF4 ? 1949 : 1754;
-  const H = isF4 ? 1270 : 1240;
+  const { W, H } = getDocDimensions(config);
   const rScale = (!options.interactive && Number(options.renderScale) > 0 && Number(options.renderScale) < 1)
     ? Number(options.renderScale)
     : 1;
@@ -1853,6 +3024,10 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
 
   const tpl = getCertificateTemplateById(config.templateId);
   const isDarkTheme = Boolean(config.isDark || tpl?.isDark);
+  // Pastikan elemen terpisah (tidak tergabung di headerOrg / signatureBlock) saat merender proyek lama
+  if (config.elements?.headerOrg || config.elements?.signatureBlock || !config.elements?.headerFoundation || !config.elements?.sigName) {
+    migrateLegacyGroupedElements(config, schoolProfile);
+  }
   const elements = config.elements || createDefaultCertificateElements(tpl);
   const hitBoxes = [];
 
@@ -1901,6 +3076,11 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     ctx.restore();
   }
 
+  // Optional Print Safe Margin & Bleed Overlay (Editor only, never exported)
+  if (options.interactive && options.showSafeMargin && !options.previewMode) {
+    drawSafeMarginOverlay(ctx, W, H);
+  }
+
   // Dual Logos
   if (config.showSchoolLogo !== false) {
     const logoLeftMeta = elements.logoLeft || { xPct: 20, yPct: 19, sizePx: 104, visible: true };
@@ -1927,8 +3107,8 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     }
   }
 
-  const drawTextElement = (elId, text, fallbackMeta = {}) => {
-    const meta = { ...fallbackMeta, ...(elements[elId] || {}) };
+  const drawTextElement = (elId, text, fallbackMeta = {}, overrideMeta = null) => {
+    const meta = { ...fallbackMeta, ...(elements[elId] || {}), ...(overrideMeta || {}) };
     if (meta.visible === false || !String(text || '').trim()) return;
     const x = ((Number(meta.xPct) || 50) / 100) * W;
     const y = ((Number(meta.yPct) || 50) / 100) * H;
@@ -1945,7 +3125,8 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
       ctx.letterSpacing = `${Number(meta.letterSpacing)}px`;
     }
 
-    const lines = getWrappedLines(ctx, text, W - 260);
+    const safeWrapW = Math.max(260, W - Math.round(W * 0.16));
+    const lines = getWrappedLines(ctx, text, safeWrapW);
     const lineHeight = Math.round(fontSize * 1.28);
     const totalH = lines.length * lineHeight;
     let maxW = 60;
@@ -1972,31 +3153,25 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     hitBoxes.push({ id: elId, x: boxX - 10, y: y - totalH / 2 - 6, w: maxW + 20, h: totalH + 12 });
   };
 
-  // Header Instansi
-  const hdrMeta = elements.headerOrg || {};
-  if (hdrMeta.visible !== false) {
-    const hx = ((Number(hdrMeta.xPct) || 50) / 100) * W;
-    const hy = ((Number(hdrMeta.yPct) || 16.5) / 100) * H;
-    const hSize = Number(hdrMeta.fontSize) || 27;
-    ctx.save();
-    ctx.textAlign = hdrMeta.align || 'center';
-    ctx.textBaseline = 'middle';
-    const foundation = String(schoolProfile?.foundation || 'YAYASAN NUNUK KARTINI AL-IRSYAD').toUpperCase();
-    ctx.fillStyle = config.secondaryColor || '#b45309';
-    ctx.font = `600 ${Math.round(hSize * 0.58)}px "Montserrat", sans-serif`;
-    ctx.fillText(foundation, hx, hy - hSize * 0.95);
-    ctx.fillStyle = hdrMeta.color || config.textColor || '#431407';
-    ctx.font = buildFontString(hdrMeta, tpl.titleFont);
-    const instName = String(schoolProfile?.schoolName || 'SMP & SMK IT AL-HAWARI').toUpperCase();
-    ctx.fillText(instName, hx, hy);
-    const instW = ctx.measureText(instName).width;
-    const addr = String(schoolProfile?.address ? `${schoolProfile.address}, ${schoolProfile.city || ''}` : 'Garut, Jawa Barat');
-    ctx.fillStyle = isDarkTheme ? (config.mutedColor || '#cbd5e1') : '#64748b';
-    ctx.font = `italic ${Math.round(hSize * 0.56)}px "Cormorant Garamond", Georgia, serif`;
-    ctx.fillText(addr, hx, hy + hSize * 0.95);
-    ctx.restore();
-    hitBoxes.push({ id: 'headerOrg', x: hx - Math.max(300, instW) / 2 - 12, y: hy - hSize * 1.4, w: Math.max(300, instW) + 24, h: hSize * 2.9 });
-  }
+  // Header Instansi (3 elemen teks terpisah & bebas diedit satu per satu: Yayasan, Nama Sekolah, Alamat)
+  const foundationVal = String(
+    config.foundationText !== undefined
+      ? config.foundationText
+      : (schoolProfile?.foundation || 'YAYASAN NUNUK KARTINI AL-IRSYAD').toUpperCase()
+  );
+  const schoolNameVal = String(
+    config.schoolNameText !== undefined
+      ? config.schoolNameText
+      : (schoolProfile?.schoolName || 'SMP & SMK IT AL-HAWARI').toUpperCase()
+  );
+  const schoolAddrVal = String(
+    config.schoolAddressText !== undefined
+      ? config.schoolAddressText
+      : (schoolProfile?.address ? `${schoolProfile.address}, ${schoolProfile.city || ''}` : 'Garut, Jawa Barat')
+  );
+  drawTextElement('headerFoundation', foundationVal);
+  drawTextElement('headerSchool', schoolNameVal);
+  drawTextElement('headerAddress', schoolAddrVal);
 
   drawTextElement('title', String(config.title || 'PIAGAM PENGHARGAAN').toUpperCase());
   const nomorVal = String(item?.nomorSertifikat || config.nomorSertifikat || '').trim();
@@ -2004,18 +3179,41 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
   drawTextElement('subtitle', config.subtitle);
 
   const nameMeta = elements.recipientName || {};
+  let nameAutoFitInfo = { fitted: false, fontSize: Number(nameMeta.fontSize) || 78, baseFontSize: Number(nameMeta.fontSize) || 78 };
   if (nameMeta.visible !== false) {
     const recName = String(item?.recipientName || config.recipientName || '').trim();
-    drawTextElement('recipientName', recName);
+    const baseNameSize = Number(nameMeta.fontSize) || 78;
+    let fittedNameSize = baseNameSize;
+    if (config.autoFitLongName !== false && recName) {
+      const fitRes = computeAutoFitFontSize({
+        text: recName,
+        baseFontSize: baseNameSize,
+        maxWidthPx: Math.max(280, W - Math.round(W * 0.16)),
+        minFontSize: 22,
+        minScale: 0.4,
+        measureWidthFn: (sz) => {
+          ctx.save();
+          ctx.font = buildFontString({ ...nameMeta, fontSize: sz }, tpl.nameFont);
+          if (nameMeta.letterSpacing && 'letterSpacing' in ctx) {
+            ctx.letterSpacing = `${Number(nameMeta.letterSpacing)}px`;
+          }
+          const w = ctx.measureText(recName).width;
+          ctx.restore();
+          return w;
+        }
+      });
+      fittedNameSize = fitRes.fontSize;
+      nameAutoFitInfo = { fitted: fitRes.fitted, fontSize: fittedNameSize, baseFontSize: baseNameSize };
+    }
+    drawTextElement('recipientName', recName, {}, { fontSize: fittedNameSize });
     const nx = ((Number(nameMeta.xPct) || 50) / 100) * W;
     const ny = ((Number(nameMeta.yPct) || 53.5) / 100) * H;
-    const nSize = Number(nameMeta.fontSize) || 78;
     ctx.save();
-    ctx.font = buildFontString(nameMeta, tpl.nameFont);
-    const lineW = Math.min(W - 340, Math.max(380, ctx.measureText(recName).width + 80));
+    ctx.font = buildFontString({ ...nameMeta, fontSize: fittedNameSize }, tpl.nameFont);
+    const lineW = Math.min(W - 300, Math.max(380, ctx.measureText(recName).width + 80));
     ctx.strokeStyle = config.secondaryColor || '#d97706';
     ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(nx - lineW / 2, ny + nSize * 0.56); ctx.lineTo(nx + lineW / 2, ny + nSize * 0.56); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(nx - lineW / 2, ny + fittedNameSize * 0.56); ctx.lineTo(nx + lineW / 2, ny + fittedNameSize * 0.56); ctx.stroke();
     ctx.restore();
   }
 
@@ -2029,9 +3227,24 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
         const rx = ((Number(rMeta.xPct) || 50) / 100) * W;
         const ry = ((Number(rMeta.yPct) || 66.2) / 100) * H;
         const rSize = Number(rMeta.fontSize) || 26;
+        const basePillFont = Math.round(rSize * 0.65);
+        const pillFit = computeAutoFitFontSize({
+          text: roleText,
+          baseFontSize: basePillFont,
+          maxWidthPx: 620,
+          minFontSize: 13,
+          minScale: 0.55,
+          measureWidthFn: (sz) => {
+            ctx.save();
+            ctx.font = `700 ${sz}px "Montserrat", sans-serif`;
+            const w = ctx.measureText(roleText).width;
+            ctx.restore();
+            return w;
+          }
+        });
         ctx.save();
-        ctx.font = `700 ${Math.round(rSize * 0.65)}px "Montserrat", sans-serif`;
-        const bw = Math.min(640, ctx.measureText(roleText).width + 72);
+        ctx.font = `700 ${pillFit.fontSize}px "Montserrat", sans-serif`;
+        const bw = Math.min(720, ctx.measureText(roleText).width + 72);
         const bh = Math.round(rSize * 1.15) + 12;
         ctx.fillStyle = config.accentColor || tpl.accentColor;
         drawRoundedRect(ctx, rx - bw / 2, ry - bh / 2, bw, bh, bh / 2);
@@ -2054,46 +3267,40 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     : (item?.bodyText ?? config.bodyText ?? '');
   drawTextElement('bodyText', bodyDisplay);
 
-  // Blok Tanda Tangan
-  const sigMeta = elements.signatureBlock || { xPct: 62, yPct: 78.5, fontSize: 21, visible: true };
-  if (sigMeta.visible !== false) {
-    const sx = ((Number(sigMeta.xPct) || 62) / 100) * W;
-    const sy = ((Number(sigMeta.yPct) || 78.5) / 100) * H;
-    const sSize = Number(sigMeta.fontSize) || 21;
-    ctx.save();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = sigMeta.color || config.textColor || '#1e293b';
-    ctx.font = `400 ${sSize}px ${sigMeta.fontFamily || tpl.bodyFont}`;
-    ctx.fillText(String(config.eventDatePlace || ''), sx, sy);
-    ctx.font = `700 ${sSize}px ${sigMeta.fontFamily || tpl.bodyFont}`;
-    ctx.fillText(String(config.signerTitle || 'Kepala Sekolah'), sx, sy + sSize * 1.3);
-    if (config.showSignatureImage !== false) {
-      const sigSrc = config.signerRole === 'tata_usaha'
-        ? (schoolProfile?.adminFinanceSignatureImage || '')
-        : (schoolProfile?.principalSignatureImage || '');
-      if (sigSrc) {
-        const sigImg = await loadCanvasImage(sigSrc);
-        if (sigImg) {
-          const ratio = Math.min(200 / sigImg.width, 82 / sigImg.height);
-          ctx.drawImage(sigImg, sx - (sigImg.width * ratio) / 2, sy + sSize * 1.65, sigImg.width * ratio, sigImg.height * ratio);
-        }
+  // Blok Tanda Tangan (5 elemen terpisah & bebas diedit satu per satu: Tanggal, Jabatan, Gambar TTD, Nama, NIP)
+  drawTextElement('sigDate', String(config.eventDatePlace || ''));
+  drawTextElement('sigTitle', String(config.signerTitle || 'Kepala Sekolah'));
+  const sigImgMeta = elements.sigImage || { id: 'sigImage', xPct: 62, yPct: 84.8, sizePx: 165, visible: true };
+  if (config.showSignatureImage !== false && sigImgMeta.visible !== false) {
+    const sigSrc = config.signerRole === 'tata_usaha'
+      ? (schoolProfile?.adminFinanceSignatureImage || '')
+      : (schoolProfile?.principalSignatureImage || '');
+    if (sigSrc) {
+      const sigImg = await loadCanvasImage(sigSrc);
+      if (sigImg) {
+        const targetW = Math.max(60, Math.min(420, Number(sigImgMeta.sizePx) || 165));
+        const ratio = Math.min(targetW / Math.max(1, sigImg.width), (targetW * 0.5) / Math.max(1, sigImg.height));
+        const dw = sigImg.width * ratio;
+        const dh = sigImg.height * ratio;
+        const cx = ((Number(sigImgMeta.xPct) || 62) / 100) * W;
+        const cy = ((Number(sigImgMeta.yPct) || 84.8) / 100) * H;
+        const rotRad = ((Number(sigImgMeta.rotationDeg) || 0) * Math.PI) / 180;
+        ctx.save();
+        ctx.globalAlpha = Number.isFinite(Number(sigImgMeta.opacity)) ? Number(sigImgMeta.opacity) : 1;
+        ctx.translate(cx, cy);
+        if (rotRad) ctx.rotate(rotRad);
+        ctx.scale(sigImgMeta.flipX ? -1 : 1, sigImgMeta.flipY ? -1 : 1);
+        ctx.drawImage(sigImg, -dw / 2, -dh / 2, dw, dh);
+        ctx.restore();
+        hitBoxes.push({ id: 'sigImage', x: cx - dw / 2 - 6, y: cy - dh / 2 - 6, w: dw + 12, h: dh + 12 });
       }
     }
-    const sName = String(config.signerName || schoolProfile?.principalName || '');
-    const nameY = sy + sSize * 5.8;
-    ctx.font = `700 ${Math.round(sSize * 1.05)}px ${sigMeta.fontFamily || tpl.bodyFont}`;
-    ctx.fillText(sName, sx, nameY);
-    const sw = Math.max(190, ctx.measureText(sName).width + 16);
-    ctx.strokeStyle = sigMeta.color || config.textColor || '#1e293b'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(sx - sw / 2, nameY + sSize * 0.6); ctx.lineTo(sx + sw / 2, nameY + sSize * 0.6); ctx.stroke();
-    const nip = String(config.signerNip || '').trim();
-    if (nip && nip !== '-') {
-      ctx.fillStyle = isDarkTheme ? (config.mutedColor || '#cbd5e1') : '#475569';
-      ctx.font = `400 ${Math.round(sSize * 0.8)}px "Montserrat", sans-serif`;
-      ctx.fillText(`NIP. ${nip}`, sx, nameY + sSize * 1.45);
-    }
-    ctx.restore();
-    hitBoxes.push({ id: 'signatureBlock', x: sx - 150, y: sy - 20, w: 300, h: sSize * 7.2 });
+  }
+  const sNameVal = String(config.signerName || schoolProfile?.principalName || '');
+  drawTextElement('sigName', sNameVal);
+  const nipVal = String(config.signerNip || '').trim();
+  if (nipVal && nipVal !== '-') {
+    drawTextElement('sigNip', /^NIP\b/i.test(nipVal) ? nipVal : `NIP. ${nipVal}`);
   }
 
   // Cap Legal QR Asli (Pojok Kanan Bawah — hanya tampil jika sudah diaktifkan via Sahkan QR)
@@ -2188,6 +3395,7 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
 
   // Separated Interactive Overlay Layer (handles, marquee, smart guides, crop, vector edit — NEVER exported!)
   drawInteractiveOverlays(ctx, W, H, hitBoxes, config, options);
+  hitBoxes.autoFitInfo = nameAutoFitInfo;
   return hitBoxes;
   } finally {
     ctx.restore();
@@ -2212,6 +3420,16 @@ function loadFavorites() {
 function saveFavorites(favSet) {
   try { localStorage.setItem(CERT_FAVS_KEY, JSON.stringify([...favSet])); } catch {}
 }
+function loadCustomTemplates() {
+  try {
+    const raw = localStorage.getItem(CERT_CUSTOM_TPLS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch { return []; }
+}
+function saveCustomTemplates(list) {
+  try { localStorage.setItem(CERT_CUSTOM_TPLS_KEY, JSON.stringify((list || []).slice(0, 40))); } catch {}
+}
 
 /**
  * Portal CertiPro 3-Layar Fullscreen (Galeri Template, Preview Sertifikat, & Editor 3-Panel Canva-Style)
@@ -2234,11 +3452,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         // Auto-migrasi posisi QR lama (pojok kiri bawah) ke pojok kanan bawah sebagai Cap Legal Asli
         if (mergedEls.qrBlock && Number(mergedEls.qrBlock.xPct) < 35 && Number(mergedEls.qrBlock.yPct) > 70) {
           mergedEls.qrBlock = { ...mergedEls.qrBlock, label: 'Cap Legal QR Asli', xPct: 89.5, yPct: 84.5, sizePx: 108 };
-          if (mergedEls.signatureBlock && Number(mergedEls.signatureBlock.xPct) === 68) {
-            mergedEls.signatureBlock = { ...mergedEls.signatureBlock, xPct: 62 };
-          }
         }
-        return {
+        const hydrated = {
           ...def,
           ...saved,
           // Barcode Cap Legal selalu tersembunyi dulu sampai pengguna klik tombol Sahkan QR
@@ -2249,12 +3464,17 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           customImages: Array.isArray(saved.customImages) ? saved.customImages : [],
           customPaths: Array.isArray(saved.customPaths) ? saved.customPaths : [],
           layerOrder: Array.isArray(saved.layerOrder) ? saved.layerOrder : [],
+          backPage: { ...createDefaultBackPageConfig(), ...(saved.backPage || {}) },
           nomorSertifikat: saved.nomorSertifikat || def.nomorSertifikat
         };
+        return migrateLegacyGroupedElements(hydrated, baseSchool);
       }
     } catch {}
     return def;
   })();
+
+  // Auto-muat font kustom yang pernah diunggah user (persisted di localStorage)
+  loadCustomFontsList().forEach(f => { void registerCustomFontFace(f); });
 
   // Cache Cap Legal QR yang sudah terdaftar resmi di server untuk sertifikat satuan / massal
   let activeAuthorizedQr = null; // { key, verification, qrDataUrl, verificationId }
@@ -2271,11 +3491,14 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   let activeCategory = 'Semua';
   let searchQuery = '';
   let sortMode = 'default';
+  let galleryLimit = 24;
   let previewTemplateId = config.templateId || CERTIFICATE_TEMPLATES[0].id;
   let previewZoom = 100;
   let editorZoom = 100;
   let showGrid = false;
+  let showSafeMargin = false;
   let showRuler = true;
+  let activeCertSide = 'front'; // 'front' | 'back'
   let snapToGrid = false;
   let snapToObject = true;
   let smartGuidesEnabled = true;
@@ -2288,6 +3511,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   let leftTab = 'elements'; // 'elements' | 'assets' | 'bg' | 'batch' | 'settings'
   let bgSubTab = 'backdrop'; // 'backdrop' | 'frame'
   let assetCategory = 'Semua';
+  let assetSearchQuery = '';
   let framePopupOpen = false;
   let framePopupTab = 'preset'; // 'preset' | 'style' | 'finish' | 'texture'
   let framePresetCategory = 'Semua';
@@ -2361,6 +3585,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     frameSheen: config.frameSheen,
     frameShadow: config.frameShadow,
     frameOrnaments: config.frameOrnaments,
+    foundationText: config.foundationText,
+    schoolNameText: config.schoolNameText,
+    schoolAddressText: config.schoolAddressText,
     title: config.title,
     subtitle: config.subtitle,
     recipientName: config.recipientName,
@@ -2369,6 +3596,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     bodyText: config.bodyText,
     nomorSertifikat: config.nomorSertifikat,
     eventDatePlace: config.eventDatePlace,
+    signerTitle: config.signerTitle,
+    signerName: config.signerName,
+    signerNip: config.signerNip,
     elements: config.elements,
     customTexts: config.customTexts,
     customShapes: config.customShapes,
@@ -2379,10 +3609,52 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   const pushUndo = () => {
     historyMgr.pushSnapshot(snapshotConfigState());
   };
+  let activeProjectId = null;
+  let lastSavedTimeLabel = '';
+  let autoSaveTimer = null;
+  let layerSearchQuery = '';
+
+  const formatShortClock = (d = new Date()) =>
+    `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+  const updateAutoSavePill = (text, saving = false) => {
+    const pill = container.querySelector('#cpro-autosave-pill');
+    if (!pill) return;
+    pill.textContent = text;
+    pill.classList.toggle('is-saving', Boolean(saving));
+  };
+
+  const getAllTemplatesCombined = () => [...loadCustomTemplates(), ...CERTIFICATE_TEMPLATES];
+  const resolveTemplateEntryById = (tplId) => {
+    const customHit = loadCustomTemplates().find(t => t.id === tplId);
+    return customHit || getCertificateTemplateById(tplId);
+  };
+
   const persistConfig = () => {
     try {
       const { customBgDataUrl, customLogoLeftUrl, customLogoRightUrl, ...rest } = config;
       localStorage.setItem(CERT_PREFS_KEY, JSON.stringify(rest));
+      lastSavedTimeLabel = `Tersimpan · ${formatShortClock()}`;
+      updateAutoSavePill('Menyimpan...', true);
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(() => {
+        // Jika sedang membuka proyek tersimpan, sinkronkan proyek secara otomatis (auto-save)
+        if (activeProjectId) {
+          const projects = loadSavedProjects();
+          const idx = projects.findIndex(p => p.id === activeProjectId);
+          if (idx >= 0) {
+            const { customBgDataUrl: _b, customLogoLeftUrl: _l, customLogoRightUrl: _r, ...cleanCfg } = config;
+            projects[idx] = {
+              ...projects[idx],
+              templateId: config.templateId,
+              updatedAt: new Date().toISOString(),
+              config: cleanCfg
+            };
+            saveProjectsList(projects);
+          }
+        }
+        updateAutoSavePill(lastSavedTimeLabel, false);
+      }, 650);
     } catch {}
   };
 
@@ -2422,24 +3694,49 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   };
 
   const applyTemplateToConfig = (tplId) => {
-    const tpl = getCertificateTemplateById(tplId);
-    config = buildConfigFromTemplate(config, tpl, { applySampleCopy: false });
+    const entry = resolveTemplateEntryById(tplId);
+    if (entry?.isCustomTemplate && entry?.config) {
+      const cloned = JSON.parse(JSON.stringify(entry.config));
+      config = {
+        ...config,
+        ...cloned,
+        showQr: false
+      };
+      migrateLegacyGroupedElements(config, getActiveUnitSchool());
+      ensureLayerOrder(config);
+      activeProjectId = null;
+      persistConfig();
+      return;
+    }
+    config = buildConfigFromTemplate(config, entry, { applySampleCopy: false });
+    activeProjectId = null;
     persistConfig();
   };
 
   const CONFIG_KEY_BY_EL_ID = {
+    headerFoundation: 'foundationText',
+    headerSchool: 'schoolNameText',
+    headerAddress: 'schoolAddressText',
     title: 'title',
     subtitle: 'subtitle',
     preRole: 'preRoleText',
     recipientName: 'recipientName',
     roleBadge: 'roleBadge',
     bodyText: 'bodyText',
-    nomor: 'nomorSertifikat'
+    nomor: 'nomorSertifikat',
+    sigDate: 'eventDatePlace',
+    sigTitle: 'signerTitle',
+    sigName: 'signerName',
+    sigNip: 'signerNip'
   };
 
-  const renderItemToJpegPage = async (item, school) => {
+  const renderItemToJpegPage = async (item, school, side = 'front') => {
     const off = document.createElement('canvas');
-    await renderCertificateToCanvas(off, config, item, school, { interactive: false });
+    if (side === 'back') {
+      await renderCertificateBackPageToCanvas(off, config, item, school, { interactive: false });
+    } else {
+      await renderCertificateToCanvas(off, config, item, school, { interactive: false });
+    }
     const jpegUrl = off.toDataURL('image/jpeg', 0.92);
     const b64 = jpegUrl.split(',')[1] || '';
     const bin = atob(b64);
@@ -2450,7 +3747,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       widthPx: off.width,
       heightPx: off.height,
       paperSize: config.paperSize || 'a4',
-      orientation: 'landscape'
+      orientation: config.orientation === 'portrait' ? 'portrait' : 'landscape'
     };
   };
 
@@ -2640,30 +3937,80 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     }
   };
 
+  let exportAbortRequested = false;
+
+  const canvasToBlobAsync = (canvasEl, mime = 'image/png', quality = 0.92) =>
+    new Promise((resolve) => canvasEl.toBlob((blob) => resolve(blob), mime, quality));
+
+  const bindProgressCancelBtn = () => {
+    const cancelBtn = container.querySelector('#btn-cpro-prog-cancel');
+    if (cancelBtn) {
+      cancelBtn.classList.remove('hidden');
+      cancelBtn.onclick = () => {
+        exportAbortRequested = true;
+        const progText = container.querySelector('#cpro-progress-text');
+        if (progText) progText.textContent = 'Membatalkan proses ekspor...';
+      };
+    }
+  };
+
   /**
    * Tombol "Unduh PNG": Ekspor persis seperti tampilan kanvas saat ini (tanpa QR jika belum disahkan, atau dengan Cap Legal QR jika sudah disahkan).
    */
   const exportPngAction = async () => {
     const school = getActiveUnitSchool();
     const item = getCurrentItem();
+    const isBack = activeCertSide === 'back' && config.backPage?.enabled;
     try {
       const off = document.createElement('canvas');
-      await renderCertificateToCanvas(off, config, item, school, { interactive: false });
-      off.toBlob((blob) => {
-        if (!blob) return;
-        const safe = String(item?.recipientName || 'Sertifikat').replace(/[^a-zA-Z0-9_-]+/g, '_');
-        const hasQr = config.showQr === true && Boolean(item?.verification?.verificationId);
-        const prefix = hasQr ? 'Sertifikat_CapLegal' : 'Sertifikat';
-        downloadFile(blob, `${prefix}_${safe}.png`, 'image/png');
-        showToast(
-          hasQr
+      if (isBack) await renderCertificateBackPageToCanvas(off, config, item, school, { interactive: false });
+      else await renderCertificateToCanvas(off, config, item, school, { interactive: false });
+      const blob = await canvasToBlobAsync(off, 'image/png');
+      if (!blob) return;
+      const safe = sanitizeCertificateFilename(item?.recipientName || 'Sertifikat');
+      const hasQr = !isBack && config.showQr === true && Boolean(item?.verification?.verificationId);
+      const prefix = hasQr ? 'Sertifikat_CapLegal' : (isBack ? 'Transkrip_Belakang' : 'Sertifikat');
+      downloadFile(blob, `${prefix}_${safe}.png`, 'image/png');
+      showToast(
+        isBack
+          ? 'Halaman Belakang (Transkrip Nilai) PNG berhasil diunduh.'
+          : (hasQr
             ? `PNG resolusi tinggi + Cap Legal QR Asli (${item.verification.verificationId}) berhasil diunduh.`
-            : 'Sertifikat PNG resolusi tinggi berhasil diunduh (tanpa barcode QR).',
-          'success'
-        );
-      }, 'image/png');
+            : 'Sertifikat PNG resolusi tinggi berhasil diunduh (tanpa barcode QR).'),
+        'success'
+      );
     } catch (err) {
       showToast(`Gagal mengekspor PNG: ${err?.message || 'error'}`, 'error');
+    }
+  };
+
+  /**
+   * Tombol "Unduh JPG Ringan": Ekspor halaman aktif sebagai JPEG 90% (ukuran ringan untuk WhatsApp / unggah cepat).
+   */
+  const exportJpgAction = async () => {
+    const school = getActiveUnitSchool();
+    const item = getCurrentItem();
+    const isBack = activeCertSide === 'back' && config.backPage?.enabled;
+    try {
+      const off = document.createElement('canvas');
+      if (isBack) await renderCertificateBackPageToCanvas(off, config, item, school, { interactive: false });
+      else await renderCertificateToCanvas(off, config, item, school, { interactive: false });
+      const blob = await canvasToBlobAsync(off, 'image/jpeg', 0.9);
+      if (!blob) return;
+      const safe = sanitizeCertificateFilename(item?.recipientName || 'Sertifikat');
+      const hasQr = !isBack && config.showQr === true && Boolean(item?.verification?.verificationId);
+      const prefix = hasQr ? 'Sertifikat_CapLegal' : (isBack ? 'Transkrip_Belakang' : 'Sertifikat');
+      downloadFile(blob, `${prefix}_${safe}.jpg`, 'image/jpeg');
+      showToast(
+        isBack
+          ? 'Halaman Belakang (Transkrip Nilai) JPG ringan berhasil diunduh.'
+          : (hasQr
+            ? `JPG ringan + Cap Legal QR Asli (${item.verification.verificationId}) berhasil diunduh.`
+            : 'Sertifikat JPG ringan berhasil diunduh.'),
+        'success'
+      );
+    } catch (err) {
+      showToast(`Gagal mengekspor JPG: ${err?.message || 'error'}`, 'error');
     }
   };
 
@@ -2694,38 +4041,186 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       return;
     }
 
+    exportAbortRequested = false;
     const progWrap = container.querySelector('#cpro-progress-wrap');
     const progText = container.querySelector('#cpro-progress-text');
     const progFill = container.querySelector('#cpro-progress-fill');
     progWrap?.classList.remove('hidden');
+    bindProgressCancelBtn();
 
     try {
+      const includeBack = Boolean(config.backPage?.enabled);
       const pages = [];
       for (let i = 0; i < items.length; i += 1) {
-        if (progText) progText.textContent = `Merender PDF halaman ${i + 1} / ${items.length}...`;
-        if (progFill) progFill.style.width = `${15 + Math.round(((i + 1) / items.length) * 80)}%`;
-        pages.push(await renderItemToJpegPage(items[i], school));
+        if (exportAbortRequested) {
+          showToast('Ekspor PDF dibatalkan.', 'info');
+          return;
+        }
+        if (progText) progText.textContent = `Merender PDF peserta ${i + 1} / ${items.length}: ${items[i].recipientName}...`;
+        if (progFill) progFill.style.width = `${10 + Math.round(((i + 1) / items.length) * 85)}%`;
+        pages.push(await renderItemToJpegPage(items[i], school, 'front'));
+        if (includeBack) {
+          pages.push(await renderItemToJpegPage(items[i], school, 'back'));
+        }
+        await new Promise(r => setTimeout(r, 0));
       }
 
       const pdfBlob = buildPdfFromJpegPages(pages, 'blob');
       const hasQr = config.showQr === true && Boolean(items[0]?.verification?.verificationId);
       const prefix = hasQr ? 'Sertifikat_CapLegal' : 'Sertifikat';
+      const orientLbl = config.orientation === 'portrait' ? 'Portrait' : 'Landscape';
       const fname = isBatch
         ? `${prefix}_Massal_${items.length}_Peserta.pdf`
-        : `${prefix}_${String(items[0].recipientName).replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+        : `${prefix}_${sanitizeCertificateFilename(items[0].recipientName)}.pdf`;
       downloadFile(pdfBlob, fname, 'application/pdf');
 
       if (progFill) progFill.style.width = '100%';
       showToast(
         hasQr
-          ? `PDF (${items.length} hal) dengan Cap Legal QR Asli berhasil diunduh.`
-          : `PDF (${items.length} hal Landscape) berhasil diunduh (tanpa barcode QR).`,
+          ? `PDF (${pages.length} hal ${orientLbl}) dengan Cap Legal QR Asli berhasil diunduh.`
+          : `PDF (${pages.length} hal ${orientLbl}) berhasil diunduh${includeBack ? ' (Depan + Belakang)' : ''}.`,
         'success'
       );
     } catch (err) {
       showToast(`Gagal mengekspor PDF: ${err?.message || 'error'}`, 'error');
     } finally {
+      exportAbortRequested = false;
       progWrap?.classList.add('hidden');
+    }
+  };
+
+  /**
+   * Ekspor Massal ZIP: 1 file sertifikat terpisah per peserta (PDF / PNG / JPG) + file rekap CSV di dalam ZIP.
+   */
+  const exportBatchZipAction = async (format = 'pdf') => {
+    const school = getActiveUnitSchool();
+    const items = resolveItemsForOutput(school);
+    if (items.length === 0) {
+      showToast('Tidak ada peserta valid untuk diekspor ke ZIP.', 'warning');
+      return;
+    }
+
+    const fmt = format === 'png' ? 'png' : (format === 'jpg' ? 'jpg' : 'pdf');
+    exportAbortRequested = false;
+    const progWrap = container.querySelector('#cpro-progress-wrap');
+    const progText = container.querySelector('#cpro-progress-text');
+    const progFill = container.querySelector('#cpro-progress-fill');
+    progWrap?.classList.remove('hidden');
+    bindProgressCancelBtn();
+
+    try {
+      const JSZip = await getJSZip();
+      const zip = new JSZip();
+      const folderName = fmt === 'pdf' ? 'Sertifikat_PDF' : (fmt === 'png' ? 'Sertifikat_PNG' : 'Sertifikat_JPG');
+      const off = document.createElement('canvas');
+
+      const includeBack = Boolean(config.backPage?.enabled);
+      for (let i = 0; i < items.length; i += 1) {
+        if (exportAbortRequested) {
+          showToast('Ekspor ZIP dibatalkan.', 'info');
+          return;
+        }
+        const it = items[i];
+        const fileLabel = buildBatchExportFilename(it, i, items.length, fmt);
+        if (progText) progText.textContent = `Merender ${fmt.toUpperCase()} (${i + 1}/${items.length}): ${it.recipientName}...`;
+        if (progFill) progFill.style.width = `${Math.round(((i + 1) / items.length) * 82)}%`;
+
+        if (fmt === 'pdf') {
+          const frontPage = await renderItemToJpegPage(it, school, 'front');
+          const perUserPages = [frontPage];
+          if (includeBack) perUserPages.push(await renderItemToJpegPage(it, school, 'back'));
+          const pdfBytes = buildPdfFromJpegPages(perUserPages, 'uint8array');
+          zip.file(`${folderName}/${fileLabel}`, pdfBytes);
+        } else {
+          const mime = fmt === 'png' ? 'image/png' : 'image/jpeg';
+          const quality = fmt === 'png' ? undefined : 0.9;
+          await renderCertificateToCanvas(off, config, it, school, { interactive: false });
+          const blobFront = await canvasToBlobAsync(off, mime, quality);
+          if (blobFront) {
+            const frontName = includeBack ? fileLabel.replace(/(\.[^.]+)$/, '_Depan$1') : fileLabel;
+            zip.file(`${folderName}/${frontName}`, new Uint8Array(await blobFront.arrayBuffer()));
+          }
+          if (includeBack) {
+            await renderCertificateBackPageToCanvas(off, config, it, school, { interactive: false });
+            const blobBack = await canvasToBlobAsync(off, mime, quality);
+            if (blobBack) {
+              const backName = fileLabel.replace(/(\.[^.]+)$/, '_Belakang$1');
+              zip.file(`${folderName}/${backName}`, new Uint8Array(await blobBack.arrayBuffer()));
+            }
+          }
+        }
+        await new Promise(r => setTimeout(r, 0));
+      }
+
+      if (exportAbortRequested) {
+        showToast('Ekspor ZIP dibatalkan.', 'info');
+        return;
+      }
+
+      // Sertakan rekap peserta & link QR langsung di dalam arsip ZIP
+      const csvText = buildCertificateBatchRecapCsv(config, items);
+      zip.file('00_Rekap_Peserta_dan_QR.csv', csvText);
+
+      if (progText) progText.textContent = `Mengompresi arsip ZIP (${items.length} sertifikat)...`;
+      const zipBlob = await zip.generateAsync(
+        {
+          type: 'blob',
+          mimeType: 'application/zip',
+          compression: 'DEFLATE',
+          compressionOptions: { level: 5 }
+        },
+        (meta) => {
+          if (progFill) progFill.style.width = `${82 + Math.round((meta.percent || 0) * 0.18)}%`;
+        }
+      );
+
+      const hasQr = config.showQr === true && Boolean(items[0]?.verification?.verificationId);
+      const prefix = hasQr ? 'Sertifikat_CapLegal' : 'Sertifikat';
+      const zipName = `${prefix}_Massal_${fmt.toUpperCase()}_${items.length}_Peserta.zip`;
+      downloadFile(zipBlob, zipName, 'application/zip');
+
+      if (progFill) progFill.style.width = '100%';
+      showToast(
+        `Arsip ZIP berisi ${items.length} file ${fmt.toUpperCase()} per peserta + rekap CSV berhasil diunduh.`,
+        'success'
+      );
+    } catch (err) {
+      showToast(`Gagal mengekspor ZIP ${fmt.toUpperCase()}: ${err?.message || 'error'}`, 'error');
+    } finally {
+      exportAbortRequested = false;
+      progWrap?.classList.add('hidden');
+    }
+  };
+
+  /**
+   * Ekspor Rekap Daftar Peserta, Nomor Sertifikat, Link Verifikasi QR, & Pesan WA (.xlsx / .csv).
+   */
+  const exportBatchRecapAction = async (format = 'xlsx') => {
+    const school = getActiveUnitSchool();
+    const items = resolveItemsForOutput(school);
+    if (items.length === 0) {
+      showToast('Tidak ada data peserta untuk direkap.', 'warning');
+      return;
+    }
+    try {
+      const hasQr = config.showQr === true && Boolean(items[0]?.verification?.verificationId);
+      const suffix = hasQr ? '_QR_SAH' : '';
+      if (format === 'csv') {
+        const csv = buildCertificateBatchRecapCsv(config, items);
+        downloadFile(csv, `Rekap_Sertifikat${suffix}_${items.length}_Peserta.csv`, 'text/csv;charset=utf-8');
+        showToast(`Rekap CSV (${items.length} peserta) berhasil diunduh.`, 'success');
+      } else {
+        const rows = buildCertificateBatchRecapRows(config, items);
+        const bytes = await buildSampleXlsxBytes(rows, 'uint8array');
+        downloadFile(
+          bytes,
+          `Rekap_Sertifikat${suffix}_${items.length}_Peserta.xlsx`,
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        showToast(`Rekap Excel .xlsx (${items.length} peserta + pesan WA & link QR) berhasil diunduh.`, 'success');
+      }
+    } catch (err) {
+      showToast(`Gagal mengekspor rekap: ${err?.message || 'error'}`, 'error');
     }
   };
 
@@ -2744,20 +4239,26 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     const progFill = container.querySelector('#cpro-progress-fill');
     progWrap?.classList.remove('hidden');
     try {
+      const includeBack = Boolean(config.backPage?.enabled);
       const dataUrls = [];
       for (let i = 0; i < items.length; i += 1) {
-        if (progText) progText.textContent = `Menyiapkan cetak halaman ${i + 1} / ${items.length}...`;
+        if (progText) progText.textContent = `Menyiapkan cetak peserta ${i + 1} / ${items.length}...`;
         if (progFill) progFill.style.width = `${15 + Math.round(((i + 1) / items.length) * 80)}%`;
         const off = document.createElement('canvas');
         await renderCertificateToCanvas(off, config, items[i], school, { interactive: false });
         dataUrls.push(off.toDataURL('image/jpeg', 0.94));
+        if (includeBack) {
+          await renderCertificateBackPageToCanvas(off, config, items[i], school, { interactive: false });
+          dataUrls.push(off.toDataURL('image/jpeg', 0.94));
+        }
       }
       const win = window.open('', '_blank', 'width=1100,height=780');
       if (!win) {
         showToast('Popup cetak diblokir browser. Izinkan popup atau gunakan Unduh PDF.', 'warning');
         return;
       }
-      const pageSizeCss = config.paperSize === 'f4' ? '330mm 215mm' : 'A4 landscape';
+      const { mmW, mmH } = getDocDimensions(config);
+      const pageSizeCss = `${mmW}mm ${mmH}mm`;
       win.document.write(`<!doctype html><html><head><title>Cetak Sertifikat</title><style>
         @page { size: ${pageSizeCss}; margin: 0; }
         html, body { margin: 0; padding: 0; background: #fff; }
@@ -2779,15 +4280,71 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   const saveCurrentProject = () => {
     const projects = loadSavedProjects();
     const { customBgDataUrl, customLogoLeftUrl, customLogoRightUrl, ...cleanCfg } = config;
+    const defaultName = `${config.title} — ${config.eventName || config.recipientName}`.slice(0, 80);
+    const nowIso = new Date().toISOString();
+    const existingIdx = activeProjectId ? projects.findIndex(p => p.id === activeProjectId) : -1;
+    if (existingIdx >= 0) {
+      projects[existingIdx] = {
+        ...projects[existingIdx],
+        name: projects[existingIdx].name || defaultName,
+        templateId: config.templateId,
+        updatedAt: nowIso,
+        config: cleanCfg
+      };
+      saveProjectsList(projects);
+      lastSavedTimeLabel = `Tersimpan · ${formatShortClock()}`;
+      updateAutoSavePill(lastSavedTimeLabel, false);
+      showToast(`Proyek "${projects[existingIdx].name}" berhasil diperbarui.`, 'success');
+      return;
+    }
     const proj = {
       id: `proj-${Date.now()}`,
-      name: `${config.title} — ${config.eventName || config.recipientName}`.slice(0, 80),
+      name: defaultName,
       templateId: config.templateId,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
       config: cleanCfg
     };
+    activeProjectId = proj.id;
     saveProjectsList([proj, ...projects]);
-    showToast('Proyek sertifikat berhasil disimpan ke "Proyek Saya".', 'success');
+    lastSavedTimeLabel = `Tersimpan · ${formatShortClock()}`;
+    updateAutoSavePill(lastSavedTimeLabel, false);
+    showToast('Proyek sertifikat berhasil disimpan ke "Proyek Saya" (Auto-save aktif).', 'success');
+  };
+
+  const saveConfigAsCustomTemplate = (sourceCfg, suggestedName = '') => {
+    const defaultTitle = String(suggestedName || `${sourceCfg?.title || 'Template'} Pribadi`).trim().slice(0, 60);
+    const pickedName = window.prompt('Nama Template Pribadi (akan tampil di Galeri → Template Saya):', defaultTitle);
+    if (!pickedName || !pickedName.trim()) return false;
+    const { customBgDataUrl, customLogoLeftUrl, customLogoRightUrl, ...cleanCfg } = sourceCfg || config;
+    const tplEntry = {
+      id: `custom-tpl-${Date.now()}`,
+      name: pickedName.trim().slice(0, 64),
+      category: 'Template Saya',
+      badge: 'Pribadi',
+      description: `Template pribadi buatan Anda (${cleanCfg.title || 'Sertifikat'}). Siap dipakai ulang kapan saja.`,
+      isCustomTemplate: true,
+      createdAt: new Date().toISOString(),
+      sampleRecipient: cleanCfg.recipientName || 'Ahmad Fauzi Ramadhan',
+      sampleRole: cleanCfg.roleBadge || 'PESERTA TERBAIK',
+      config: JSON.parse(JSON.stringify({ ...cleanCfg, showQr: false }))
+    };
+    const existing = loadCustomTemplates();
+    saveCustomTemplates([tplEntry, ...existing]);
+    showToast(`Template pribadi "${tplEntry.name}" disimpan ke Galeri → Template Saya.`, 'success');
+    return true;
+  };
+
+  const exportCurrentProjectJson = () => {
+    const { customBgDataUrl, customLogoLeftUrl, customLogoRightUrl, ...cleanCfg } = config;
+    const projName = `${config.title || 'Sertifikat'} — ${config.eventName || config.recipientName || 'Draft'}`.slice(0, 80);
+    const jsonStr = serializeCertProjectPayload({
+      name: projName,
+      templateId: config.templateId,
+      config: cleanCfg
+    });
+    const fname = `${sanitizeCertificateFilename(projName, 'Proyek_CertiPro')}.certipro.json`;
+    downloadFile(jsonStr, fname, 'application/json;charset=utf-8');
+    showToast(`File proyek "${fname}" berhasil diekspor (.json).`, 'success');
   };
 
   // =========================================================================
@@ -2797,7 +4354,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     const displayName = user?.displayName || user?.username || 'Administrator';
     const initials = displayName.split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'AD';
     const isEditorScreen = activeScreen === 'editor';
-    const activeTpl = getCertificateTemplateById(config.templateId);
+    const activeTpl = resolveTemplateEntryById(config.templateId);
 
     container.innerHTML = `
       <div class="cpro-shell">
@@ -2859,7 +4416,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                 <button type="button" id="btn-cpro-ed-back" class="btn btn-xs btn-secondary" title="Kembali ke Galeri Template">← Kembali</button>
                 <div class="cpro-topbar-ed-title" title="${escapeHtml(activeTpl.name)}">
                   <strong>${escapeHtml(activeTpl.name)}</strong>
-                  <span>· Editor</span>
+                  <span id="cpro-autosave-pill" class="cpro-autosave-pill" title="Draft tersimpan otomatis di perangkat ini">${escapeHtml(lastSavedTimeLabel || 'Auto-save aktif')}</span>
                 </div>
               ` : `
                 <div class="cpro-search-box">
@@ -2872,16 +4429,29 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               ${isEditorScreen ? `
                 <button type="button" id="btn-cpro-reset-all" class="btn btn-xs btn-secondary" title="Reset Desain ke Awal Template">${uiIcon('reset', 13)} <span class="cpro-hide-md">Reset</span></button>
                 <button type="button" id="btn-cpro-save-proj" class="btn btn-xs btn-secondary" title="Simpan Draft / Proyek">${uiIcon('save', 13)} <span class="cpro-hide-md">Simpan</span></button>
+                <button type="button" id="btn-cpro-save-tpl" class="btn btn-xs btn-secondary" title="Simpan Desain Ini sebagai Template Pribadi di Galeri" aria-label="Simpan sebagai Template Pribadi">${uiIcon('star', 13)}</button>
                 <button type="button" id="btn-cpro-ed-preview" class="btn btn-xs btn-secondary" title="Preview Sertifikat">${uiIcon('eye', 13)} <span class="cpro-hide-md">Preview</span></button>
                 <button type="button" id="btn-cpro-top-batch" class="btn btn-xs btn-secondary" title="Generate Massal Excel">${uiIcon('spreadsheet', 13)} <span class="cpro-hide-md">${batchRows.length > 0 ? `Massal (${batchRows.length})` : 'Massal'}</span></button>
+                <button type="button" id="btn-cpro-preflight" class="btn btn-xs btn-secondary" title="Audit Pra-Cetak (Cek Placeholder, Safe Margin & Resolusi Gambar)">${uiIcon('fileCheck', 13)} <span class="cpro-hide-lg">Cek Cetak</span></button>
                 <button type="button" id="btn-cpro-finish-sahkan" class="btn btn-xs cpro-sahkan-btn" title="Terbitkan & Munculkan Cap Legal QR Asli di Pojok Kanan Bawah (Tidak Langsung Unduh)">${uiIcon(isCurrentCertAuthorized() ? 'checkCircle' : 'shieldCheck', 13)} <span>${isCurrentCertAuthorized() ? 'Cap Legal Aktif' : 'Sahkan QR'}</span></button>
                 <div class="cpro-dl-dropdown-wrap">
                   <button type="button" id="btn-cpro-dl-toggle" class="btn btn-xs btn-primary">${uiIcon('download', 13)} <span>Unduh / Cetak ▾</span></button>
                   <div id="cpro-dl-menu" class="cpro-dl-menu hidden">
-                    <button type="button" id="act-cpro-dl-png">${uiIcon('image', 14)} Unduh PNG Resolusi Tinggi</button>
-                    <button type="button" id="act-cpro-dl-pdf">${uiIcon('filePdf', 14)} Unduh PDF Landscape (${batchRows.length > 0 ? `${batchRows.length} Hal` : '1 Hal'})</button>
-                    <button type="button" id="act-cpro-print">${uiIcon('print', 14)} Cetak Sertifikat (Print)</button>
+                    <button type="button" id="act-cpro-dl-png">${uiIcon('image', 14)} Unduh PNG HD (Halaman Aktif)</button>
+                    <button type="button" id="act-cpro-dl-jpg">${uiIcon('image', 14)} Unduh JPG Ringan (WhatsApp / Web)</button>
+                    <button type="button" id="act-cpro-dl-pdf">${uiIcon('filePdf', 14)} Unduh PDF Gabungan (${batchRows.length > 0 ? `${batchRows.length} Hal` : '1 Hal'})</button>
+                    ${batchRows.length > 0 ? `
+                      <div class="cpro-dl-sep"></div>
+                      <div class="cpro-dl-group-lbl">Ekspor Massal Per Peserta (${batchRows.length})</div>
+                      <button type="button" id="act-cpro-dl-zip-pdf">${uiIcon('packageZip', 14)} ZIP — PDF per Peserta (${batchRows.length} File)</button>
+                      <button type="button" id="act-cpro-dl-zip-png">${uiIcon('packageZip', 14)} ZIP — PNG HD per Peserta (${batchRows.length} File)</button>
+                      <button type="button" id="act-cpro-dl-zip-jpg">${uiIcon('packageZip', 14)} ZIP — JPG Ringan per Peserta (${batchRows.length} File)</button>
+                      <button type="button" id="act-cpro-dl-recap-xlsx">${uiIcon('fileSpreadsheet', 14)} Rekap Excel (.xlsx) + Link QR &amp; WA</button>
+                      <button type="button" id="act-cpro-dl-recap-csv">${uiIcon('spreadsheet', 14)} Rekap CSV (.csv) + Link QR</button>
+                    ` : ''}
                     <div class="cpro-dl-sep"></div>
+                    <button type="button" id="act-cpro-dl-json">${uiIcon('save', 14)} Export File Proyek (.json)</button>
+                    <button type="button" id="act-cpro-print">${uiIcon('print', 14)} Cetak Sertifikat (Print)</button>
                     <button type="button" id="act-cpro-test-scan" class="${(activeAuthorizedQr?.verificationId || activeAuthorizedBatchItems?.[0]?.verification?.verificationId) ? '' : 'hidden'}" data-vid="${escapeHtml(activeAuthorizedQr?.verificationId || activeAuthorizedBatchItems?.[0]?.verification?.verificationId || '')}">${uiIcon('eye', 14)} Cek Halaman Hasil Scan QR ↗</button>
                   </div>
                 </div>
@@ -2965,13 +4535,23 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   // SCREEN 1: GALERI TEMPLATE SERTIFIKAT (IMAGE 1)
   // =========================================================================
   const renderGalleryScreen = (host) => {
+    const customTpls = loadCustomTemplates();
+    const allTemplates = [...customTpls, ...CERTIFICATE_TEMPLATES];
+    const favCount = allTemplates.filter(t => favorites.has(t.id)).length;
     const q = searchQuery.trim().toLowerCase();
-    let list = CERTIFICATE_TEMPLATES.filter(t => {
-      const catOk = activeCategory === 'Semua' || t.category === activeCategory;
+    let list = allTemplates.filter(t => {
+      let catOk = true;
+      if (activeCategory === '__favorites__') catOk = favorites.has(t.id);
+      else if (activeCategory === '__custom__') catOk = Boolean(t.isCustomTemplate);
+      else if (activeCategory !== 'Semua') catOk = t.category === activeCategory;
       const qOk = !q || `${t.name} ${t.category} ${t.description}`.toLowerCase().includes(q);
       return catOk && qOk;
     });
     if (sortMode === 'az') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+    const totalMatches = list.length;
+    const visibleList = list.slice(0, galleryLimit);
+    const remainingCount = Math.max(0, totalMatches - visibleList.length);
+    const shownPct = totalMatches > 0 ? Math.round((visibleList.length / totalMatches) * 100) : 100;
 
     host.innerHTML = `
       <div class="cpro-gallery-page">
@@ -2993,15 +4573,18 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         <!-- HEADER & KATEGORI -->
         <div class="cpro-section-head">
           <div>
-            <h2>Template Sertifikat (${list.length})</h2>
-            <p>${CERTIFICATE_TEMPLATES.length} desain premium siap pakai untuk pendidikan, peringkat, keagamaan, kompetisi, pelatihan, seminar, atau upload sendiri.</p>
+            <h2>Template Sertifikat (${totalMatches})</h2>
+            <p>${CERTIFICATE_TEMPLATES.length} desain premium ala Canva${customTpls.length > 0 ? ` + ${customTpls.length} Template Saya` : ''}: batik Nusantara, botani/tanaman, bunga, cat air, mozaik, mihrab, mandala, peringkat &amp; lainnya.</p>
           </div>
           <button type="button" id="btn-cpro-new-blank" class="btn btn-primary">${uiIcon('plus', 15)} <span>Buat Baru</span></button>
         </div>
 
         <div class="cpro-filter-bar">
           <div class="cpro-cat-pills">
-            ${CERTIFICATE_CATEGORIES.map(cat => `
+            <button type="button" class="cpro-cat-pill ${activeCategory === 'Semua' ? 'is-active' : ''}" data-cpro-cat="Semua">Semua</button>
+            <button type="button" class="cpro-cat-pill cpro-cat-fav ${activeCategory === '__favorites__' ? 'is-active' : ''}" data-cpro-cat="__favorites__">♥ Favorit${favCount > 0 ? ` (${favCount})` : ''}</button>
+            ${customTpls.length > 0 ? `<button type="button" class="cpro-cat-pill cpro-cat-custom ${activeCategory === '__custom__' ? 'is-active' : ''}" data-cpro-cat="__custom__">★ Template Saya (${customTpls.length})</button>` : ''}
+            ${CERTIFICATE_CATEGORIES.filter(c => c !== 'Semua').map(cat => `
               <button type="button" class="cpro-cat-pill ${cat === activeCategory ? 'is-active' : ''}" data-cpro-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>
             `).join('')}
           </div>
@@ -3011,26 +4594,56 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           </select>
         </div>
 
-        <!-- 4-COLUMN LIVE THUMBNAIL GRID -->
-        <div class="cpro-template-grid">
-          ${list.map(t => `
-            <article class="cpro-tpl-card" data-cpro-open-preview="${t.id}">
-              <div class="cpro-tpl-thumb-wrap">
-                <canvas class="cpro-tpl-thumb-canvas" data-thumb-tpl="${t.id}"></canvas>
-                <div class="cpro-tpl-hover-overlay">
-                  <span class="cpro-tpl-hover-pill">${uiIcon('eye', 14)} Preview Template</span>
+        ${visibleList.length === 0 ? `
+          <div class="cpro-empty-box">
+            ${activeCategory === '__favorites__'
+              ? 'Belum ada template favorit. Klik ikon <strong>♡</strong> di kartu template atau tombol <strong>Simpan ke Favorit</strong> pada layar Preview.'
+              : 'Tidak ada template yang cocok dengan pencarian atau filter saat ini.'}
+          </div>
+        ` : `
+          <!-- 4-COLUMN LIVE THUMBNAIL GRID -->
+          <div class="cpro-template-grid">
+            ${visibleList.map(t => {
+              const isFav = favorites.has(t.id);
+              return `
+              <article class="cpro-tpl-card" data-cpro-open-preview="${escapeHtml(t.id)}">
+                <div class="cpro-tpl-thumb-wrap">
+                  <canvas class="cpro-tpl-thumb-canvas" data-thumb-tpl="${escapeHtml(t.id)}"></canvas>
+                  <button type="button" class="cpro-tpl-fav-btn ${isFav ? 'is-fav' : ''}" data-cpro-fav-toggle="${escapeHtml(t.id)}" title="${isFav ? 'Hapus dari Favorit' : 'Simpan ke Favorit'}" aria-label="Favorit">${isFav ? '♥' : '♡'}</button>
+                  <div class="cpro-tpl-hover-overlay">
+                    <span class="cpro-tpl-hover-pill">${uiIcon('eye', 14)} Preview Template</span>
+                  </div>
                 </div>
-              </div>
-              <div class="cpro-tpl-card-foot">
-                <div style="min-width:0;">
-                  <strong title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</strong>
-                  <small style="display:block;font-size:10.5px;color:#64748b;">${escapeHtml(t.category)}</small>
+                <div class="cpro-tpl-card-foot">
+                  <div style="min-width:0;">
+                    <strong title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</strong>
+                    <small style="display:block;font-size:10.5px;color:#64748b;">${escapeHtml(t.category)}</small>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                    <span class="cpro-tpl-badge ${['Unggulan', 'VIP', 'Premium', 'Artistik', 'Estetik', 'Pribadi'].includes(t.badge) ? 'is-gold' : ''}">${escapeHtml(t.badge || t.category)}</span>
+                    ${t.isCustomTemplate ? `<button type="button" class="cpro-tpl-del-btn" data-cpro-del-custom="${escapeHtml(t.id)}" title="Hapus Template Pribadi" aria-label="Hapus Template">×</button>` : ''}
+                  </div>
                 </div>
-                <span class="cpro-tpl-badge ${['Unggulan', 'VIP', 'Premium'].includes(t.badge) ? 'is-gold' : ''}">${escapeHtml(t.badge || t.category)}</span>
+              </article>
+            `;
+            }).join('')}
+          </div>
+        `}
+
+        ${totalMatches > 24 ? `
+          <div class="cpro-load-more-bar">
+            <div class="cpro-load-meta">Menampilkan <strong>${visibleList.length}</strong> dari <strong>${totalMatches}</strong> template</div>
+            <div class="cpro-load-progress"><span style="width:${shownPct}%"></span></div>
+            ${remainingCount > 0 ? `
+              <div class="cpro-load-actions">
+                <button type="button" id="btn-cpro-load-more" class="btn btn-primary btn-sm">Tampilkan Lebih Banyak (+${Math.min(24, remainingCount)})</button>
+                <button type="button" id="btn-cpro-load-all" class="btn btn-secondary btn-sm">Tampilkan Semua (${totalMatches})</button>
               </div>
-            </article>
-          `).join('')}
-        </div>
+            ` : `
+              <div class="cpro-load-meta" style="color:#16a34a;font-weight:600;">✓ Semua ${totalMatches} template ditampilkan</div>
+            `}
+          </div>
+        ` : ''}
       </div>
     `;
 
@@ -3048,8 +4661,10 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       for (const cv of chunk) {
         if (!cv.isConnected) continue;
         const tid = cv.dataset.thumbTpl;
-        const tpl = getCertificateTemplateById(tid);
-        const tCfg = buildConfigFromTemplate(createDefaultCertificateConfig(school, 1), tpl, { applySampleCopy: true });
+        const tpl = resolveTemplateEntryById(tid);
+        const tCfg = tpl?.isCustomTemplate && tpl?.config
+          ? { ...createDefaultCertificateConfig(school, 1), ...tpl.config, showQr: false }
+          : buildConfigFromTemplate(createDefaultCertificateConfig(school, 1), tpl, { applySampleCopy: true });
         void renderCertificateToCanvas(cv, tCfg, {
           recipientName: tpl.sampleRecipient || 'Budi Santoso',
           roleBadge: tpl.sampleRole || 'PESERTA TERBAIK'
@@ -3076,12 +4691,42 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     host.querySelectorAll('[data-cpro-cat]').forEach(btn => {
       btn.addEventListener('click', () => {
         activeCategory = btn.dataset.cproCat;
+        galleryLimit = 24;
         renderGalleryScreen(host);
       });
     });
     host.querySelector('#cpro-sort-select')?.addEventListener('change', (e) => {
       sortMode = e.target.value;
       renderGalleryScreen(host);
+    });
+    host.querySelector('#btn-cpro-load-more')?.addEventListener('click', () => {
+      galleryLimit += 24;
+      renderGalleryScreen(host);
+    });
+    host.querySelector('#btn-cpro-load-all')?.addEventListener('click', () => {
+      galleryLimit = totalMatches;
+      renderGalleryScreen(host);
+    });
+    host.querySelectorAll('[data-cpro-fav-toggle]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tid = btn.dataset.cproFavToggle;
+        if (favorites.has(tid)) favorites.delete(tid); else favorites.add(tid);
+        saveFavorites(favorites);
+        renderGalleryScreen(host);
+      });
+    });
+    host.querySelectorAll('[data-cpro-del-custom]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tid = btn.dataset.cproDelCustom;
+        const remaining = loadCustomTemplates().filter(t => t.id !== tid);
+        saveCustomTemplates(remaining);
+        if (favorites.has(tid)) { favorites.delete(tid); saveFavorites(favorites); }
+        if (activeCategory === '__custom__' && remaining.length === 0) activeCategory = 'Semua';
+        renderGalleryScreen(host);
+        showToast('Template pribadi dihapus.', 'info');
+      });
     });
     host.querySelectorAll('[data-cpro-open-preview]').forEach(card => {
       card.addEventListener('click', () => {
@@ -3097,9 +4742,35 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   // SCREEN 2: PREVIEW SERTIFIKAT (IMAGE 2)
   // =========================================================================
   const renderPreviewScreen = (host) => {
-    const tpl = getCertificateTemplateById(previewTemplateId);
+    const allTemplates = getAllTemplatesCombined();
+    const tpl = resolveTemplateEntryById(previewTemplateId);
     const isFav = favorites.has(tpl.id);
     const school = getActiveUnitSchool();
+
+    // Daftar navigasi mengikuti filter galeri aktif (fallback ke semua template jika di luar filter)
+    const q = searchQuery.trim().toLowerCase();
+    let navList = allTemplates.filter(t => {
+      let catOk = true;
+      if (activeCategory === '__favorites__') catOk = favorites.has(t.id);
+      else if (activeCategory === '__custom__') catOk = Boolean(t.isCustomTemplate);
+      else if (activeCategory !== 'Semua') catOk = t.category === activeCategory;
+      const qOk = !q || `${t.name} ${t.category} ${t.description}`.toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+    if (sortMode === 'az') navList = [...navList].sort((a, b) => a.name.localeCompare(b.name));
+    if (!navList.some(t => t.id === tpl.id)) navList = [...allTemplates];
+    const navIdx = Math.max(0, navList.findIndex(t => t.id === tpl.id));
+    const prevTpl = navList.length > 1 ? navList[(navIdx - 1 + navList.length) % navList.length] : null;
+    const nextTpl = navList.length > 1 ? navList[(navIdx + 1) % navList.length] : null;
+
+    const goToTemplateByOffset = (offset) => {
+      if (navList.length <= 1) return;
+      const target = navList[(navIdx + offset + navList.length) % navList.length];
+      if (!target) return;
+      previewTemplateId = target.id;
+      previewZoom = 100;
+      renderPreviewScreen(host);
+    };
 
     host.innerHTML = `
       <div class="cpro-preview-page">
@@ -3117,21 +4788,32 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         <div class="cpro-page-title-row">
           <div>
             <h2>Preview Sertifikat</h2>
-            <p>Pastikan desain sudah sesuai sebelum digunakan untuk sertifikat satuan atau massal Excel.</p>
+            <p>Gunakan panah kiri/kanan (atau keyboard ← / →) untuk menjelajahi ${navList.length} template sebelum digunakan.</p>
           </div>
         </div>
 
         <div class="cpro-preview-grid">
           <!-- LARGE PREVIEW CARD -->
           <div class="cpro-preview-main-card">
-            <div class="cpro-preview-canvas-box" id="cpro-prev-canvas-box">
-              <canvas id="cpro-prev-large-canvas" class="cpro-prev-large-canvas" style="transform: scale(${previewZoom / 100});"></canvas>
+            <div class="cpro-preview-stage-wrap">
+              ${prevTpl ? `<button type="button" id="btn-cpro-prev-slide-l" class="cpro-prev-nav-arrow is-prev" title="Template Sebelumnya: ${escapeHtml(prevTpl.name)} (←)" aria-label="Template Sebelumnya">${uiIcon('chevronLeft', 22)}</button>` : ''}
+              <div class="cpro-preview-canvas-box" id="cpro-prev-canvas-box">
+                <canvas id="cpro-prev-large-canvas" class="cpro-prev-large-canvas" style="transform: scale(${previewZoom / 100});"></canvas>
+              </div>
+              ${nextTpl ? `<button type="button" id="btn-cpro-prev-slide-r" class="cpro-prev-nav-arrow is-next" title="Template Berikutnya: ${escapeHtml(nextTpl.name)} (→)" aria-label="Template Berikutnya">${uiIcon('chevronRight', 22)}</button>` : ''}
             </div>
             <div class="cpro-preview-zoom-bar">
+              ${navList.length > 1 ? `
+                <div class="cpro-zoom-pill cpro-tpl-nav-pill">
+                  <button type="button" id="btn-cpro-prev-tpl-prev" class="btn btn-xs btn-secondary" title="Sebelumnya: ${escapeHtml(prevTpl?.name || '')}" aria-label="Template Sebelumnya">${uiIcon('chevronLeft', 14)}</button>
+                  <span class="cpro-prev-counter" title="${escapeHtml(activeCategory === 'Semua' ? 'Semua Template' : `Kategori: ${activeCategory}`)}">${navIdx + 1} / ${navList.length}</span>
+                  <button type="button" id="btn-cpro-prev-tpl-next" class="btn btn-xs btn-secondary" title="Berikutnya: ${escapeHtml(nextTpl?.name || '')}" aria-label="Template Berikutnya">${uiIcon('chevronRight', 14)}</button>
+                </div>
+              ` : ''}
               <div class="cpro-zoom-pill">
-                <button type="button" id="btn-cpro-prev-zout" class="btn btn-xs btn-secondary">−</button>
+                <button type="button" id="btn-cpro-prev-zout" class="btn btn-xs btn-secondary" aria-label="Perkecil">−</button>
                 <span id="cpro-prev-zlbl">${previewZoom}%</span>
-                <button type="button" id="btn-cpro-prev-zin" class="btn btn-xs btn-secondary">+</button>
+                <button type="button" id="btn-cpro-prev-zin" class="btn btn-xs btn-secondary" aria-label="Perbesar">+</button>
               </div>
               <button type="button" id="btn-cpro-prev-fs" class="btn btn-xs btn-secondary">${uiIcon('maximize', 13)} Lihat Fullscreen</button>
             </div>
@@ -3176,12 +4858,34 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       </div>
     `;
 
-    const previewCfg = buildConfigFromTemplate(createDefaultCertificateConfig(school, nextSeq), tpl, { applySampleCopy: true });
+    const previewCfg = tpl?.isCustomTemplate && tpl?.config
+      ? { ...createDefaultCertificateConfig(school, nextSeq), ...tpl.config, showQr: false }
+      : buildConfigFromTemplate(createDefaultCertificateConfig(school, nextSeq), tpl, { applySampleCopy: true });
     const sampleItem = { recipientName: tpl.sampleRecipient || 'Budi Santoso', roleBadge: tpl.sampleRole || 'JUARA I' };
     void renderCertificateToCanvas(host.querySelector('#cpro-prev-large-canvas'), previewCfg, sampleItem, school, { interactive: false });
     void renderCertificateToCanvas(host.querySelector('#cpro-info-mini-canvas'), previewCfg, sampleItem, school, { interactive: false, renderScale: 0.25 });
 
     host.querySelector('#btn-cpro-prev-back')?.addEventListener('click', () => { activeScreen = 'gallery'; renderApp(); });
+    host.querySelector('#btn-cpro-prev-slide-l')?.addEventListener('click', () => goToTemplateByOffset(-1));
+    host.querySelector('#btn-cpro-prev-slide-r')?.addEventListener('click', () => goToTemplateByOffset(1));
+    host.querySelector('#btn-cpro-prev-tpl-prev')?.addEventListener('click', () => goToTemplateByOffset(-1));
+    host.querySelector('#btn-cpro-prev-tpl-next')?.addEventListener('click', () => goToTemplateByOffset(1));
+
+    // Navigasi keyboard ← / → saat di layar Preview
+    if (container._cproPrevKeyHandler) {
+      document.removeEventListener('keydown', container._cproPrevKeyHandler);
+    }
+    const prevKeyHandler = (e) => {
+      if (!container.isConnected || activeScreen !== 'preview') return;
+      const tag = e.target?.tagName || '';
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || e.target?.isContentEditable) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goToTemplateByOffset(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); goToTemplateByOffset(1); }
+      else if (e.key === 'Escape') { activeScreen = 'gallery'; renderApp(); }
+    };
+    container._cproPrevKeyHandler = prevKeyHandler;
+    document.addEventListener('keydown', prevKeyHandler);
+
     const prevBox = host.querySelector('#cpro-prev-canvas-box');
     const prevCanvas = host.querySelector('#cpro-prev-large-canvas');
     const applyPrevZoom = (pct) => {
@@ -3227,6 +4931,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   const renderEditorScreen = (host) => {
     const tpl = getCertificateTemplateById(config.templateId);
     const selectableSigners = getSelectableSignerRoles(store.getState().authUser, store.getState().authPermissions);
+    const batchPreviewItems = batchRows.length > 0 ? resolveItemsForOutput(getActiveUnitSchool()) : [];
+    const longestBatchInfo = findLongestBatchParticipantIndex(batchPreviewItems);
+    const activeBatchItem = batchPreviewItems[Math.max(0, Math.min(batchPreviewIdx, Math.max(0, batchPreviewItems.length - 1)))] || null;
     let lastHitBoxes = [];
     let interactionMode = 'none'; // 'none' | 'drag' | 'resize' | 'rotate' | 'marquee' | 'pan' | 'crop-move' | 'crop-resize' | 'vec-anchor' | 'vec-handle' | 'freedraw' | 'pen-handle'
     let resizeCorner = 'se';
@@ -3259,9 +4966,16 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
             <div class="cpro-panel-scroll ${leftTab === 'elements' ? '' : 'hidden'}" data-lpanel="elements">
               <div class="cpro-el-btn-list">
                 <button type="button" class="cpro-el-tool-btn" id="tool-add-text"><span class="cpro-tool-ico">T</span> <span>Teks Bebas</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="headerFoundation"><span class="cpro-tool-ico">${uiIcon('building', 15)}</span> <span>Nama Yayasan</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="headerSchool"><span class="cpro-tool-ico">${uiIcon('school', 15)}</span> <span>Nama Sekolah</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="headerAddress"><span class="cpro-tool-ico">${uiIcon('mapPin', 15)}</span> <span>Alamat Sekolah</span></button>
                 <button type="button" class="cpro-el-tool-btn" data-select-el="recipientName"><span class="cpro-tool-ico">${uiIcon('user', 15)}</span> <span>Nama Penerima</span></button>
                 <button type="button" class="cpro-el-tool-btn" data-select-el="logoLeft"><span class="cpro-tool-ico">${uiIcon('image', 15)}</span> <span>Logo Sekolah</span></button>
-                <button type="button" class="cpro-el-tool-btn" data-select-el="signatureBlock"><span class="cpro-tool-ico">${uiIcon('penTool', 15)}</span> <span>Tanda Tangan</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="sigDate"><span class="cpro-tool-ico">${uiIcon('calendar', 15)}</span> <span>Tanggal TTD</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="sigTitle"><span class="cpro-tool-ico">${uiIcon('briefcase', 15)}</span> <span>Jabatan Pejabat</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="sigImage"><span class="cpro-tool-ico">${uiIcon('penTool', 15)}</span> <span>Gambar TTD</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="sigName"><span class="cpro-tool-ico">${uiIcon('userCheck', 15)}</span> <span>Nama Pejabat</span></button>
+                <button type="button" class="cpro-el-tool-btn" data-select-el="sigNip"><span class="cpro-tool-ico">${uiIcon('hash', 15)}</span> <span>NIP Pejabat</span></button>
                 <button type="button" class="cpro-el-tool-btn" data-select-el="nomor"><span class="cpro-tool-ico">${uiIcon('hash', 15)}</span> <span>Nomor Sertifikat</span></button>
                 <button type="button" class="cpro-el-tool-btn" data-select-el="qrBlock"><span class="cpro-tool-ico">${uiIcon('qrCode', 15)}</span> <span>Cap Legal QR Asli</span></button>
                 <label class="cpro-el-tool-btn" style="cursor:pointer;">
@@ -3299,16 +5013,21 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               </div>
             </div>
 
-            <!-- TAB ASET: 20 PIALA, MEDALI, PITA, ORNAMEN & IKON SIAP PAKAI -->
+            <!-- TAB ASET / ELEMEN ALA CANVA (55 ELEMEN VEKTOR SIAP PAKAI) -->
             <div class="cpro-panel-scroll ${leftTab === 'assets' ? '' : 'hidden'}" data-lpanel="assets">
-              <div class="cpro-sub-label">${uiIcon('award', 13)} Aset Sertifikat (Klik Pasang)</div>
+              <div class="cpro-sub-label">${uiIcon('award', 13)} Elemen Desain (${CERTIFICATE_ASSET_LIBRARY.length} Aset)</div>
+              <input type="search" id="cpro-asset-search" class="form-control" style="margin:6px 0;font-size:11.5px;height:30px;" placeholder="Cari elemen (pita, sudut, garis, emas)..." value="${escapeHtml(assetSearchQuery)}">
               <div class="cpro-asset-cats" id="cpro-asset-cats">
                 ${CERTIFICATE_ASSET_CATEGORIES.map(c => `
                   <button type="button" class="cpro-asset-cat-pill ${c === assetCategory ? 'is-active' : ''}" data-asset-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>
                 `).join('')}
               </div>
               <div class="cpro-asset-grid" id="cpro-asset-grid">
-                ${CERTIFICATE_ASSET_LIBRARY.filter(a => assetCategory === 'Semua' || a.category === assetCategory).map(a => `
+                ${CERTIFICATE_ASSET_LIBRARY.filter(a => {
+                  const catOk = assetCategory === 'Semua' || a.category === assetCategory;
+                  const q = assetSearchQuery.trim().toLowerCase();
+                  return catOk && (!q || `${a.name} ${a.category}`.toLowerCase().includes(q));
+                }).map(a => `
                   <button type="button" class="cpro-asset-card" data-add-asset="${escapeHtml(a.id)}" title="Pasang ${escapeHtml(a.name)} ke kanvas">
                     <img src="${escapeHtml(a.src)}" alt="${escapeHtml(a.name)}" loading="lazy">
                     <span>${escapeHtml(a.name)}</span>
@@ -3526,8 +5245,34 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                   <label class="cert-field"><span>Kolom Predikat / Juara</span><select id="cpro-map-role" class="form-control"></select></label>
                   <label class="cert-field"><span>Kolom Kelas / Asal</span><select id="cpro-map-extra" class="form-control"></select></label>
                   <label class="cert-field"><span>Kolom Nomor (Opsional)</span><select id="cpro-map-nomor" class="form-control"></select></label>
-                  <button type="button" id="btn-cpro-clear-batch" class="btn btn-xs btn-secondary" style="margin-top:4px;">Kosongkan Data Massal</button>
                 </div>
+
+                <label class="cpro-autofit-toggle" title="Otomatis mengecilkan ukuran huruf nama peserta yang sangat panjang agar tidak keluar bingkai saat cetak massal">
+                  <input type="checkbox" id="cpro-chk-autofit" ${config.autoFitLongName !== false ? 'checked' : ''}>
+                  <span>Auto-fit nama panjang (anti kepotong)</span>
+                </label>
+
+                <div style="display:flex;gap:5px;margin-top:6px;">
+                  <button type="button" id="btn-cpro-add-batch-row" class="btn btn-xs btn-secondary" style="flex:1;">${uiIcon('plus', 12)} Tambah 1 Peserta</button>
+                  ${batchRows.length > 0 ? `<button type="button" id="btn-cpro-clear-batch" class="btn btn-xs btn-secondary" title="Kosongkan Data Massal">Reset</button>` : ''}
+                </div>
+
+                ${batchRows.length > 0 ? `
+                  <div class="cpro-batch-pro-card">
+                    <div class="cpro-batch-pro-head">
+                      <span><strong>${batchRows.length} Peserta</strong> siap ekspor</span>
+                      <button type="button" id="btn-cpro-jump-longest-left" class="cpro-link-btn" title="Cek tata letak peserta dengan nama terpanjang: ${escapeHtml(longestBatchInfo.recipientName)}">
+                        Cek Terpanjang (${longestBatchInfo.length} huruf)
+                      </button>
+                    </div>
+                    <div class="cpro-batch-pro-grid">
+                      <button type="button" id="btn-cpro-quick-zip-pdf" class="btn btn-xs btn-primary" title="Unduh ZIP berisi 1 file PDF per peserta + rekap CSV">${uiIcon('packageZip', 12)} ZIP PDF</button>
+                      <button type="button" id="btn-cpro-quick-zip-png" class="btn btn-xs btn-secondary" title="Unduh ZIP berisi 1 file PNG HD per peserta + rekap CSV">${uiIcon('packageZip', 12)} ZIP PNG</button>
+                      <button type="button" id="btn-cpro-quick-zip-jpg" class="btn btn-xs btn-secondary" title="Unduh ZIP berisi 1 file JPG ringan per peserta + rekap CSV">${uiIcon('packageZip', 12)} ZIP JPG</button>
+                      <button type="button" id="btn-cpro-quick-recap-xlsx" class="btn btn-xs btn-secondary" title="Export rekap Excel (.xlsx) berisi nomor sertifikat, link QR, & pesan WhatsApp">${uiIcon('fileSpreadsheet', 12)} Rekap .xlsx</button>
+                    </div>
+                  </div>
+                ` : ''}
               </div>
             </div>
 
@@ -3541,13 +5286,23 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                     <option value="smp" ${config.unitId === 'smp' ? 'selected' : ''}>SMP IT Al-Hawari</option>
                   </select>
                 </label>
-                <label class="cert-field">
-                  <span>Ukuran Kertas</span>
-                  <select id="cpro-set-paper" class="form-control">
-                    <option value="a4" ${config.paperSize === 'a4' ? 'selected' : ''}>A4 Landscape</option>
-                    <option value="f4" ${config.paperSize === 'f4' ? 'selected' : ''}>F4 Landscape</option>
-                  </select>
-                </label>
+                <div class="cert-row-2">
+                  <label class="cert-field">
+                    <span>Ukuran Kertas</span>
+                    <select id="cpro-set-paper" class="form-control">
+                      <option value="a4" ${config.paperSize === 'a4' ? 'selected' : ''}>A4 (297×210 mm)</option>
+                      <option value="f4" ${config.paperSize === 'f4' ? 'selected' : ''}>F4 / Folio (330×215 mm)</option>
+                      <option value="a5" ${config.paperSize === 'a5' ? 'selected' : ''}>A5 (210×148 mm)</option>
+                    </select>
+                  </label>
+                  <label class="cert-field">
+                    <span>Orientasi</span>
+                    <select id="cpro-set-orient" class="form-control">
+                      <option value="landscape" ${config.orientation !== 'portrait' ? 'selected' : ''}>Landscape</option>
+                      <option value="portrait" ${config.orientation === 'portrait' ? 'selected' : ''}>Portrait</option>
+                    </select>
+                  </label>
+                </div>
                 <label class="cert-field">
                   <span>Penanda Tangan</span>
                   <select id="cpro-set-signer" class="form-control">
@@ -3563,6 +5318,44 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                   <label><input type="checkbox" id="cpro-chk-logo" ${config.showSchoolLogo !== false ? 'checked' : ''}> Dual Logo</label>
                   <label><input type="checkbox" id="cpro-chk-sig" ${config.showSignatureImage !== false ? 'checked' : ''}> TTD</label>
                   <label><input type="checkbox" id="cpro-chk-qr" ${config.showQr === true ? 'checked' : ''}> Cap Legal QR</label>
+                </div>
+
+                <!-- HALAMAN BELAKANG (2 SISI — TRANSKRIP NILAI / MATERI / JP) -->
+                <div class="cpro-bp-card">
+                  <label class="cpro-bp-toggle">
+                    <input type="checkbox" id="cpro-bp-enabled" ${config.backPage?.enabled ? 'checked' : ''}>
+                    <span><strong>Halaman 2 (Belakang)</strong> · Transkrip Nilai</span>
+                  </label>
+                  <div id="cpro-bp-editor" class="${config.backPage?.enabled ? '' : 'hidden'}" style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+                    <div style="display:flex;gap:4px;">
+                      <button type="button" id="btn-cpro-bp-view-front" class="btn btn-xs ${activeCertSide === 'front' ? 'btn-primary' : 'btn-secondary'}" style="flex:1;">Hal 1 (Depan)</button>
+                      <button type="button" id="btn-cpro-bp-view-back" class="btn btn-xs ${activeCertSide === 'back' ? 'btn-primary' : 'btn-secondary'}" style="flex:1;">Hal 2 (Belakang)</button>
+                    </div>
+                    <label class="cert-field"><span>Judul Transkrip</span><input type="text" id="cpro-bp-title" class="form-control" value="${escapeHtml(config.backPage?.title || 'TRANSKRIP NILAI & MATERI KEGIATAN')}"></label>
+                    <label class="cert-field"><span>Subjudul</span><input type="text" id="cpro-bp-sub" class="form-control" value="${escapeHtml(config.backPage?.subtitle || '')}"></label>
+                    <div class="cert-toggles">
+                      <label><input type="checkbox" id="cpro-bp-sum" ${config.backPage?.showSummaryRow !== false ? 'checked' : ''}> Total &amp; Rata-rata</label>
+                      <label><input type="checkbox" id="cpro-bp-sig" ${config.backPage?.showSignature !== false ? 'checked' : ''}> TTD Belakang</label>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <span style="font-size:11px;font-weight:700;color:#334155;">Daftar Materi &amp; Nilai (${(config.backPage?.rows || []).length})</span>
+                      <button type="button" id="btn-cpro-bp-add-row" class="btn btn-xs btn-secondary">${uiIcon('plus', 11)} Baris</button>
+                    </div>
+                    <div id="cpro-bp-rows-list" class="cpro-bp-rows-list">
+                      ${(config.backPage?.rows || []).map((r, idx) => `
+                        <div class="cpro-bp-row-item" data-bp-row="${idx}">
+                          <input type="text" class="form-control cpro-bp-inp-mat" data-bp-field="materi" value="${escapeHtml(r.materi || '')}" placeholder="Nama materi / kompetensi...">
+                          <div class="cpro-bp-row-sub">
+                            <input type="text" class="form-control" data-bp-field="jp" value="${escapeHtml(r.jp || '')}" placeholder="JP" title="Jam Pelajaran">
+                            <input type="text" class="form-control" data-bp-field="nilai" value="${escapeHtml(r.nilai || '')}" placeholder="Nilai" title="Nilai Angka">
+                            <input type="text" class="form-control" data-bp-field="predikat" value="${escapeHtml(r.predikat || '')}" placeholder="Predikat" title="Predikat">
+                            <button type="button" class="cpro-bp-del-row" data-bp-del="${idx}" title="Hapus baris">×</button>
+                          </div>
+                        </div>
+                      `).join('')}
+                    </div>
+                    <label class="cert-field"><span>Catatan Kaki</span><input type="text" id="cpro-bp-notes" class="form-control" value="${escapeHtml(config.backPage?.notes || '')}"></label>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3599,15 +5392,24 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               </div>
               <span class="cpro-tb-sep" role="separator"></span>
 
-              <!-- Grid, Ruler & Snapping -->
+              <!-- Grid, Ruler, Safe Margin & Snapping -->
               <div class="cpro-st-group">
                 <button type="button" id="btn-ed-grid" class="cpro-tb-btn ${showGrid ? 'is-active' : ''}" title="Tampilkan / Sembunyikan Grid" aria-label="Toggle Grid">${uiIcon('grid', 17)}</button>
                 <button type="button" id="btn-ed-ruler" class="cpro-tb-btn ${showRuler ? 'is-active' : ''}" title="Tampilkan / Sembunyikan Penggaris (Ruler)" aria-label="Toggle Penggaris">${uiIcon('ruler', 17)}</button>
+                <button type="button" id="btn-ed-safe-margin" class="cpro-tb-btn ${showSafeMargin ? 'is-active' : ''}" title="Panduan Area Aman Cetak (Bleed / Safe Margin)" aria-label="Toggle Area Aman Cetak">${uiIcon('borders', 17)}</button>
                 <button type="button" id="btn-ed-snap-grid" class="cpro-tb-btn ${snapToGrid ? 'is-active' : ''}" title="Snap to Grid" aria-label="Snap ke Grid">${uiIcon('magnet', 17)}</button>
                 <button type="button" id="btn-ed-snap-obj" class="cpro-tb-btn ${snapToObject ? 'is-active' : ''}" title="Snap to Object" aria-label="Snap ke Objek">${uiIcon('magnetObj', 17)}</button>
                 <button type="button" id="btn-ed-smart-guides" class="cpro-tb-btn ${smartGuidesEnabled ? 'is-active' : ''}" title="Smart Guides (Garis Bantu Otomatis)" aria-label="Smart Guides">${uiIcon('smartGuides', 17)}</button>
               </div>
               <span class="cpro-tb-sep" role="separator"></span>
+
+              ${config.backPage?.enabled ? `
+                <div class="cpro-page-switcher" id="cpro-page-switcher" role="tablist" aria-label="Pilih Sisi Sertifikat">
+                  <button type="button" class="cpro-pg-btn ${activeCertSide === 'front' ? 'is-active' : ''}" data-cpro-side="front" title="Edit Halaman 1 (Depan)">Hal 1</button>
+                  <button type="button" class="cpro-pg-btn ${activeCertSide === 'back' ? 'is-active' : ''}" data-cpro-side="back" title="Pratinjau Halaman 2 (Transkrip Belakang)">Hal 2</button>
+                </div>
+                <span class="cpro-tb-sep" role="separator"></span>
+              ` : ''}
 
               <!-- Alignment & Distribution -->
               <div class="cpro-st-group">
@@ -3683,8 +5485,64 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
             <!-- CUSTOM CANVAS RIGHT-CLICK CONTEXT MENU (ICON-ONLY, SCOPED TO CANVAS ONLY) -->
             <div id="cpro-ctx-menu" class="cpro-ctx-menu hidden" role="menu" aria-label="Menu Konteks Kanvas CertiPro"></div>
 
+            <!-- PREFLIGHT PRA-CETAK MODAL OVERLAY -->
+            <div id="cpro-preflight-pop" class="cpro-preflight-pop hidden" role="dialog" aria-label="Audit Pra-Cetak CertiPro">
+              <div class="cpro-preflight-head">
+                <strong>${uiIcon('fileCheck', 15)} Audit Pra-Cetak (Preflight)</strong>
+                <button type="button" id="btn-cpro-pf-close" class="cpro-dock-btn" aria-label="Tutup">${uiIcon('x', 13)}</button>
+              </div>
+              <div id="cpro-preflight-body" class="cpro-preflight-body"></div>
+              <div class="cpro-preflight-foot">
+                <button type="button" id="btn-cpro-pf-safe" class="btn btn-xs btn-secondary">${uiIcon('borders', 12)} Toggle Safe Margin</button>
+                <button type="button" id="btn-cpro-pf-pdf" class="btn btn-xs btn-primary">${uiIcon('filePdf', 12)} Lanjut Unduh PDF</button>
+              </div>
+            </div>
+
+            <!-- INLINE QUICK-EDIT BAR FOR ACTIVE BATCH PARTICIPANT -->
+            <div id="cpro-batch-edit-pop" class="cpro-batch-edit-pop hidden" aria-label="Edit Cepat Peserta Massal">
+              <div class="cpro-batch-edit-grid">
+                <label class="cert-field"><span>Nama Peserta</span><input type="text" id="cpro-qedit-name" class="form-control" placeholder="Nama lengkap..."></label>
+                <label class="cert-field"><span>Predikat / Peran</span><input type="text" id="cpro-qedit-role" class="form-control" placeholder="JUARA I / PESERTA..."></label>
+                <label class="cert-field"><span>Kelas / Asal</span><input type="text" id="cpro-qedit-extra" class="form-control" placeholder="XI TKJ 1..."></label>
+                <label class="cert-field"><span>Nomor Sertifikat (Opsional)</span><input type="text" id="cpro-qedit-nomor" class="form-control" placeholder="Kosongkan untuk nomor otomatis..."></label>
+              </div>
+              <div class="cpro-batch-edit-actions">
+                <button type="button" id="btn-cpro-qedit-del" class="btn btn-xs btn-secondary cpro-danger-text" title="Hapus peserta ini dari daftar massal">${uiIcon('trash', 12)} Hapus Baris</button>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" id="btn-cpro-qedit-cancel" class="btn btn-xs btn-secondary">Batal</button>
+                  <button type="button" id="btn-cpro-qedit-save" class="btn btn-xs btn-primary">${uiIcon('check', 12)} Simpan Perubahan</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- BOTTOM PARTICIPANT PREVIEW & NAVIGATION DOCK (BATCH MODE) -->
+            <div id="cpro-batch-dock" class="cpro-batch-dock ${batchRows.length > 0 ? '' : 'hidden'}" aria-label="Navigasi Preview Peserta Massal">
+              <div class="cpro-dock-nav">
+                <button type="button" id="btn-cpro-dock-prev" class="cpro-dock-btn" title="Peserta Sebelumnya" aria-label="Peserta Sebelumnya">${uiIcon('chevronLeft', 14)}</button>
+                <span id="cpro-dock-counter" class="cpro-dock-counter">${batchPreviewIdx + 1} / ${Math.max(1, batchRows.length)}</span>
+                <button type="button" id="btn-cpro-dock-next" class="cpro-dock-btn" title="Peserta Berikutnya" aria-label="Peserta Berikutnya">${uiIcon('chevronRight', 14)}</button>
+              </div>
+              <div class="cpro-dock-info">
+                <strong id="cpro-dock-name" title="${escapeHtml(activeBatchItem?.recipientName || '')}">${escapeHtml(activeBatchItem?.recipientName || '-')}</strong>
+                <span id="cpro-dock-meta">${escapeHtml([activeBatchItem?.roleBadge, activeBatchItem?.nomorSertifikat].filter(Boolean).join(' · '))}</span>
+                <span id="cpro-dock-autofit" class="cpro-autofit-badge hidden" title="Ukuran font nama otomatis diperkecil agar muat rapi di dalam bingkai"></span>
+              </div>
+              <div class="cpro-dock-tools">
+                <input type="search" id="cpro-dock-jump" class="cpro-dock-jump" list="cpro-dock-datalist" placeholder="Cari nama / #no..." title="Ketik nama atau nomor urut peserta lalu tekan Enter">
+                <datalist id="cpro-dock-datalist">
+                  ${batchPreviewItems.slice(0, 300).map((it, idx) => `<option value="${idx + 1}. ${escapeHtml(it.recipientName)}"></option>`).join('')}
+                </datalist>
+                <button type="button" id="btn-cpro-dock-longest" class="cpro-dock-chip" title="Lompat ke peserta dengan nama terpanjang (${escapeHtml(longestBatchInfo.recipientName)})">${uiIcon('expandText', 13)} <span>Terpanjang</span></button>
+                <button type="button" id="btn-cpro-dock-edit" class="cpro-dock-chip" title="Edit cepat data peserta ini tanpa upload ulang Excel">${uiIcon('edit', 13)} <span>Edit</span></button>
+                <button type="button" id="btn-cpro-dock-wa" class="cpro-dock-chip" title="Salin pesan WhatsApp + link verifikasi QR untuk peserta ini">${uiIcon('copy', 13)} <span>Salin WA</span></button>
+              </div>
+            </div>
+
             <div id="cpro-progress-wrap" class="cert-progress-wrap hidden">
-              <div class="cert-progress-text" id="cpro-progress-text">Memproses...</div>
+              <div class="cert-progress-head">
+                <div class="cert-progress-text" id="cpro-progress-text">Memproses...</div>
+                <button type="button" id="btn-cpro-prog-cancel" class="btn btn-xs btn-secondary hidden">Batal</button>
+              </div>
               <div class="cert-progress-track"><div class="cert-progress-fill" id="cpro-progress-fill" style="width:0%"></div></div>
             </div>
           </section>
@@ -3699,6 +5557,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               <button type="button" class="cpro-ptab ${rightTab === 'text' ? 'is-active' : ''}" data-rtab="text">Konten</button>
               <button type="button" class="cpro-ptab ${rightTab === 'style' ? 'is-active' : ''}" data-rtab="style">Gaya</button>
               <button type="button" class="cpro-ptab ${rightTab === 'position' ? 'is-active' : ''}" data-rtab="position">Posisi</button>
+              <button type="button" class="cpro-ptab ${rightTab === 'layers' ? 'is-active' : ''}" data-rtab="layers" title="Daftar Susunan Layer">Layer</button>
             </div>
 
             <!-- TAB KONTEN / TEKS / GAMBAR / SHAPE / VECTOR -->
@@ -3761,6 +5620,24 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                   <label class="cert-field"><span>Radius (px)</span><input type="number" id="rp-img-rad" class="form-control" min="0" max="200" value="0"></label>
                   <label class="cert-field"><span>Shadow (px)</span><input type="number" id="rp-img-shd" class="form-control" min="0" max="60" value="0"></label>
                 </div>
+                <div class="cpro-sub-label" style="margin-top:4px;">Ubah Warna / Nuansa Elemen</div>
+                <div class="cpro-tint-row">
+                  <button type="button" class="cpro-tint-dot" data-img-tint="0,100,100" title="Warna Asli" style="background:linear-gradient(135deg,#cbd5e1,#64748b);">↺</button>
+                  <button type="button" class="cpro-tint-dot" data-img-tint="38,140,105" title="Nuansa Emas" style="background:#eab308;"></button>
+                  <button type="button" class="cpro-tint-dot" data-img-tint="130,130,96" title="Nuansa Zamrud" style="background:#059669;"></button>
+                  <button type="button" class="cpro-tint-dot" data-img-tint="335,145,92" title="Nuansa Marun / Rubi" style="background:#be123c;"></button>
+                  <button type="button" class="cpro-tint-dot" data-img-tint="210,135,98" title="Nuansa Biru Royal" style="background:#1d4ed8;"></button>
+                  <button type="button" class="cpro-tint-dot" data-img-tint="265,130,98" title="Nuansa Ungu" style="background:#7c3aed;"></button>
+                  <button type="button" class="cpro-tint-dot" data-img-tint="0,0,42" title="Nuansa Hitam Elegan" style="background:#18181b;"></button>
+                </div>
+                <label class="cpro-range-field">
+                  <div><span>Geser Warna (Hue)</span><span id="rp-img-hue-lbl">0°</span></div>
+                  <input type="range" id="rp-img-hue" min="0" max="360" step="2" value="0">
+                </label>
+                <div class="cert-row-2">
+                  <label class="cert-field"><span>Saturasi (%)</span><input type="number" id="rp-img-sat" class="form-control" min="0" max="250" step="5" value="100"></label>
+                  <label class="cert-field"><span>Kecerahan (%)</span><input type="number" id="rp-img-bri" class="form-control" min="30" max="180" step="5" value="100"></label>
+                </div>
               </div>
 
               <!-- SHAPE & VECTOR PATH CONTROLS (shown when shape or vector path selected) -->
@@ -3806,12 +5683,29 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               </label>
 
               <div id="rp-typo-wrap" style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
-                <label class="cert-field">
-                  <span>Font</span>
+                <div class="cert-field">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span>Font &amp; Preview</span>
+                    <label class="cpro-font-upload-btn" title="Unggah file font lokal (.ttf, .otf, .woff2, .woff)">
+                      ${uiIcon('upload', 11)} <span>Upload Font</span>
+                      <input type="file" id="rp-font-upload-inp" accept=".ttf,.otf,.woff2,.woff" class="hidden">
+                    </label>
+                  </div>
                   <select id="rp-font" class="form-control">
-                    ${CERTIFICATE_FONTS.map(f => `<option value='${escapeHtml(f.family)}'>${escapeHtml(f.label)}</option>`).join('')}
+                    ${getAllCertificateFonts().map(f => `<option value='${escapeHtml(f.family)}' style='font-family:${escapeHtml(f.family)};'>${escapeHtml(f.label)}</option>`).join('')}
                   </select>
-                </label>
+                  <div id="rp-font-preview-sample" class="cpro-font-preview-sample">Ahmad Fauzi · Piagam 2026</div>
+                  ${loadCustomFontsList().length > 0 ? `
+                    <div class="cpro-custom-fonts-chips" id="rp-custom-fonts-chips">
+                      ${loadCustomFontsList().map(cf => `
+                        <span class="cpro-font-chip">
+                          <span style='font-family:"${escapeHtml(cf.familyName)}", serif;'>${escapeHtml(cf.label)}</span>
+                          <button type="button" data-del-cfont="${escapeHtml(cf.id)}" title="Hapus font kustom">×</button>
+                        </span>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                </div>
 
                 <div class="cert-field">
                   <span>Ukuran Font / Elemen</span>
@@ -3917,6 +5811,16 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                 </label>
                 <button type="button" id="rp-reset-pos" class="btn btn-sm btn-secondary cpro-full-btn" style="margin-top:6px;">Reset Semua Posisi Standar</button>
               </div>
+            </div>
+
+            <!-- TAB LAYER VISUAL (ALA CANVA / FIGMA) -->
+            <div class="cpro-panel-scroll ${rightTab === 'layers' ? '' : 'hidden'}" data-rpanel="layers">
+              <div class="cpro-layers-head-tools">
+                <input type="search" id="rp-layer-search" class="form-control" style="height:28px;font-size:11.5px;" placeholder="Cari layer..." value="${escapeHtml(layerSearchQuery)}">
+                <button type="button" id="btn-rp-layers-show-all" class="btn btn-xs btn-secondary hidden" title="Tampilkan semua elemen tersembunyi">Tampilkan</button>
+              </div>
+              <div class="cpro-layers-hint">Seret baris atau klik ↑↓ untuk ubah urutan. Klik 2× nama untuk ubah label.</div>
+              <div id="rp-layer-list" class="cpro-layer-list" role="list" aria-label="Daftar Layer Kanvas"></div>
             </div>
           </aside>
         </div>
@@ -4059,12 +5963,12 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       if (!cur) return;
 
       const isImage = Boolean(cur.src);
-      const isBoxOnly = ['logoLeft', 'logoRight', 'qrBlock'].includes(cur.id) || isImage;
+      const isBoxOnly = ['logoLeft', 'logoRight', 'sigImage', 'qrBlock'].includes(cur.id) || isImage;
       const isShape = Boolean(cur.kind && String(cur.id).startsWith('shape_'));
       const isVectorPath = Boolean(cur.isVectorPath || String(cur.id).startsWith('path_'));
       const cfgKey = CONFIG_KEY_BY_EL_ID[cur.id];
       const isCustomTxt = Boolean(cur.isCustomText || String(cur.id).startsWith('custom_'));
-      const isTextLike = Boolean(cfgKey || isCustomTxt || cur.id === 'headerOrg' || cur.id === 'signatureBlock');
+      const isTextLike = Boolean(cfgKey || isCustomTxt);
 
       // Rename field
       const nameWrap = host.querySelector('#rp-rename-wrap');
@@ -4102,6 +6006,15 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           if (radEl) radEl.value = Number(norm.borderRadius) || 0;
           const shdEl = host.querySelector('#rp-img-shd');
           if (shdEl) shdEl.value = Number(norm.shadowBlur) || 0;
+          const hueEl = host.querySelector('#rp-img-hue');
+          const hueLbl = host.querySelector('#rp-img-hue-lbl');
+          const satEl = host.querySelector('#rp-img-sat');
+          const briEl = host.querySelector('#rp-img-bri');
+          const hVal = Number(cur.hueRotate) || 0;
+          if (hueEl) hueEl.value = hVal;
+          if (hueLbl) hueLbl.textContent = `${hVal}°`;
+          if (satEl) satEl.value = Number.isFinite(Number(cur.saturate)) ? Number(cur.saturate) : 100;
+          if (briEl) briEl.value = Number.isFinite(Number(cur.brightness)) ? Number(cur.brightness) : 100;
           // Upscaling quality warning (>1.5x native image resolution)
           const warnEl = host.querySelector('#rp-img-quality-warn');
           if (warnEl) {
@@ -4155,6 +6068,12 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
 
       const fontEl = host.querySelector('#rp-font');
       if (fontEl && cur.fontFamily) fontEl.value = cur.fontFamily;
+      const fontPreview = host.querySelector('#rp-font-preview-sample');
+      if (fontPreview) {
+        fontPreview.style.fontFamily = cur.fontFamily || config.fontFamily || 'serif';
+        fontPreview.style.fontWeight = cur.bold ? '700' : '400';
+        fontPreview.style.fontStyle = cur.italic ? 'italic' : 'normal';
+      }
       const sizeEl = host.querySelector('#rp-size-val');
       if (sizeEl) sizeEl.value = isShape ? (cur.wPx || 280) : (isBoxOnly ? (cur.sizePx || 104) : (cur.fontSize || 24));
       const colEl = host.querySelector('#rp-color');
@@ -4198,6 +6117,221 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       if (visEl) visEl.checked = cur.visible !== false;
       const lockChk = host.querySelector('#rp-locked');
       if (lockChk) lockChk.checked = Boolean(cur.locked);
+
+      renderLayersPanel();
+    };
+
+    const layerKindIcon = (kind) => {
+      if (kind === 'image') return uiIcon('image', 13);
+      if (kind === 'shape') return uiIcon('shapes', 13);
+      if (kind === 'path') return uiIcon('spline', 13);
+      if (kind === 'logo') return uiIcon('award', 13);
+      if (kind === 'signature') return uiIcon('signature', 13);
+      if (kind === 'qr') return uiIcon('qrCode', 13);
+      return uiIcon('doc', 13);
+    };
+
+    const renderLayersPanel = () => {
+      const listEl = host.querySelector('#rp-layer-list');
+      if (!listEl) return;
+      const allLayers = getVisualLayerList(config);
+      const hiddenCount = allLayers.filter(l => !l.visible && l.id !== 'qrBlock').length;
+      const showAllBtn = host.querySelector('#btn-rp-layers-show-all');
+      if (showAllBtn) {
+        showAllBtn.classList.toggle('hidden', hiddenCount === 0);
+        showAllBtn.textContent = `Tampil (${hiddenCount})`;
+      }
+      const q = layerSearchQuery.trim().toLowerCase();
+      const filtered = q ? allLayers.filter(l => `${l.label} ${l.kind} ${l.id}`.toLowerCase().includes(q)) : allLayers;
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="cpro-layer-empty">Tidak ada layer yang cocok.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((l, idx) => {
+        const isSel = selectedIds.has(l.id) || selectedId === l.id;
+        return `
+          <div class="cpro-layer-row ${isSel ? 'is-selected' : ''} ${!l.visible ? 'is-hidden-layer' : ''} ${l.locked ? 'is-locked-layer' : ''}"
+               draggable="true" data-layer-id="${escapeHtml(l.id)}" role="listitem">
+            <span class="cpro-layer-ico" title="${escapeHtml(l.kind)}">${layerKindIcon(l.kind)}</span>
+            <span class="cpro-layer-name" data-layer-rename="${escapeHtml(l.id)}" title="${escapeHtml(l.label)} (Klik 2× untuk ganti nama)">${escapeHtml(l.label)}</span>
+            ${l.groupId ? `<span class="cpro-layer-grp" title="Objek dalam Grup">G</span>` : ''}
+            <div class="cpro-layer-acts">
+              <button type="button" class="cpro-layer-btn" data-layer-up="${escapeHtml(l.id)}" ${idx === 0 ? 'disabled' : ''} title="Naik 1 Layer (Maju)" aria-label="Naik 1 Layer">${uiIcon('chevronUp', 12)}</button>
+              <button type="button" class="cpro-layer-btn" data-layer-down="${escapeHtml(l.id)}" ${idx === filtered.length - 1 ? 'disabled' : ''} title="Turun 1 Layer (Mundur)" aria-label="Turun 1 Layer">${uiIcon('chevronDown', 12)}</button>
+              <button type="button" class="cpro-layer-btn ${!l.visible ? 'is-flagged' : ''}" data-layer-vis="${escapeHtml(l.id)}" title="${l.visible ? 'Sembunyikan' : 'Tampilkan'}" aria-label="Tampilkan atau Sembunyikan">${uiIcon(l.visible ? 'eye' : 'eyeOff', 12)}</button>
+              <button type="button" class="cpro-layer-btn ${l.locked ? 'is-flagged' : ''}" data-layer-lock="${escapeHtml(l.id)}" title="${l.locked ? 'Buka Kunci' : 'Kunci Objek'}" aria-label="Kunci atau Buka Kunci">${uiIcon(l.locked ? 'lock' : 'unlock', 12)}</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      let draggingLayerId = null;
+      listEl.querySelectorAll('.cpro-layer-row').forEach(row => {
+        const lid = row.dataset.layerId;
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('button, input')) return;
+          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+            toggleElementInSelection(lid);
+          } else {
+            setSingleSelection(lid);
+          }
+          syncRightInspector();
+          void redrawEditor();
+        });
+        row.addEventListener('dragstart', (e) => {
+          draggingLayerId = lid;
+          row.classList.add('is-dragging');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', lid);
+          }
+        });
+        row.addEventListener('dragend', () => {
+          draggingLayerId = null;
+          listEl.querySelectorAll('.cpro-layer-row').forEach(r => r.classList.remove('is-dragging', 'is-drag-over'));
+        });
+        row.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          if (draggingLayerId && draggingLayerId !== lid) row.classList.add('is-drag-over');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('is-drag-over'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          row.classList.remove('is-drag-over');
+          const srcId = draggingLayerId || e.dataTransfer?.getData('text/plain');
+          if (!srcId || srcId === lid) return;
+          pushUndo();
+          moveLayerInVisualOrder(config, srcId, lid);
+          persistConfig();
+          syncRightInspector();
+          void redrawEditor();
+        });
+      });
+
+      // Double-click inline rename pada nama layer
+      listEl.querySelectorAll('[data-layer-rename]').forEach(span => {
+        span.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          const lid = span.dataset.layerRename;
+          const ref = getElementRefById(lid);
+          if (!ref) return;
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.className = 'cpro-layer-rename-inp';
+          inp.value = String(ref.label || lid);
+          span.replaceWith(inp);
+          inp.focus();
+          inp.select();
+          const commit = () => {
+            const nextVal = inp.value.trim();
+            if (nextVal && nextVal !== ref.label) {
+              pushUndo();
+              renameCanvasObject(config, lid, nextVal);
+              persistConfig();
+            }
+            syncRightInspector();
+          };
+          inp.addEventListener('blur', commit);
+          inp.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter') { ev.preventDefault(); inp.blur(); }
+            else if (ev.key === 'Escape') { ev.preventDefault(); syncRightInspector(); }
+          });
+        });
+      });
+
+      listEl.querySelectorAll('[data-layer-up]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          pushUndo();
+          reorderLayers(config, [btn.dataset.layerUp], 'forward');
+          persistConfig(); syncRightInspector(); void redrawEditor();
+        });
+      });
+      listEl.querySelectorAll('[data-layer-down]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          pushUndo();
+          reorderLayers(config, [btn.dataset.layerDown], 'backward');
+          persistConfig(); syncRightInspector(); void redrawEditor();
+        });
+      });
+      listEl.querySelectorAll('[data-layer-vis]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const lid = btn.dataset.layerVis;
+          const ref = getElementRefById(lid);
+          if (!ref) return;
+          pushUndo();
+          if (lid === 'qrBlock') {
+            if (config.showQr !== true) {
+              void authorizeCapLegalOnlyAction().then(() => { syncRightInspector(); void redrawEditor(); });
+              return;
+            }
+            setObjectsVisible(config, [lid], ref.visible === false);
+          } else {
+            setObjectsVisible(config, [lid], ref.visible === false);
+          }
+          persistConfig(); syncRightInspector(); void redrawEditor();
+        });
+      });
+      listEl.querySelectorAll('[data-layer-lock]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const lid = btn.dataset.layerLock;
+          const ref = getElementRefById(lid);
+          if (!ref) return;
+          pushUndo();
+          setObjectsLocked(config, [lid], !ref.locked);
+          persistConfig(); syncRightInspector(); void redrawEditor();
+        });
+      });
+    };
+
+    host.querySelector('#rp-layer-search')?.addEventListener('input', (e) => {
+      layerSearchQuery = e.target.value;
+      renderLayersPanel();
+    });
+    host.querySelector('#btn-rp-layers-show-all')?.addEventListener('click', () => {
+      pushUndo();
+      const hiddenIds = getVisualLayerList(config).filter(l => !l.visible && l.id !== 'qrBlock').map(l => l.id);
+      setObjectsVisible(config, hiddenIds, true);
+      persistConfig(); syncRightInspector(); void redrawEditor();
+      showToast(`${hiddenIds.length} elemen tersembunyi ditampilkan kembali.`, 'info');
+    });
+
+    const syncBatchDockUi = (item, autoFitInfo = null) => {
+      if (batchRows.length === 0) return;
+      const total = batchRows.length;
+      const idx = Math.max(0, Math.min(batchPreviewIdx, total - 1));
+      const bl = host.querySelector('#cpro-batch-lbl');
+      if (bl) bl.textContent = `${idx + 1}/${total}`;
+      const dc = host.querySelector('#cpro-dock-counter');
+      if (dc) dc.textContent = `${idx + 1} / ${total}`;
+      const dn = host.querySelector('#cpro-dock-name');
+      if (dn) {
+        dn.textContent = item?.recipientName || '-';
+        dn.title = item?.recipientName || '';
+      }
+      const dm = host.querySelector('#cpro-dock-meta');
+      if (dm) dm.textContent = [item?.roleBadge, item?.nomorSertifikat].filter(Boolean).join(' · ');
+      const prevBtn = host.querySelector('#btn-cpro-dock-prev');
+      const nextBtn = host.querySelector('#btn-cpro-dock-next');
+      if (prevBtn) prevBtn.disabled = idx <= 0;
+      if (nextBtn) nextBtn.disabled = idx >= total - 1;
+      const afEl = host.querySelector('#cpro-dock-autofit');
+      if (afEl) {
+        if (autoFitInfo?.fitted) {
+          afEl.textContent = `Auto-fit ${autoFitInfo.fontSize}px`;
+          afEl.classList.remove('hidden');
+        } else {
+          afEl.classList.add('hidden');
+        }
+      }
+      const testScanBtn = container.querySelector('#act-cpro-test-scan');
+      if (testScanBtn && item?.verification?.verificationId) {
+        testScanBtn.dataset.vid = item.verification.verificationId;
+      }
     };
 
     const redrawEditor = async () => {
@@ -4205,19 +6339,31 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       const item = getCurrentItem();
       const school = getActiveUnitSchool();
       if (seq !== renderSeq) return;
-      lastHitBoxes = await renderCertificateToCanvas(canvas, config, item, school, {
-        interactive: true,
-        previewMode: canvasPreviewMode,
-        selectedId,
-        selectedIds,
-        showGrid: showGrid && !canvasPreviewMode,
-        smartGuides: activeSmartGuides,
-        marqueeRect,
-        cropState,
-        vectorEditState,
-        draftPath
-      });
-      positionFloatPill();
+      if (activeCertSide === 'back' && config.backPage?.enabled) {
+        lastHitBoxes = await renderCertificateBackPageToCanvas(canvas, config, item, school, {
+          interactive: true,
+          previewMode: canvasPreviewMode,
+          showSafeMargin
+        });
+        host.querySelector('#cpro-float-pill')?.classList.add('hidden');
+      } else {
+        activeCertSide = 'front';
+        lastHitBoxes = await renderCertificateToCanvas(canvas, config, item, school, {
+          interactive: true,
+          previewMode: canvasPreviewMode,
+          selectedId,
+          selectedIds,
+          showGrid: showGrid && !canvasPreviewMode,
+          showSafeMargin,
+          smartGuides: activeSmartGuides,
+          marqueeRect,
+          cropState,
+          vectorEditState,
+          draftPath
+        });
+        positionFloatPill();
+      }
+      syncBatchDockUi(item, lastHitBoxes?.autoFitInfo || null);
     };
 
     const mutateSelected = (fn, recordUndo = true) => {
@@ -4300,6 +6446,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     bindTopClick('#btn-cpro-ed-back', () => { activeScreen = 'gallery'; renderApp(); });
     bindTopClick('#btn-cpro-ed-preview', () => { previewTemplateId = config.templateId; activeScreen = 'preview'; renderApp(); });
     bindTopClick('#btn-cpro-save-proj', saveCurrentProject);
+    bindTopClick('#btn-cpro-save-tpl', () => {
+      saveConfigAsCustomTemplate(config, `${config.title || 'Sertifikat'} Pribadi`);
+    });
     bindTopClick('#btn-cpro-dl-toggle', (e) => {
       e.stopPropagation();
       dlMenu?.classList.toggle('hidden');
@@ -4312,7 +6461,14 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       };
     }
     bindTopClick('#act-cpro-dl-png', async () => { dlMenu?.classList.add('hidden'); await exportPngAction(); });
+    bindTopClick('#act-cpro-dl-jpg', async () => { dlMenu?.classList.add('hidden'); await exportJpgAction(); });
     bindTopClick('#act-cpro-dl-pdf', async () => { dlMenu?.classList.add('hidden'); await exportPdfAction(); });
+    bindTopClick('#act-cpro-dl-zip-pdf', async () => { dlMenu?.classList.add('hidden'); await exportBatchZipAction('pdf'); });
+    bindTopClick('#act-cpro-dl-zip-png', async () => { dlMenu?.classList.add('hidden'); await exportBatchZipAction('png'); });
+    bindTopClick('#act-cpro-dl-zip-jpg', async () => { dlMenu?.classList.add('hidden'); await exportBatchZipAction('jpg'); });
+    bindTopClick('#act-cpro-dl-recap-xlsx', async () => { dlMenu?.classList.add('hidden'); await exportBatchRecapAction('xlsx'); });
+    bindTopClick('#act-cpro-dl-recap-csv', async () => { dlMenu?.classList.add('hidden'); await exportBatchRecapAction('csv'); });
+    bindTopClick('#act-cpro-dl-json', () => { dlMenu?.classList.add('hidden'); exportCurrentProjectJson(); });
     bindTopClick('#act-cpro-print', async () => { dlMenu?.classList.add('hidden'); await printCertificatesAction(); });
     bindTopClick('#act-cpro-test-scan', (e) => {
       dlMenu?.classList.add('hidden');
@@ -4324,6 +6480,54 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       if (!vid) { showToast('Belum ada Cap Legal QR yang diterbitkan.', 'warning'); return; }
       window.open(`${window.location.origin}/?v=${encodeURIComponent(vid)}`, '_blank', 'noopener');
     });
+    bindTopClick('#btn-cpro-preflight', async () => {
+      const pfPop = host.querySelector('#cpro-preflight-pop');
+      const pfBody = host.querySelector('#cpro-preflight-body');
+      if (!pfPop || !pfBody) return;
+      // Pastikan hitBoxes halaman depan segar
+      const school = getActiveUnitSchool();
+      const item = getCurrentItem();
+      const { W, H } = getDocDimensions(config);
+      let frontBoxes = lastHitBoxes;
+      if (activeCertSide === 'back') {
+        const off = document.createElement('canvas');
+        frontBoxes = await renderCertificateToCanvas(off, config, item, school, { interactive: false });
+      }
+      const res = runCertificatePreflightChecks(config, frontBoxes, W, H, {
+        item,
+        isBatch: batchRows.length > 0
+      });
+      const badgeCls = res.errorCount > 0 ? 'is-error' : (res.warnCount > 0 ? 'is-warn' : 'is-ok');
+      const badgeTxt = res.errorCount > 0
+        ? `${res.errorCount} Masalah Kritis · ${res.warnCount} Peringatan`
+        : (res.warnCount > 0 ? `${res.warnCount} Peringatan Pra-Cetak` : 'Semua Pemeriksaan Siap Cetak ✓');
+      pfBody.innerHTML = `
+        <div class="cpro-pf-summary ${badgeCls}">${escapeHtml(badgeTxt)}</div>
+        <div class="cpro-pf-meta">Kertas: <strong>${escapeHtml((config.paperSize || 'a4').toUpperCase())} ${config.orientation === 'portrait' ? 'Portrait' : 'Landscape'}</strong> · ${config.backPage?.enabled ? '2 Sisi (Depan + Belakang)' : '1 Sisi'}${batchRows.length > 0 ? ` · ${batchRows.length} Peserta` : ''}</div>
+        ${res.issues.length === 0 ? `<div class="cpro-pf-ok-msg">Tidak ditemukan kendala tata letak, placeholder, maupun resolusi gambar.</div>` : `
+          <div class="cpro-pf-list">
+            ${res.issues.map(iss => `
+              <div class="cpro-pf-item is-${iss.severity}">
+                <strong>${iss.severity === 'error' ? '✕' : (iss.severity === 'warn' ? '⚠' : 'ℹ')} ${escapeHtml(iss.title)}</strong>
+                <p>${escapeHtml(iss.detail)}</p>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      `;
+      pfPop.classList.remove('hidden');
+    });
+    host.querySelector('#btn-cpro-pf-close')?.addEventListener('click', () => host.querySelector('#cpro-preflight-pop')?.classList.add('hidden'));
+    host.querySelector('#btn-cpro-pf-safe')?.addEventListener('click', () => {
+      showSafeMargin = !showSafeMargin;
+      host.querySelector('#btn-ed-safe-margin')?.classList.toggle('is-active', showSafeMargin);
+      void redrawEditor();
+    });
+    host.querySelector('#btn-cpro-pf-pdf')?.addEventListener('click', async () => {
+      host.querySelector('#cpro-preflight-pop')?.classList.add('hidden');
+      await exportPdfAction();
+    });
+
     bindTopClick('#btn-cpro-finish-sahkan', async () => {
       const ok = await authorizeCapLegalOnlyAction();
       if (ok) {
@@ -4485,22 +6689,33 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       });
     };
     bindAssetCards();
+    const renderAssetGridFiltered = () => {
+      const grid = host.querySelector('#cpro-asset-grid');
+      if (!grid) return;
+      const q = assetSearchQuery.trim().toLowerCase();
+      const filtered = CERTIFICATE_ASSET_LIBRARY.filter(a => {
+        const catOk = assetCategory === 'Semua' || a.category === assetCategory;
+        return catOk && (!q || `${a.name} ${a.category}`.toLowerCase().includes(q));
+      });
+      grid.innerHTML = filtered.length === 0
+        ? `<div style="grid-column:1/-1;text-align:center;font-size:11.5px;color:#64748b;padding:18px 8px;">Elemen tidak ditemukan. Coba kata kunci lain (mis. pita, sudut, garis, emas).</div>`
+        : filtered.map(a => `
+            <button type="button" class="cpro-asset-card" data-add-asset="${escapeHtml(a.id)}" title="Pasang ${escapeHtml(a.name)} ke kanvas">
+              <img src="${escapeHtml(a.src)}" alt="${escapeHtml(a.name)}" loading="lazy">
+              <span>${escapeHtml(a.name)}</span>
+            </button>
+          `).join('');
+      bindAssetCards();
+    };
+    host.querySelector('#cpro-asset-search')?.addEventListener('input', (e) => {
+      assetSearchQuery = e.target.value;
+      renderAssetGridFiltered();
+    });
     host.querySelectorAll('[data-asset-cat]').forEach(btn => {
       btn.addEventListener('click', () => {
         assetCategory = btn.dataset.assetCat;
         host.querySelectorAll('[data-asset-cat]').forEach(b => b.classList.toggle('is-active', b === btn));
-        const grid = host.querySelector('#cpro-asset-grid');
-        if (grid) {
-          grid.innerHTML = CERTIFICATE_ASSET_LIBRARY
-            .filter(a => assetCategory === 'Semua' || a.category === assetCategory)
-            .map(a => `
-              <button type="button" class="cpro-asset-card" data-add-asset="${escapeHtml(a.id)}" title="Pasang ${escapeHtml(a.name)} ke kanvas">
-                <img src="${escapeHtml(a.src)}" alt="${escapeHtml(a.name)}" loading="lazy">
-                <span>${escapeHtml(a.name)}</span>
-              </button>
-            `).join('');
-          bindAssetCards();
-        }
+        renderAssetGridFiltered();
       });
     });
 
@@ -4754,7 +6969,11 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         config.bgPattern = bp.bgPattern;
         if (bp.textColor) {
           config.textColor = bp.textColor;
-          ['headerOrg', 'title', 'subtitle', 'preRole', 'roleBadge', 'bodyText', 'signatureBlock'].forEach(k => {
+          [
+            'headerFoundation', 'headerSchool', 'headerAddress',
+            'title', 'subtitle', 'preRole', 'roleBadge', 'bodyText',
+            'sigDate', 'sigTitle', 'sigName', 'sigNip'
+          ].forEach(k => {
             if (config.elements?.[k]) config.elements[k].color = bp.textColor;
           });
         }
@@ -4926,18 +7145,135 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     host.querySelector('#btn-cpro-clear-batch')?.addEventListener('click', () => {
       batchRows = []; batchHeaders = []; batchFileName = ''; batchRawBuffer = null;
       activeAuthorizedBatchItems = null;
+      batchPreviewIdx = 0;
       renderApp();
     });
+
+    host.querySelector('#cpro-chk-autofit')?.addEventListener('change', (e) => {
+      config.autoFitLongName = e.target.checked;
+      persistConfig();
+      void redrawEditor();
+    });
+
+    host.querySelector('#btn-cpro-add-batch-row')?.addEventListener('click', () => {
+      if (batchHeaders.length === 0) {
+        batchHeaders = ['Nama', 'Predikat', 'Kelas_Asal', 'Nomor_Sertifikat'];
+        batchMapping = { nameCol: 'Nama', roleCol: 'Predikat', extraCol: 'Kelas_Asal', nomorCol: 'Nomor_Sertifikat' };
+        batchFileName = 'Daftar_Manual.xlsx';
+      }
+      const newRow = {};
+      for (const h of batchHeaders) newRow[h] = '';
+      const nameKey = batchMapping.nameCol || batchHeaders[0];
+      const roleKey = batchMapping.roleCol || '';
+      newRow[nameKey] = `Peserta Baru ${batchRows.length + 1}`;
+      if (roleKey) newRow[roleKey] = config.roleBadge || 'PESERTA';
+      batchRows = [...batchRows, newRow];
+      batchPreviewIdx = batchRows.length - 1;
+      activeAuthorizedBatchItems = null;
+      config.showQr = false;
+      renderApp();
+      // Langsung buka bar edit cepat untuk mengisi nama peserta baru
+      setTimeout(() => {
+        container.querySelector('#btn-cpro-dock-edit')?.click();
+      }, 30);
+    });
+
+    const jumpToLongestParticipant = () => {
+      if (batchRows.length === 0) return;
+      const items = resolveItemsForOutput(getActiveUnitSchool());
+      const info = findLongestBatchParticipantIndex(items);
+      batchPreviewIdx = info.index;
+      void redrawEditor();
+      showToast(`Menampilkan peserta nama terpanjang (#${info.index + 1}: ${info.recipientName}, ${info.length} karakter).`, 'info');
+    };
+
+    host.querySelector('#btn-cpro-jump-longest-left')?.addEventListener('click', jumpToLongestParticipant);
+    host.querySelector('#btn-cpro-quick-zip-pdf')?.addEventListener('click', () => void exportBatchZipAction('pdf'));
+    host.querySelector('#btn-cpro-quick-zip-png')?.addEventListener('click', () => void exportBatchZipAction('png'));
+    host.querySelector('#btn-cpro-quick-zip-jpg')?.addEventListener('click', () => void exportBatchZipAction('jpg'));
+    host.querySelector('#btn-cpro-quick-recap-xlsx')?.addEventListener('click', () => void exportBatchRecapAction('xlsx'));
 
     // Left Panel: Settings
     host.querySelector('#cpro-set-unit')?.addEventListener('change', (e) => {
       config.unitId = e.target.value === 'smp' ? 'smp' : 'smk';
       const sc = getActiveUnitSchool();
+      config.foundationText = String(sc.foundation || 'YAYASAN NUNUK KARTINI AL-IRSYAD').toUpperCase();
+      config.schoolNameText = String(sc.schoolName || 'SMP & SMK IT AL-HAWARI').toUpperCase();
+      config.schoolAddressText = String(sc.address ? `${sc.address}, ${sc.city || ''}` : 'Garut, Jawa Barat');
+      config.signerTitle = config.signerRole === 'tata_usaha' ? sc.tuTitle : sc.principalTitle;
       config.signerName = config.signerRole === 'tata_usaha' ? sc.tuName : sc.principalName;
+      config.signerNip = config.signerRole === 'tata_usaha' ? (sc.tuNip || '-') : (sc.principalNip || '-');
       config.nomorSertifikat = formatCertificateNomor({ sequenceNumber: store.getNextOutgoingSequenceNumber?.() || 1, schoolProfile: sc });
       persistConfig(); renderEditorScreen(host);
     });
-    host.querySelector('#cpro-set-paper')?.addEventListener('change', (e) => { config.paperSize = e.target.value === 'f4' ? 'f4' : 'a4'; persistConfig(); void redrawEditor(); });
+    host.querySelector('#cpro-set-paper')?.addEventListener('change', (e) => {
+      const v = String(e.target.value || 'a4').toLowerCase();
+      config.paperSize = ['a4', 'f4', 'a5'].includes(v) ? v : 'a4';
+      persistConfig();
+      renderRulers();
+      void redrawEditor().then(() => applyEditorZoom(editorZoom));
+    });
+    host.querySelector('#cpro-set-orient')?.addEventListener('change', (e) => {
+      config.orientation = e.target.value === 'portrait' ? 'portrait' : 'landscape';
+      persistConfig();
+      renderRulers();
+      void redrawEditor().then(() => applyEditorZoom(100));
+    });
+
+    // Halaman Belakang (Transkrip Nilai / Materi / JP) Controls
+    const ensureBackPageCfg = () => {
+      if (!config.backPage || typeof config.backPage !== 'object') config.backPage = createDefaultBackPageConfig();
+      if (!Array.isArray(config.backPage.rows)) config.backPage.rows = [];
+      return config.backPage;
+    };
+    host.querySelector('#cpro-bp-enabled')?.addEventListener('change', (e) => {
+      const bp = ensureBackPageCfg();
+      bp.enabled = e.target.checked;
+      if (!bp.enabled) activeCertSide = 'front';
+      persistConfig();
+      renderEditorScreen(host);
+    });
+    host.querySelector('#btn-cpro-bp-view-front')?.addEventListener('click', () => { activeCertSide = 'front'; renderEditorScreen(host); });
+    host.querySelector('#btn-cpro-bp-view-back')?.addEventListener('click', () => { activeCertSide = 'back'; renderEditorScreen(host); });
+    host.querySelectorAll('[data-cpro-side]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeCertSide = btn.dataset.cproSide === 'back' ? 'back' : 'front';
+        renderEditorScreen(host);
+      });
+    });
+    host.querySelector('#cpro-bp-title')?.addEventListener('input', (e) => { ensureBackPageCfg().title = e.target.value; persistConfig(); if (activeCertSide === 'back') void redrawEditor(); });
+    host.querySelector('#cpro-bp-sub')?.addEventListener('input', (e) => { ensureBackPageCfg().subtitle = e.target.value; persistConfig(); if (activeCertSide === 'back') void redrawEditor(); });
+    host.querySelector('#cpro-bp-notes')?.addEventListener('input', (e) => { ensureBackPageCfg().notes = e.target.value; persistConfig(); if (activeCertSide === 'back') void redrawEditor(); });
+    host.querySelector('#cpro-bp-sum')?.addEventListener('change', (e) => { ensureBackPageCfg().showSummaryRow = e.target.checked; persistConfig(); if (activeCertSide === 'back') void redrawEditor(); });
+    host.querySelector('#cpro-bp-sig')?.addEventListener('change', (e) => { ensureBackPageCfg().showSignature = e.target.checked; persistConfig(); if (activeCertSide === 'back') void redrawEditor(); });
+    host.querySelector('#btn-cpro-bp-add-row')?.addEventListener('click', () => {
+      const bp = ensureBackPageCfg();
+      bp.rows.push({ materi: `Materi ${bp.rows.length + 1}`, jp: '4', nilai: '90', predikat: 'A (Sangat Baik)' });
+      persistConfig();
+      renderEditorScreen(host);
+    });
+    host.querySelectorAll('.cpro-bp-row-item').forEach(rowEl => {
+      const idx = Number(rowEl.dataset.bpRow);
+      rowEl.querySelectorAll('[data-bp-field]').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          const bp = ensureBackPageCfg();
+          if (bp.rows[idx]) {
+            bp.rows[idx][inp.dataset.bpField] = e.target.value;
+            persistConfig();
+            if (activeCertSide === 'back') void redrawEditor();
+          }
+        });
+      });
+    });
+    host.querySelectorAll('[data-bp-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.bpDel);
+        const bp = ensureBackPageCfg();
+        bp.rows = bp.rows.filter((_, i) => i !== idx);
+        persistConfig();
+        renderEditorScreen(host);
+      });
+    });
     host.querySelector('#cpro-set-signer')?.addEventListener('change', (e) => {
       config.signerRole = e.target.value;
       const sc = getActiveUnitSchool();
@@ -5003,9 +7339,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       rulerHEl.classList.toggle('hidden', !showRuler || canvasPreviewMode);
       rulerVEl.classList.toggle('hidden', !showRuler || canvasPreviewMode);
       if (!showRuler || canvasPreviewMode) return;
-      const isF4 = config.paperSize === 'f4';
-      const maxMmW = isF4 ? 330 : 297;
-      const maxMmH = isF4 ? 215 : 210;
+      const { mmW: maxMmW, mmH: maxMmH } = getDocDimensions(config);
       const step = editorZoom >= 140 ? 25 : 50;
       const hTicks = [];
       for (let m = 0; m <= maxMmW; m += step) hTicks.push(`<span>${m === maxMmW ? `${m}mm` : m}</span>`);
@@ -5104,6 +7438,11 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       e.currentTarget.classList.toggle('is-active', showRuler);
       renderRulers();
     });
+    host.querySelector('#btn-ed-safe-margin')?.addEventListener('click', (e) => {
+      showSafeMargin = !showSafeMargin;
+      e.currentTarget.classList.toggle('is-active', showSafeMargin);
+      void redrawEditor();
+    });
     host.querySelector('#btn-ed-snap-grid')?.addEventListener('click', (e) => {
       snapToGrid = !snapToGrid;
       e.currentTarget.classList.toggle('is-active', snapToGrid);
@@ -5170,11 +7509,168 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     }
     requestAnimationFrame(() => applyEditorZoom(editorZoom));
 
-    host.querySelector('#btn-cpro-bprev')?.addEventListener('click', () => {
-      if (batchPreviewIdx > 0) { batchPreviewIdx -= 1; const bl = host.querySelector('#cpro-batch-lbl'); if (bl) bl.textContent = `${batchPreviewIdx + 1}/${batchRows.length}`; void redrawEditor(); }
+    const navigateBatchBy = (delta) => {
+      if (batchRows.length === 0) return;
+      const next = Math.max(0, Math.min(batchRows.length - 1, batchPreviewIdx + delta));
+      if (next === batchPreviewIdx) return;
+      batchPreviewIdx = next;
+      host.querySelector('#cpro-batch-edit-pop')?.classList.add('hidden');
+      void redrawEditor();
+    };
+    host.querySelector('#btn-cpro-bprev')?.addEventListener('click', () => navigateBatchBy(-1));
+    host.querySelector('#btn-cpro-bnext')?.addEventListener('click', () => navigateBatchBy(1));
+    host.querySelector('#btn-cpro-dock-prev')?.addEventListener('click', () => navigateBatchBy(-1));
+    host.querySelector('#btn-cpro-dock-next')?.addEventListener('click', () => navigateBatchBy(1));
+    host.querySelector('#btn-cpro-dock-longest')?.addEventListener('click', jumpToLongestParticipant);
+
+    const dockJumpInput = host.querySelector('#cpro-dock-jump');
+    const performDockJump = () => {
+      const raw = String(dockJumpInput?.value || '').trim();
+      if (!raw || batchRows.length === 0) return;
+      const items = resolveItemsForOutput(getActiveUnitSchool());
+      // Cocokkan awalan angka "#12" atau "12." atau "12"
+      const numMatch = raw.match(/^#?(\d+)(?:\.\s*|$)/);
+      if (numMatch) {
+        const target = Math.max(1, Math.min(items.length, Number(numMatch[1]))) - 1;
+        batchPreviewIdx = target;
+        host.querySelector('#cpro-batch-edit-pop')?.classList.add('hidden');
+        void redrawEditor();
+        return;
+      }
+      const q = raw.toLowerCase();
+      const foundIdx = items.findIndex(it =>
+        String(it.recipientName || '').toLowerCase().includes(q)
+        || String(it.roleBadge || '').toLowerCase().includes(q)
+        || String(it.nomorSertifikat || '').toLowerCase().includes(q)
+      );
+      if (foundIdx >= 0) {
+        batchPreviewIdx = foundIdx;
+        host.querySelector('#cpro-batch-edit-pop')?.classList.add('hidden');
+        void redrawEditor();
+      } else {
+        showToast(`Peserta "${raw}" tidak ditemukan.`, 'warning');
+      }
+    };
+    dockJumpInput?.addEventListener('change', performDockJump);
+    dockJumpInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        performDockJump();
+      }
     });
-    host.querySelector('#btn-cpro-bnext')?.addEventListener('click', () => {
-      if (batchPreviewIdx < batchRows.length - 1) { batchPreviewIdx += 1; const bl = host.querySelector('#cpro-batch-lbl'); if (bl) bl.textContent = `${batchPreviewIdx + 1}/${batchRows.length}`; void redrawEditor(); }
+
+    // Quick-Edit 1 Baris Peserta langsung di atas dock
+    const qEditPop = host.querySelector('#cpro-batch-edit-pop');
+    const openQuickEditParticipant = () => {
+      if (batchRows.length === 0 || !qEditPop) return;
+      const row = batchRows[batchPreviewIdx] || {};
+      const curItem = getCurrentItem();
+      const nameInput = host.querySelector('#cpro-qedit-name');
+      const roleInput = host.querySelector('#cpro-qedit-role');
+      const extraInput = host.querySelector('#cpro-qedit-extra');
+      const nomorInput = host.querySelector('#cpro-qedit-nomor');
+      if (nameInput) nameInput.value = String((batchMapping.nameCol ? row[batchMapping.nameCol] : '') || curItem?.recipientName || '');
+      if (roleInput) roleInput.value = String((batchMapping.roleCol ? row[batchMapping.roleCol] : '') || curItem?.roleBadge || '');
+      if (extraInput) extraInput.value = String((batchMapping.extraCol ? row[batchMapping.extraCol] : '') || curItem?.extraInfo || '');
+      if (nomorInput) nomorInput.value = String((batchMapping.nomorCol ? row[batchMapping.nomorCol] : '') || '');
+      qEditPop.classList.remove('hidden');
+      nameInput?.focus();
+      nameInput?.select();
+    };
+    host.querySelector('#btn-cpro-dock-edit')?.addEventListener('click', () => {
+      if (!qEditPop) return;
+      if (qEditPop.classList.contains('hidden')) openQuickEditParticipant();
+      else qEditPop.classList.add('hidden');
+    });
+    host.querySelector('#btn-cpro-qedit-cancel')?.addEventListener('click', () => {
+      qEditPop?.classList.add('hidden');
+    });
+    host.querySelector('#btn-cpro-qedit-save')?.addEventListener('click', () => {
+      if (batchRows.length === 0) return;
+      const row = { ...(batchRows[batchPreviewIdx] || {}) };
+      const newName = String(host.querySelector('#cpro-qedit-name')?.value || '').trim();
+      const newRole = String(host.querySelector('#cpro-qedit-role')?.value || '').trim();
+      const newExtra = String(host.querySelector('#cpro-qedit-extra')?.value || '').trim();
+      const newNomor = String(host.querySelector('#cpro-qedit-nomor')?.value || '').trim();
+      if (!newName) {
+        showToast('Nama peserta tidak boleh kosong.', 'warning');
+        return;
+      }
+
+      if (!batchMapping.nameCol) {
+        batchMapping.nameCol = 'Nama';
+        if (!batchHeaders.includes('Nama')) batchHeaders = ['Nama', ...batchHeaders];
+      }
+      row[batchMapping.nameCol] = newName;
+
+      if (newRole) {
+        if (!batchMapping.roleCol) {
+          batchMapping.roleCol = 'Predikat';
+          if (!batchHeaders.includes('Predikat')) batchHeaders = [...batchHeaders, 'Predikat'];
+        }
+        row[batchMapping.roleCol] = newRole;
+      } else if (batchMapping.roleCol) {
+        row[batchMapping.roleCol] = '';
+      }
+
+      if (newExtra) {
+        if (!batchMapping.extraCol) {
+          batchMapping.extraCol = 'Kelas_Asal';
+          if (!batchHeaders.includes('Kelas_Asal')) batchHeaders = [...batchHeaders, 'Kelas_Asal'];
+        }
+        row[batchMapping.extraCol] = newExtra;
+      } else if (batchMapping.extraCol) {
+        row[batchMapping.extraCol] = '';
+      }
+
+      if (newNomor) {
+        if (!batchMapping.nomorCol) {
+          batchMapping.nomorCol = 'Nomor_Sertifikat';
+          if (!batchHeaders.includes('Nomor_Sertifikat')) batchHeaders = [...batchHeaders, 'Nomor_Sertifikat'];
+        }
+        row[batchMapping.nomorCol] = newNomor;
+      } else if (batchMapping.nomorCol) {
+        row[batchMapping.nomorCol] = '';
+      }
+
+      batchRows[batchPreviewIdx] = row;
+      const hadAuthorizedQr = Boolean(activeAuthorizedBatchItems && config.showQr === true);
+      activeAuthorizedBatchItems = null;
+      if (hadAuthorizedQr) config.showQr = false;
+
+      qEditPop?.classList.add('hidden');
+      renderApp();
+      showToast(
+        hadAuthorizedQr
+          ? `Data "${newName}" diperbarui. Klik "Sahkan QR" ulang agar Cap Legal QR sinkron dengan perubahan.`
+          : `Data peserta #${batchPreviewIdx + 1} ("${newName}") berhasil diperbarui.`,
+        'success'
+      );
+    });
+    host.querySelector('#btn-cpro-qedit-del')?.addEventListener('click', () => {
+      if (batchRows.length === 0) return;
+      const curItem = getCurrentItem();
+      batchRows = batchRows.filter((_, idx) => idx !== batchPreviewIdx);
+      batchPreviewIdx = Math.max(0, Math.min(batchPreviewIdx, Math.max(0, batchRows.length - 1)));
+      activeAuthorizedBatchItems = null;
+      if (batchRows.length === 0) {
+        batchHeaders = [];
+        batchFileName = '';
+        batchRawBuffer = null;
+      }
+      renderApp();
+      showToast(`Peserta "${curItem?.recipientName || ''}" dihapus dari daftar massal.`, 'info');
+    });
+
+    host.querySelector('#btn-cpro-dock-wa')?.addEventListener('click', async () => {
+      const item = getCurrentItem();
+      const msg = buildParticipantWhatsAppMessage(config, config.showQr === true ? item : { ...item, verification: null });
+      try {
+        await navigator.clipboard.writeText(msg);
+        showToast(`Pesan WhatsApp untuk "${item?.recipientName || 'Peserta'}" disalin ke clipboard.`, 'success');
+      } catch {
+        showToast('Clipboard diblokir browser. Gunakan Export Rekap Excel untuk menyalin pesan WA.', 'warning');
+      }
     });
 
     // =========================================================================
@@ -5667,6 +8163,15 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     host.querySelector('#rp-img-bc')?.addEventListener('input', (e) => mutateSelected(el => { el.borderColor = e.target.value; }, false));
     host.querySelector('#rp-img-rad')?.addEventListener('input', (e) => mutateSelected(el => { el.borderRadius = Math.max(0, Number(e.target.value) || 0); }, false));
     host.querySelector('#rp-img-shd')?.addEventListener('input', (e) => mutateSelected(el => { el.shadowBlur = Math.max(0, Number(e.target.value) || 0); }, false));
+    host.querySelector('#rp-img-hue')?.addEventListener('input', (e) => mutateSelected(el => { el.hueRotate = Number(e.target.value) || 0; }, false));
+    host.querySelector('#rp-img-sat')?.addEventListener('input', (e) => mutateSelected(el => { el.saturate = Math.max(0, Math.min(250, Number(e.target.value))); }, false));
+    host.querySelector('#rp-img-bri')?.addEventListener('input', (e) => mutateSelected(el => { el.brightness = Math.max(30, Math.min(180, Number(e.target.value))); }, false));
+    host.querySelectorAll('[data-img-tint]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const [h, s, b] = btn.dataset.imgTint.split(',').map(Number);
+        mutateSelected(el => { el.hueRotate = h; el.saturate = s; el.brightness = b; });
+      });
+    });
 
     // Shape & Vector Panel Controls
     host.querySelector('#rp-vec-edit-btn')?.addEventListener('click', () => {
@@ -5696,9 +8201,45 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       persistConfig(); void redrawEditor();
     });
     host.querySelector('#rp-font')?.addEventListener('change', (e) => mutateSelected(el => { el.fontFamily = e.target.value; }));
+    host.querySelector('#rp-font-upload-inp')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      if (f.size > 2.2 * 1024 * 1024) {
+        showToast('Ukuran font maksimal 2.2 MB agar tetap ringan disimpan.', 'warning');
+        e.target.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const dataUrl = String(reader.result || '');
+        const cleanBase = f.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9\s_-]+/g, '').trim() || 'CustomFont';
+        const familyName = `CertiCustom_${cleanBase.replace(/\s+/g, '_')}_${Date.now().toString(36).slice(-3)}`;
+        const entry = { id: `cfont-${Date.now()}`, label: cleanBase.slice(0, 26), familyName, dataUrl };
+        const ok = await registerCustomFontFace(entry);
+        if (!ok) {
+          showToast('File font tidak valid atau tidak didukung browser.', 'error');
+          return;
+        }
+        const curList = loadCustomFontsList();
+        saveCustomFontsList([entry, ...curList]);
+        mutateSelected(el => { el.fontFamily = `"${familyName}", serif`; });
+        renderEditorScreen(host);
+        showToast(`Font "${entry.label}" berhasil diunggah & diterapkan.`, 'success');
+      };
+      reader.readAsDataURL(f);
+      e.target.value = '';
+    });
+    host.querySelectorAll('[data-del-cfont]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.delCfont;
+        saveCustomFontsList(loadCustomFontsList().filter(f => f.id !== fid));
+        renderEditorScreen(host);
+        showToast('Font kustom dihapus.', 'info');
+      });
+    });
     const adjustSize = (delta) => mutateSelected(el => {
       if (el.kind) el.wPx = Math.max(24, Math.min(1600, (el.wPx || 260) + delta * 10));
-      else if (['logoLeft', 'logoRight', 'qrBlock'].includes(el.id) || el.src) el.sizePx = Math.max(40, Math.min(640, (el.sizePx || 104) + delta * 4));
+      else if (['logoLeft', 'logoRight', 'sigImage', 'qrBlock'].includes(el.id) || el.src) el.sizePx = Math.max(40, Math.min(640, (el.sizePx || 104) + delta * 4));
       else el.fontSize = Math.max(10, Math.min(180, (el.fontSize || 24) + delta));
     });
     host.querySelector('#rp-size-dec')?.addEventListener('click', () => adjustSize(-2));
@@ -5707,7 +8248,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       const v = Math.max(10, Math.min(1600, Number(e.target.value) || 24));
       mutateSelected(el => {
         if (el.kind) el.wPx = v;
-        else if (['logoLeft', 'logoRight', 'qrBlock'].includes(el.id) || el.src) el.sizePx = v;
+        else if (['logoLeft', 'logoRight', 'sigImage', 'qrBlock'].includes(el.id) || el.src) el.sizePx = v;
         else el.fontSize = Math.min(240, v);
       }, false);
     });
@@ -5744,7 +8285,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       const v = Math.max(16, Math.min(1850, Number(e.target.value) || 120));
       if (el.kind) el.wPx = v;
       else if (el.src) { el.wPx = v; el.sizePx = v; }
-      else if (['logoLeft', 'logoRight', 'qrBlock'].includes(el.id)) el.sizePx = v;
+      else if (['logoLeft', 'logoRight', 'sigImage', 'qrBlock'].includes(el.id)) el.sizePx = v;
     }, false));
     host.querySelector('#rp-dim-h')?.addEventListener('input', (e) => mutateSelected(el => {
       const v = Math.max(4, Math.min(1200, Number(e.target.value) || 80));
@@ -5978,7 +8519,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       }
 
       if (hit) {
-        const hitGroup = expandSelectionWithGroups(config, [hit.id]);
+        // Alt+Klik: pilih 1 elemen saja meskipun berada di dalam grup (tetap fleksibel tanpa ungroup)
+        const hitGroup = e.altKey ? [hit.id] : expandSelectionWithGroups(config, [hit.id]);
         if (isMultiModifier) {
           // Shift+Click or Ctrl+Click: multi-select add/toggle
           if (selectedIds.has(hit.id)) {
@@ -6205,7 +8747,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               ref.hPx = Math.round(Math.max(32, Math.min(1100, orig.hPx * scaleY)));
               ref.sizePx = Math.max(ref.wPx, ref.hPx);
             }
-          } else if (['logoLeft', 'logoRight', 'qrBlock'].includes(ref.id)) {
+          } else if (['logoLeft', 'logoRight', 'sigImage', 'qrBlock'].includes(ref.id)) {
             ref.sizePx = Math.round(Math.max(40, Math.min(480, orig.sizePx * uniScale)));
           } else {
             ref.fontSize = Math.round(Math.max(10, Math.min(180, orig.fontSize * uniScale)));
@@ -6372,11 +8914,16 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         return;
       }
 
-      // Double-click Text -> Inline Edit
+      // Double-click Text -> Inline Edit (bisa diedit langsung meski di dalam grup, kecuali dikunci)
       const cfgKey = CONFIG_KEY_BY_EL_ID[hit.id];
       const isCustom = Boolean(ref?.isCustomText || String(hit.id).startsWith('custom_'));
       if (!cfgKey && !isCustom) return;
+      if (ref?.locked) {
+        showToast('Elemen sedang terkunci — buka kunci terlebih dahulu untuk mengedit teks.', 'info');
+        return;
+      }
       setSingleSelection(hit.id);
+      syncRightInspector();
       const rect = canvas.getBoundingClientRect();
       const wrapRect = canvas.parentElement.getBoundingClientRect();
       inlineInput.style.left = `${(rect.left - wrapRect.left) + hit.x * (rect.width / canvas.width)}px`;
@@ -6504,27 +9051,39 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   };
 
   // =========================================================================
-  // SCREEN 4: PROYEK SAYA (DRAF TERSIMPAN)
+  // SCREEN 4: PROYEK SAYA (DRAF TERSIMPAN, DUPLIKAT, TEMPLATE & EXPORT/IMPORT JSON)
   // =========================================================================
   const renderProjectsScreen = (host) => {
     const projects = loadSavedProjects();
     host.innerHTML = `
       <div class="cpro-gallery-page">
         <div class="cpro-section-head">
-          <div><h2>Proyek Sertifikat Saya</h2><p>Draf desain sertifikat yang Anda simpan di perangkat ini.</p></div>
-          <button type="button" id="btn-cpro-proj-new" class="btn btn-primary">${uiIcon('plus', 15)} Buat Sertifikat Baru</button>
+          <div>
+            <h2>Proyek Sertifikat Saya (${projects.length})</h2>
+            <p>Draf desain tersimpan otomatis saat diedit. Bisa diduplikat, dijadikan Template Pribadi, atau di-export/import sebagai file <code>.json</code> antar perangkat.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <label class="btn btn-secondary" style="cursor:pointer;">
+              ${uiIcon('upload', 15)} <span>Import Proyek (.json)</span>
+              <input type="file" id="cpro-proj-import-file" accept=".json,application/json" class="hidden">
+            </label>
+            <button type="button" id="btn-cpro-proj-new" class="btn btn-primary">${uiIcon('plus', 15)} Buat Sertifikat Baru</button>
+          </div>
         </div>
-        ${projects.length === 0 ? `<div class="cpro-empty-box">Belum ada proyek sertifikat tersimpan. Buka Editor lalu klik <strong>Simpan Proyek</strong>.</div>` : `
+        ${projects.length === 0 ? `<div class="cpro-empty-box">Belum ada proyek sertifikat tersimpan. Buka Editor lalu klik <strong>Simpan</strong>, atau klik <strong>Import Proyek (.json)</strong>.</div>` : `
           <div class="cpro-list-cards">
             ${projects.map(p => `
-              <div class="cpro-list-row">
-                <div>
-                  <strong>${escapeHtml(p.name)}</strong>
-                  <small>Template: ${escapeHtml(getCertificateTemplateById(p.templateId).name)} · Diperbarui ${new Date(p.updatedAt).toLocaleString('id-ID')}</small>
+              <div class="cpro-list-row ${p.id === activeProjectId ? 'is-active-proj' : ''}">
+                <div style="min-width:0;">
+                  <strong>${escapeHtml(p.name)} ${p.id === activeProjectId ? '<span class="cpro-proj-active-tag">Aktif · Auto-save</span>' : ''}</strong>
+                  <small>Template: ${escapeHtml(resolveTemplateEntryById(p.templateId).name)} · Diperbarui ${new Date(p.updatedAt).toLocaleString('id-ID')}</small>
                 </div>
-                <div style="display:flex;gap:6px;">
-                  <button type="button" class="btn btn-xs btn-primary" data-open-proj="${p.id}">Buka di Editor</button>
-                  <button type="button" class="btn btn-xs btn-secondary" data-del-proj="${p.id}">Hapus</button>
+                <div class="cpro-proj-actions">
+                  <button type="button" class="btn btn-xs btn-primary" data-open-proj="${escapeHtml(p.id)}">Buka di Editor</button>
+                  <button type="button" class="btn btn-xs btn-secondary" data-dup-proj="${escapeHtml(p.id)}" title="Buat salinan proyek ini">${uiIcon('duplicate', 12)} Duplikat</button>
+                  <button type="button" class="btn btn-xs btn-secondary" data-tpl-proj="${escapeHtml(p.id)}" title="Simpan ke Galeri → Template Saya">${uiIcon('star', 12)} Template</button>
+                  <button type="button" class="btn btn-xs btn-secondary" data-exp-proj="${escapeHtml(p.id)}" title="Unduh file cadangan proyek (.json)">${uiIcon('download', 12)} .json</button>
+                  <button type="button" class="btn btn-xs btn-secondary cpro-danger-text" data-del-proj="${escapeHtml(p.id)}">Hapus</button>
                 </div>
               </div>
             `).join('')}
@@ -6532,21 +9091,75 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         `}
       </div>
     `;
-    host.querySelector('#btn-cpro-proj-new')?.addEventListener('click', () => { activeScreen = 'gallery'; renderApp(); });
+    host.querySelector('#btn-cpro-proj-new')?.addEventListener('click', () => { activeProjectId = null; activeScreen = 'gallery'; renderApp(); });
+    host.querySelector('#cpro-proj-import-file')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        const imported = parseCertProjectPayload(text);
+        const cur = loadSavedProjects();
+        saveProjectsList([imported, ...cur]);
+        showToast(`Proyek "${imported.name}" berhasil diimpor.`, 'success');
+        renderProjectsScreen(host);
+      } catch (err) {
+        showToast(`Gagal mengimpor file proyek: ${err?.message || 'Format JSON tidak valid'}`, 'error');
+      } finally {
+        e.target.value = '';
+      }
+    });
     host.querySelectorAll('[data-open-proj]').forEach(btn => {
       btn.addEventListener('click', () => {
         const hit = projects.find(p => p.id === btn.dataset.openProj);
         if (hit?.config) {
-          config = { ...config, ...hit.config };
+          activeProjectId = hit.id;
+          config = { ...config, ...JSON.parse(JSON.stringify(hit.config)), showQr: false };
+          migrateLegacyGroupedElements(config, getActiveUnitSchool());
+          ensureLayerOrder(config);
           persistConfig();
+          sidebarCollapsed = true;
           activeScreen = 'editor';
           renderApp();
         }
       });
     });
+    host.querySelectorAll('[data-dup-proj]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hit = projects.find(p => p.id === btn.dataset.dupProj);
+        if (!hit) return;
+        const copy = {
+          ...JSON.parse(JSON.stringify(hit)),
+          id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          name: `${hit.name} (Salinan)`.slice(0, 90),
+          updatedAt: new Date().toISOString()
+        };
+        saveProjectsList([copy, ...projects]);
+        showToast(`Proyek diduplikat menjadi "${copy.name}".`, 'success');
+        renderProjectsScreen(host);
+      });
+    });
+    host.querySelectorAll('[data-tpl-proj]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hit = projects.find(p => p.id === btn.dataset.tplProj);
+        if (!hit?.config) return;
+        saveConfigAsCustomTemplate(hit.config, hit.name);
+      });
+    });
+    host.querySelectorAll('[data-exp-proj]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hit = projects.find(p => p.id === btn.dataset.expProj);
+        if (!hit) return;
+        const jsonStr = serializeCertProjectPayload(hit);
+        const fname = `${sanitizeCertificateFilename(hit.name, 'Proyek_CertiPro')}.certipro.json`;
+        downloadFile(jsonStr, fname, 'application/json;charset=utf-8');
+        showToast(`Proyek diekspor ke "${fname}".`, 'success');
+      });
+    });
     host.querySelectorAll('[data-del-proj]').forEach(btn => {
       btn.addEventListener('click', () => {
-        saveProjectsList(projects.filter(p => p.id !== btn.dataset.delProj));
+        const delId = btn.dataset.delProj;
+        if (activeProjectId === delId) activeProjectId = null;
+        saveProjectsList(projects.filter(p => p.id !== delId));
         renderProjectsScreen(host);
       });
     });

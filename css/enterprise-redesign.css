@@ -8725,8 +8725,133 @@ textarea:focus-visible {
 
 .cpro-preview-zoom-bar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.cpro-preview-stage-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.cpro-prev-nav-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1E293B;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.cpro-prev-nav-arrow.is-prev {
+  left: 12px;
+}
+
+.cpro-prev-nav-arrow.is-next {
+  right: 12px;
+}
+
+.cpro-prev-nav-arrow:hover {
+  background: #2563EB;
+  border-color: #2563EB;
+  color: #FFFFFF;
+  transform: translateY(-50%) scale(1.06);
+}
+
+.cpro-prev-nav-arrow:active {
+  transform: translateY(-50%) scale(0.96);
+}
+
+.cpro-prev-counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpro-tpl-nav-pill .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+}
+
+.cpro-load-more-bar {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 10px;
+  padding: 20px 16px 8px;
+  margin-top: 8px;
+}
+
+.cpro-load-meta {
+  font-size: 13px;
+  color: #475569;
+}
+
+.cpro-load-progress {
+  width: min(320px, 100%);
+  height: 6px;
+  background: #E2E8F0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.cpro-load-progress > span {
+  display: block;
+  height: 100%;
+  background: #2563EB;
+  border-radius: 999px;
+  transition: width 220ms ease;
+}
+
+.cpro-load-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cpro-tint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cpro-tint-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid #CBD5E1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #FFFFFF;
+  padding: 0;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+
+.cpro-tint-dot:hover {
+  transform: scale(1.14);
+  border-color: #2563EB;
 }
 
 .cpro-zoom-pill {
@@ -10224,4 +10349,837 @@ textarea:focus-visible {
 
 .cpro-ed-center {
   position: relative;
+}
+
+/* ============================================================================
+   CERTIPRO PAKET A — MASSAL PRO (ZIP, REKAP, AUTO-FIT & PARTICIPANT DOCK)
+   ============================================================================ */
+.cpro-dl-group-lbl {
+  padding: 5px 10px 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #64748B;
+}
+
+.cpro-autofit-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  font-size: 11.5px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.cpro-batch-pro-card {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cpro-batch-pro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.cpro-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #2563EB;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cpro-link-btn:hover {
+  color: #1D4ED8;
+}
+
+.cpro-batch-pro-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cpro-batch-pro-grid .btn {
+  justify-content: center;
+  font-size: 11px;
+  padding: 5px 6px;
+  white-space: nowrap;
+}
+
+/* Bottom Participant Preview & Navigation Dock */
+.cpro-batch-dock {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: #FFFFFF;
+  border-top: 1px solid #E2E8F0;
+  min-height: 38px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.cpro-batch-dock.hidden {
+  display: none !important;
+}
+
+.cpro-dock-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cpro-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  color: #334155;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cpro-dock-btn:hover:not(:disabled) {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #2563EB;
+}
+
+.cpro-dock-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cpro-dock-counter {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1E293B;
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.cpro-dock-info {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+}
+
+.cpro-dock-info strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0F172A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+.cpro-dock-info span {
+  font-size: 11px;
+  color: #64748B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cpro-autofit-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1D4ED8 !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+}
+
+.cpro-autofit-badge.hidden {
+  display: none !important;
+}
+
+.cpro-dock-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.cpro-dock-jump {
+  width: 138px;
+  height: 26px;
+  padding: 2px 8px;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  background: #FFFFFF;
+  font-size: 11.5px;
+  color: #1E293B;
+}
+
+.cpro-dock-jump:focus {
+  outline: none;
+  border-color: #2563EB;
+}
+
+.cpro-dock-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  background: #F8FAFC;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.cpro-dock-chip:hover {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+}
+
+/* Inline Quick-Edit Drawer Above Batch Dock */
+.cpro-batch-edit-pop {
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  background: #F8FAFC;
+  border-top: 1px solid #CBD5E1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cpro-batch-edit-pop.hidden {
+  display: none !important;
+}
+
+.cpro-batch-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 960px) {
+  .cpro-batch-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cpro-batch-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cpro-danger-text {
+  color: #DC2626 !important;
+  border-color: #FECACA !important;
+}
+
+.cpro-danger-text:hover {
+  background: #FEF2F2 !important;
+}
+
+.cert-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.cert-progress-head .cert-progress-text {
+  margin-bottom: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   CERTIPRO PAKET B — LAYERS PANEL, FAVORIT, TEMPLATE PRIBADI & AUTO-SAVE
+   ============================================================================ */
+.cpro-autosave-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #15803D !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cpro-autosave-pill.is-saving {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1D4ED8 !important;
+}
+
+/* Gallery Card Favorite Heart & Custom Template Delete */
+.cpro-tpl-fav-btn {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 4;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  color: #64748B;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.cpro-tpl-fav-btn:hover {
+  transform: scale(1.08);
+  color: #E11D48;
+  background: #FFFFFF;
+}
+
+.cpro-tpl-fav-btn.is-fav {
+  color: #E11D48;
+  background: #FFF1F2;
+  border-color: #FECDD3;
+}
+
+.cpro-tpl-del-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid #FECACA;
+  background: #FEF2F2;
+  color: #DC2626;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cpro-tpl-del-btn:hover {
+  background: #DC2626;
+  color: #FFFFFF;
+}
+
+.cpro-cat-fav.is-active {
+  background: #E11D48 !important;
+  border-color: #E11D48 !important;
+  color: #FFFFFF !important;
+}
+
+.cpro-cat-custom.is-active {
+  background: #D97706 !important;
+  border-color: #D97706 !important;
+  color: #FFFFFF !important;
+}
+
+/* Visual Layers Panel (Right Sidebar) */
+.cpro-layers-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.cpro-layers-hint {
+  font-size: 10.5px;
+  color: #64748B;
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+
+.cpro-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cpro-layer-empty {
+  padding: 14px 8px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #94A3B8;
+}
+
+.cpro-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  cursor: pointer;
+  min-width: 0;
+  user-select: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.cpro-layer-row:hover {
+  background: #F8FAFC;
+  border-color: #CBD5E1;
+}
+
+.cpro-layer-row.is-selected {
+  background: #EFF6FF;
+  border-color: #2563EB;
+}
+
+.cpro-layer-row.is-hidden-layer {
+  opacity: 0.52;
+}
+
+.cpro-layer-row.is-dragging {
+  opacity: 0.4;
+}
+
+.cpro-layer-row.is-drag-over {
+  border-top: 2px solid #2563EB;
+}
+
+.cpro-layer-ico {
+  flex-shrink: 0;
+  display: inline-flex;
+  color: #64748B;
+}
+
+.cpro-layer-row.is-selected .cpro-layer-ico {
+  color: #2563EB;
+}
+
+.cpro-layer-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #1E293B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cpro-layer-row.is-selected .cpro-layer-name {
+  font-weight: 600;
+  color: #1D4ED8;
+}
+
+.cpro-layer-rename-inp {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 22px;
+  padding: 1px 5px;
+  border: 1px solid #2563EB;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: #0F172A;
+  background: #FFFFFF;
+}
+
+.cpro-layer-grp {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #E0E7FF;
+  color: #3730A3;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.cpro-layer-acts {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.cpro-layer-btn {
+  width: 21px;
+  height: 21px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #64748B;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cpro-layer-btn:hover:not(:disabled) {
+  background: #E2E8F0;
+  color: #0F172A;
+}
+
+.cpro-layer-btn:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+.cpro-layer-btn.is-flagged {
+  color: #D97706;
+  background: #FEF3C7;
+}
+
+/* Projects Screen Enhanced Actions */
+.cpro-proj-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.cpro-list-row.is-active-proj {
+  border-color: #93C5FD;
+  background: #F8FAFF;
+}
+
+.cpro-proj-active-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #DCFCE7;
+  color: #15803D;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+/* ============================================================================
+   CERTIPRO PAKET C — BACK PAGE, PREFLIGHT, SAFE MARGIN & CUSTOM FONT UPLOAD
+   ============================================================================ */
+.cpro-page-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+}
+
+.cpro-pg-btn {
+  border: none;
+  background: transparent;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+}
+
+.cpro-pg-btn.is-active {
+  background: #2563EB;
+  color: #FFFFFF;
+}
+
+.cpro-bp-card {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.cpro-bp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #1E293B;
+  cursor: pointer;
+}
+
+.cpro-bp-rows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cpro-bp-row-item {
+  padding: 5px;
+  border-radius: 6px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cpro-bp-row-item .form-control {
+  height: 26px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.cpro-bp-row-sub {
+  display: grid;
+  grid-template-columns: 44px 50px minmax(0, 1fr) 22px;
+  gap: 4px;
+  align-items: center;
+}
+
+.cpro-bp-del-row {
+  width: 22px;
+  height: 24px;
+  border: 1px solid #FECACA;
+  border-radius: 5px;
+  background: #FEF2F2;
+  color: #DC2626;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cpro-bp-del-row:hover {
+  background: #DC2626;
+  color: #FFFFFF;
+}
+
+/* Preflight Modal Overlay inside Center Stage */
+.cpro-preflight-pop {
+  position: absolute;
+  top: 46px;
+  right: 12px;
+  z-index: 65;
+  width: min(380px, calc(100% - 24px));
+  max-height: calc(100% - 64px);
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cpro-preflight-pop.hidden {
+  display: none !important;
+}
+
+.cpro-preflight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 11px;
+  border-bottom: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  font-size: 12.5px;
+  color: #0F172A;
+}
+
+.cpro-preflight-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cpro-preflight-body {
+  padding: 10px 11px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cpro-pf-summary {
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.cpro-pf-summary.is-ok {
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #15803D;
+}
+
+.cpro-pf-summary.is-warn {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #B45309;
+}
+
+.cpro-pf-summary.is-error {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+}
+
+.cpro-pf-meta {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.cpro-pf-ok-msg {
+  font-size: 11.5px;
+  color: #166534;
+}
+
+.cpro-pf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cpro-pf-item {
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+}
+
+.cpro-pf-item.is-error {
+  border-color: #FECACA;
+  background: #FEF2F2;
+}
+
+.cpro-pf-item.is-warn {
+  border-color: #FDE68A;
+  background: #FFFBEB;
+}
+
+.cpro-pf-item.is-info {
+  border-color: #BFDBFE;
+  background: #EFF6FF;
+}
+
+.cpro-pf-item strong {
+  display: block;
+  font-size: 11.5px;
+  color: #0F172A;
+}
+
+.cpro-pf-item p {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.cpro-preflight-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-top: 1px solid #E2E8F0;
+  background: #F8FAFC;
+}
+
+/* Visual Font Preview & Upload Font Button */
+.cpro-font-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #1D4ED8;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cpro-font-upload-btn:hover {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+}
+
+.cpro-font-preview-sample {
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px dashed #CBD5E1;
+  background: #F8FAFC;
+  color: #1E293B;
+  font-size: 15px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cpro-custom-fonts-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.cpro-font-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  font-size: 10.5px;
+  color: #1E3A8A;
+}
+
+.cpro-font-chip button {
+  border: none;
+  background: transparent;
+  color: #DC2626;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
 }
