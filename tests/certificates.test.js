@@ -413,3 +413,38 @@ test('Paket C Cetak & Akademik: Transkrip Halaman Belakang, PDF A5/Portrait 2-Si
   assert.equal(cleanRes.errorCount, 0);
   assert.equal(cleanRes.warnCount, 0);
 });
+
+test('1.800 template unik (tepat 200 per kategori desain + 1 Kustom = 1.801) termasuk Koleksi Pro Hangat tanpa pengulangan bentuk bingkai', () => {
+  const designCategories = [
+    'Pendidikan', 'Peringkat', 'Keagamaan', 'Seni & Budaya', 'Alam & Botani',
+    'Penghargaan', 'Kompetisi', 'Pelatihan', 'Seminar'
+  ];
+  assert.equal(CERTIFICATE_TEMPLATES.length, 1801);
+  assert.ok(CERTIFICATE_FRAME_STYLES.length >= 60, `Harus ada >= 60 gaya bingkai, saat ini ${CERTIFICATE_FRAME_STYLES.length}`);
+  assert.ok(CERTIFICATE_BG_PATTERNS.length >= 24, `Harus ada >= 24 pola latar, saat ini ${CERTIFICATE_BG_PATTERNS.length}`);
+
+  const countByCat = {};
+  const proWarmByCat = {};
+  const ids = new Set();
+  const names = new Set();
+  const shapeSigs = new Set();
+  for (const t of CERTIFICATE_TEMPLATES) {
+    countByCat[t.category] = (countByCat[t.category] || 0) + 1;
+    if (t.edition === 'pro-warm') proWarmByCat[t.category] = (proWarmByCat[t.category] || 0) + 1;
+    ids.add(t.id);
+    names.add(t.name.toLowerCase());
+    if (t.category !== 'Kustom') {
+      assert.ok(t.shapeSignature, `Template ${t.id} harus memiliki shapeSignature`);
+      shapeSigs.add(t.shapeSignature);
+    }
+  }
+
+  for (const cat of designCategories) {
+    assert.equal(countByCat[cat], 200, `Kategori ${cat} harus tepat 200 template, saat ini ${countByCat[cat]}`);
+    assert.equal(proWarmByCat[cat], 100, `Kategori ${cat} harus memiliki tepat 100 Koleksi Pro Hangat, saat ini ${proWarmByCat[cat]}`);
+  }
+  assert.equal(countByCat.Kustom, 1);
+  assert.equal(ids.size, 1801, 'Semua ID template harus unik');
+  assert.equal(names.size, 1801, 'Semua nama template harus unik');
+  assert.equal(shapeSigs.size, 1800, 'Semua 1.800 template desain wajib memiliki bentuk bingkai (shapeSignature) 100% unik tanpa pengulangan');
+});

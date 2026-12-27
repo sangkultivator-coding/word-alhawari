@@ -160,6 +160,30 @@ export const CERTIFICATE_FRAME_STYLES = Object.freeze([
   { id: 'multi-pastel-blocks', label: 'Blok Pastel Ceria Anak', tag: 'Ceria' },
   { id: 'geometric-triangle-mosaic', label: 'Segitiga Geometris Sudut', tag: 'Geometri' },
   { id: 'circular-mandala-corner', label: 'Mandala Sudut Emas', tag: 'Islami' },
+  { id: 'ribbon-sash-top', label: 'Pita Selempang Diagonal', tag: 'Mewah' },
+  { id: 'split-column-luxe', label: 'Pilar Samping Asimetris', tag: 'Modern' },
+  { id: 'royal-crest-arch', label: 'Kubah Mahkota Istana', tag: 'Kerajaan' },
+  { id: 'scallop-wave-frame', label: 'Gelombang Kerang Baroque', tag: 'Artistik' },
+  { id: 'diamond-lattice-border', label: 'Rantai Berlian Keliling', tag: 'Mewah' },
+  { id: 'sunburst-corner-rays', label: 'Sinar Matahari Art Deco', tag: 'Art Deco' },
+  { id: 'double-curve-banner', label: 'Lengkung Pita Atas-Bawah', tag: 'Modern' },
+  { id: 'chevron-band-frame', label: 'Pita Chevron Modern', tag: 'Geometri' },
+  { id: 'laurel-medallion-frame', label: 'Karangan Salam Simetris', tag: 'Prestasi' },
+  { id: 'calligraphy-panel-frame', label: 'Panel Tazhib Kaligrafi', tag: 'Islami' },
+  { id: 'prism-crystal-edge', label: 'Prisma Kristal Sudut', tag: 'Modern' },
+  { id: 'floating-card-matte', label: 'Matte Card Timbul Mewah', tag: 'Minimalis' },
+  { id: 'arch-gallery-frame', label: 'Galeri Lengkungan Klasik', tag: 'Elegan' },
+  { id: 'warm-parchment-seal', label: 'Perkamen Hangat & Segel', tag: 'Hangat' },
+  { id: 'editorial-asymmetric-ribbon', label: 'Editorial Pita Asimetris Pro', tag: 'Pro' },
+  { id: 'botanical-arch-wreath', label: 'Lengkung Botani Hangat', tag: 'Botani' },
+  { id: 'art-nouveau-whiplash', label: 'Art Nouveau Lengkung Seni', tag: 'Artistik' },
+  { id: 'mosaic-tile-terracotta', label: 'Keramik Mozaik Hangat', tag: 'Hangat' },
+  { id: 'ribbon-bookmark-crest', label: 'Pita Pembatas Mahkota', tag: 'Pro' },
+  { id: 'celestial-arc-luxury', label: 'Lengkung Cakrawala Emas', tag: 'Mewah' },
+  { id: 'woven-linen-border', label: 'Tenun Linen & Benang Emas', tag: 'Nusantara' },
+  { id: 'layered-wave-sunset', label: 'Gelombang Senja Berlapis', tag: 'Hangat' },
+  { id: 'monogram-pillar-suite', label: 'Pilar Ganda Elegan', tag: 'Elegan' },
+  { id: 'jewel-cut-octagram', label: 'Potongan Permata Oktagram', tag: 'Mewah' },
   { id: 'none', label: 'Tanpa Bingkai', tag: 'Polos' }
 ]);
 
@@ -279,7 +303,11 @@ export const CERTIFICATE_BG_PATTERNS = Object.freeze([
   { id: 'stained-mosaic', label: 'Mozaik Kaca Patri' },
   { id: 'constellation', label: 'Rasi Bintang / Konstelasi' },
   { id: 'origami-facets', label: 'Origami Geometris' },
-  { id: 'arabesque-wave', label: 'Gelombang Arabesque' }
+  { id: 'arabesque-wave', label: 'Gelombang Arabesque' },
+  { id: 'tenun-songket', label: 'Tenun Songket Nusantara' },
+  { id: 'warm-linen-weave', label: 'Anyaman Linen Hangat' },
+  { id: 'celestial-arcs', label: 'Busur Cakrawala Halus' },
+  { id: 'art-nouveau-fan', label: 'Kipas Art Nouveau Elegan' }
 ]);
 
 export const CERTIFICATE_BG_PRESETS = Object.freeze([
@@ -1510,7 +1538,55 @@ const CURATED_PALETTES = [
   { key: 'midnight-vip', label: 'Midnight VIP', accent: '#3b82f6', secondary: '#fde047', c3: '#93c5fd', text: '#f8fafc', muted: '#cbd5e1', bg1: '#1e3a8a', bg2: '#0f172a', bg3: '#020617', finish: 'sapphire-metallic', isDark: true },
   { key: 'emerald-vip', label: 'Zamrud Malam', accent: '#10b981', secondary: '#fde047', c3: '#a7f3d0', text: '#fef9c3', muted: '#a7f3d0', bg1: '#065f46', bg2: '#064e3b', bg3: '#022c22', finish: 'emerald-metallic', isDark: true },
   { key: 'indigo-vip', label: 'Indigo Malam', accent: '#6366f1', secondary: '#fef08a', c3: '#c7d2fe', text: '#f8fafc', muted: '#c7d2fe', bg1: '#312e81', bg2: '#1e1b4b', bg3: '#0f172a', finish: 'chrome-mirror', isDark: true },
-  { key: 'burgundy-vip', label: 'Marun Malam', accent: '#be123c', secondary: '#fde047', c3: '#fda4af', text: '#fef9c3', muted: '#fecdd3', bg1: '#881337', bg2: '#4c0519', bg3: '#1f030d', finish: 'gold-metallic', isDark: true }
+  { key: 'burgundy-vip', label: 'Marun Malam', accent: '#be123c', secondary: '#fde047', c3: '#fda4af', text: '#fef9c3', muted: '#fecdd3', bg1: '#881337', bg2: '#4c0519', bg3: '#1f030d', finish: 'gold-metallic', isDark: true },
+  { key: 'champagne-cream', label: 'Sampanye Gading', accent: '#854d0e', secondary: '#ca8a04', c3: '#fef08a', text: '#422006', bg1: '#fffef9', bg2: '#fefce8', bg3: '#fef9c3', finish: 'gold-champagne' },
+  { key: 'cobalt-pearl', label: 'Kobalt Mutiara', accent: '#1e40af', secondary: '#38bdf8', c3: '#bae6fd', text: '#0f172a', bg1: '#ffffff', bg2: '#f0f9ff', bg3: '#e0f2fe', finish: 'sapphire-metallic' },
+  { key: 'olive-linen', label: 'Zaitun Linen', accent: '#3f6212', secondary: '#a16207', c3: '#ecfccb', text: '#1a2e05', bg1: '#fefdf7', bg2: '#f7fee7', bg3: '#fef9c3', finish: 'bronze-antique' },
+  { key: 'terracotta-batik', label: 'Terakota Batik', accent: '#9a3412', secondary: '#d97706', c3: '#fed7aa', text: '#431407', bg1: '#fffbf5', bg2: '#ffedd5', bg3: '#fef3c7', finish: 'royal-copper' },
+  { key: 'amethyst-pearl', label: 'Kecubung Perak', accent: '#6d28d9', secondary: '#a855f7', c3: '#e9d5ff', text: '#2e1065', bg1: '#ffffff', bg2: '#faf5ff', bg3: '#f3e8ff', finish: 'silver-metallic' },
+  { key: 'jade-gold', label: 'Giok Emas', accent: '#047857', secondary: '#eab308', c3: '#a7f3d0', text: '#064e3b', bg1: '#ffffff', bg2: '#ecfdf5', bg3: '#fefce8', finish: 'emerald-metallic' },
+  { key: 'sakura-ivory', label: 'Sakura Gading', accent: '#be185d', secondary: '#f472b6', c3: '#fbcfe8', text: '#500724', bg1: '#fffdfd', bg2: '#fdf2f8', bg3: '#fce7f3', finish: 'rose-gold' },
+  { key: 'ocean-gold', label: 'Samudra Emas', accent: '#0369a1', secondary: '#f59e0b', c3: '#7dd3fc', text: '#0c4a6e', bg1: '#ffffff', bg2: '#f0f9ff', bg3: '#fef3c7', finish: 'sapphire-metallic' },
+  { key: 'charcoal-gold', label: 'Grafit Emas', accent: '#27272a', secondary: '#d97706', c3: '#e4e4e7', text: '#18181b', bg1: '#ffffff', bg2: '#f4f4f5', bg3: '#fefce8', finish: 'gold-metallic' },
+  { key: 'forest-dark-vip', label: 'Rimba Malam VIP', accent: '#34d399', secondary: '#fcd34d', c3: '#6ee7b7', text: '#ecfdf5', muted: '#a7f3d0', bg1: '#064e3b', bg2: '#022c22', bg3: '#052e16', finish: 'emerald-metallic', isDark: true },
+  { key: 'plum-royal-vip', label: 'Plum Mahkota VIP', accent: '#c084fc', secondary: '#fde047', c3: '#e9d5ff', text: '#faf5ff', muted: '#d8b4fe', bg1: '#4c1d95', bg2: '#2e1065', bg3: '#1e1b4b', finish: 'gold-metallic', isDark: true },
+  { key: 'teal-deep-vip', label: 'Toska Malam VIP', accent: '#2dd4bf', secondary: '#fde047', c3: '#99f6e4', text: '#f0fdfa', muted: '#99f6e4', bg1: '#115e59', bg2: '#134e4a', bg3: '#042f2e', finish: 'chrome-mirror', isDark: true }
+];
+
+const WARM_LUXURY_PALETTES = [
+  { key: 'honey-espresso', label: 'Madu & Espresso', accent: '#6b3410', secondary: '#d97706', c3: '#fde68a', text: '#3b1c08', bg1: '#fffdf7', bg2: '#fef3c7', bg3: '#fde68a', finish: 'gold-metallic' },
+  { key: 'warm-sand-navy', label: 'Pasir Hangat Navy', accent: '#1e3a5f', secondary: '#c8923b', c3: '#f3e5c8', text: '#162740', bg1: '#fdfbf5', bg2: '#f6efe0', bg3: '#efe3ca', finish: 'gold-champagne' },
+  { key: 'ivory-terracotta', label: 'Gading Terakota', accent: '#9a3412', secondary: '#c26d3a', c3: '#fed7aa', text: '#4a1d0b', bg1: '#fffcf7', bg2: '#fff2e6', bg3: '#fde4cc', finish: 'royal-copper' },
+  { key: 'champagne-walnut', label: 'Sampanye Kenari', accent: '#5c3d2e', secondary: '#c99b49', c3: '#f5e6ca', text: '#362219', bg1: '#fdfaf4', bg2: '#f7efe1', bg3: '#efe0c4', finish: 'bronze-antique' },
+  { key: 'sage-antique-gold', label: 'Sage Emas Antik', accent: '#2f5233', secondary: '#b88a36', c3: '#dce8d5', text: '#1c3320', bg1: '#fcfdf9', bg2: '#f1f6ec', bg3: '#e8efd9', finish: 'gold-champagne' },
+  { key: 'parchment-burgundy', label: 'Perkamen Marun', accent: '#7c1d32', secondary: '#c5923e', c3: '#f7d9df', text: '#450d1a', bg1: '#fdf9f5', bg2: '#f9ece8', bg3: '#f5e0c6', finish: 'ruby-metallic' },
+  { key: 'apricot-charcoal', label: 'Aprikot Grafit Pro', accent: '#292524', secondary: '#d97742', c3: '#fed7aa', text: '#1c1917', bg1: '#fffcf8', bg2: '#fff5eb', bg3: '#f5ece4', finish: 'royal-copper' },
+  { key: 'cedar-amber', label: 'Cedar & Amber', accent: '#78350f', secondary: '#e08e2b', c3: '#fde4b8', text: '#421d08', bg1: '#fffcf5', bg2: '#fef4df', bg3: '#f8e2ba', finish: 'bronze-antique' },
+  { key: 'latte-royal-teal', label: 'Latte & Teal Royal', accent: '#115e59', secondary: '#c48b3c', c3: '#ccfbf1', text: '#134e4a', bg1: '#fdfcf8', bg2: '#f3f7f4', bg3: '#f7ead6', finish: 'emerald-metallic' },
+  { key: 'pearl-olive-gold', label: 'Mutiara Zaitun', accent: '#4d6126', secondary: '#c4962c', c3: '#e7f0ce', text: '#2a3614', bg1: '#fefef9', bg2: '#f5f8ea', bg3: '#f8efc9', finish: 'gold-metallic' },
+  { key: 'sunset-ochre-indigo', label: 'Senja Oker Indigo', accent: '#2e2a5b', secondary: '#d9822b', c3: '#f8d5a8', text: '#1e1b4b', bg1: '#fdfbf7', bg2: '#f5f2fb', bg3: '#fcead2', finish: 'gold-champagne' },
+  { key: 'blossom-rose-plum', label: 'Mawar Krem Plum', accent: '#6d1d46', secondary: '#d47c8e', c3: '#fce7f3', text: '#420f29', bg1: '#fffcfd', bg2: '#fdf2f6', bg3: '#faeadb', finish: 'rose-gold' },
+  { key: 'mocha-champagne', label: 'Moka Sampanye', accent: '#4a3228', secondary: '#d4a259', c3: '#efe0cc', text: '#2d1d16', bg1: '#fdfaf6', bg2: '#f4ece2', bg3: '#ecddc9', finish: 'gold-champagne' },
+  { key: 'wheat-forest', label: 'Gandum & Rimba', accent: '#14532d', secondary: '#ca9a32', c3: '#f3e7b9', text: '#0f3b21', bg1: '#fdfcf6', bg2: '#f2f8ef', bg3: '#f8edc6', finish: 'emerald-metallic' },
+  { key: 'warm-coral-midnight', label: 'Koral Hangat Navy', accent: '#172554', secondary: '#e06d53', c3: '#fed7cc', text: '#0f172a', bg1: '#fffdfb', bg2: '#f7f8fc', bg3: '#fdebe4', finish: 'sapphire-metallic' },
+  { key: 'espresso-gold-vip', label: 'Espresso Emas VIP', accent: '#f59e0b', secondary: '#fde68a', c3: '#fef3c7', text: '#fef9c3', muted: '#e7d5bc', bg1: '#2b1d14', bg2: '#1c120c', bg3: '#120b07', finish: 'gold-metallic', isDark: true }
+];
+
+const ALL_WARM_PRO_FRAMES = [
+  'arch-gallery-frame', 'warm-parchment-seal', 'editorial-asymmetric-ribbon', 'botanical-arch-wreath',
+  'art-nouveau-whiplash', 'mosaic-tile-terracotta', 'ribbon-bookmark-crest', 'celestial-arc-luxury',
+  'woven-linen-border', 'layered-wave-sunset', 'monogram-pillar-suite', 'jewel-cut-octagram',
+  'ribbon-sash-top', 'split-column-luxe', 'royal-crest-arch', 'scallop-wave-frame',
+  'diamond-lattice-border', 'sunburst-corner-rays', 'double-curve-banner', 'laurel-medallion-frame',
+  'calligraphy-panel-frame', 'floating-card-matte', 'gold-arch-pillar', 'vintage-corner-bracket'
+];
+
+const WARM_PRO_EDITION_NAMES = [
+  'Galeri Hangat', 'Perkamen Emas', 'Editorial Pro', 'Botani Linen', 'Art Nouveau',
+  'Mozaik Terakota', 'Pita Mahkota', 'Cakrawala Emas', 'Tenun Songket', 'Senja Berlapis',
+  'Pilar Elegan', 'Permata Oktagram', 'Madu Gading', 'Sampanye Kenari', 'Pasir Hangat',
+  'Aprikot Sutra', 'Moka Klasik', 'Mutiara Zaitun', 'Krem Royal', 'Cedar Mulia',
+  'Latte Zamrud', 'Koral Elegan', 'Gandum Lestari', 'Espresso VIP', 'Studio Kreatif'
 ];
 
 const CURATED_FONT_SETS = [
@@ -1519,50 +1595,377 @@ const CURATED_FONT_SETS = [
   { t: '"Montserrat", "Segoe UI", sans-serif', n: '"Great Vibes", "Brush Script MT", cursive', b: '"Poppins", "Segoe UI", sans-serif' },
   { t: '"Poppins", "Segoe UI", sans-serif', n: '"Dancing Script", cursive', b: '"Montserrat", "Segoe UI", sans-serif' },
   { t: '"Cinzel", Georgia, serif', n: '"Playfair Display", Georgia, serif', b: '"Montserrat", "Segoe UI", sans-serif' },
-  { t: '"Inter", "Segoe UI", sans-serif', n: '"Montserrat", "Segoe UI", sans-serif', b: '"Inter", "Segoe UI", sans-serif' }
+  { t: '"Inter", "Segoe UI", sans-serif', n: '"Montserrat", "Segoe UI", sans-serif', b: '"Inter", "Segoe UI", sans-serif' },
+  { t: '"Libre Baskerville", Georgia, serif', n: '"Great Vibes", "Brush Script MT", cursive', b: '"Cormorant Garamond", Georgia, serif' },
+  { t: '"Merriweather", Georgia, serif', n: '"Alex Brush", "Brush Script MT", cursive', b: '"Montserrat", "Segoe UI", sans-serif' }
 ];
 
 const CURATED_CANVA_FRAMES = [
-  'diagonal-ribbon-gold',
-  'hex-corner-cluster',
-  'curved-wave-split',
-  'gold-arch-pillar',
-  'vintage-corner-bracket',
-  'multi-pastel-blocks',
-  'geometric-triangle-mosaic',
-  'circular-mandala-corner',
-  'bevel-3d',
-  'double-3d',
-  'royal-bevel',
-  'luxury-ribbon',
-  'islamic-ornate',
-  'baroque-gold',
-  'art-deco',
-  'laurel-arch',
-  'diamond-corner',
-  'wave-modern',
-  'greek-key',
-  'royal-crest',
-  'modern-minimal',
-  'ribbon-stripe',
-  'neon-frame',
-  'batik-border',
-  'mega-mendung-frame',
-  'botanical-vine',
-  'floral-corner',
-  'tropical-canopy',
-  'watercolor-brush',
-  'manuscript-scroll',
-  'stained-glass-frame',
-  'islamic-mihrab',
-  'origami-corners'
+  'diagonal-ribbon-gold', 'hex-corner-cluster', 'curved-wave-split', 'gold-arch-pillar',
+  'vintage-corner-bracket', 'multi-pastel-blocks', 'geometric-triangle-mosaic', 'circular-mandala-corner',
+  'ribbon-sash-top', 'split-column-luxe', 'royal-crest-arch', 'scallop-wave-frame',
+  'diamond-lattice-border', 'sunburst-corner-rays', 'double-curve-banner', 'chevron-band-frame',
+  'laurel-medallion-frame', 'calligraphy-panel-frame', 'prism-crystal-edge', 'floating-card-matte',
+  'bevel-3d', 'double-3d', 'royal-bevel', 'luxury-ribbon',
+  'islamic-ornate', 'baroque-gold', 'art-deco', 'laurel-arch',
+  'diamond-corner', 'wave-modern', 'greek-key', 'royal-crest',
+  'modern-minimal', 'ribbon-stripe', 'neon-frame', 'batik-border',
+  'mega-mendung-frame', 'botanical-vine', 'floral-corner', 'tropical-canopy',
+  'watercolor-brush', 'manuscript-scroll', 'stained-glass-frame', 'islamic-mihrab',
+  'origami-corners', 'classic-double',
+  'arch-gallery-frame', 'warm-parchment-seal', 'editorial-asymmetric-ribbon', 'botanical-arch-wreath',
+  'art-nouveau-whiplash', 'mosaic-tile-terracotta', 'ribbon-bookmark-crest', 'celestial-arc-luxury',
+  'woven-linen-border', 'layered-wave-sunset', 'monogram-pillar-suite', 'jewel-cut-octagram'
 ];
+
+export const FRAME_BLUEPRINT_CATALOG = Object.freeze({
+  cornerMotifs: [
+    'filigree-scroll', 'stepped-deco', 'bevel-diamond', 'botanical-leaf',
+    'lotus-petal', 'hex-cluster', 'diagonal-sash', 'curved-swoosh',
+    'bracket-double', 'starburst-fan', 'arabesque-knot', 'origami-fold',
+    'pearl-arc', 'ribbon-tail', 'crest-shield', 'wax-rosette',
+    'nouveau-drop', 'none'
+  ],
+  edgeAccents: [
+    'double-hairline', 'dotted-bead', 'greek-key-mini', 'wave-crest',
+    'side-pillars', 'top-bottom-bars', 'center-medallions', 'dashed-gold',
+    'diamond-chain', 'scallop-trim', 'stepped-notch', 'woven-stitch',
+    'celestial-dots', 'none'
+  ],
+  headerCrests: [
+    'fleuron-crown', 'arch-halo', 'ribbon-banner', 'diamond-star',
+    'laurel-arc', 'crescent-dome', 'geometric-chevron', 'sun-emblem',
+    'shield-seal', 'olive-branch', 'crown-medallion', 'none'
+  ],
+  innerContours: [
+    'rect', 'chamfered', 'notched', 'rounded-pill',
+    'double-inset', 'arched-top', 'open-sides', 'asymmetric-l',
+    'soft-arch-both', 'frame-in-frame'
+  ],
+  symmetries: ['all-4', 'diag-tl-br', 'diag-tr-bl', 'top-bottom']
+});
+
+const CATEGORY_FRAME_POOLS = {
+  Pendidikan: [
+    'classic-double', 'bevel-3d', 'double-3d', 'gold-arch-pillar', 'split-column-luxe',
+    'floating-card-matte', 'laurel-medallion-frame', 'diagonal-ribbon-gold', 'curved-wave-split',
+    'royal-crest-arch', 'hex-corner-cluster', 'modern-minimal', 'ribbon-stripe', 'greek-key',
+    'laurel-arch', 'royal-bevel', 'ribbon-sash-top', 'double-curve-banner', 'manuscript-scroll', 'vintage-corner-bracket'
+  ],
+  Peringkat: [
+    'sunburst-corner-rays', 'bevel-3d', 'double-3d', 'royal-crest-arch', 'diamond-lattice-border',
+    'laurel-medallion-frame', 'ribbon-sash-top', 'diagonal-ribbon-gold', 'royal-crest', 'art-deco',
+    'diamond-corner', 'baroque-gold', 'luxury-ribbon', 'neon-frame', 'prism-crystal-edge',
+    'circular-mandala-corner', 'royal-bevel', 'gold-arch-pillar', 'chevron-band-frame', 'scallop-wave-frame'
+  ],
+  Keagamaan: [
+    'islamic-mihrab', 'calligraphy-panel-frame', 'islamic-ornate', 'circular-mandala-corner', 'baroque-gold',
+    'scallop-wave-frame', 'royal-crest-arch', 'manuscript-scroll', 'gold-arch-pillar', 'double-3d',
+    'diamond-lattice-border', 'laurel-medallion-frame', 'vintage-corner-bracket', 'classic-double', 'royal-bevel',
+    'bevel-3d', 'ribbon-sash-top', 'floating-card-matte', 'stained-glass-frame', 'botanical-vine'
+  ],
+  'Seni & Budaya': [
+    'batik-border', 'mega-mendung-frame', 'scallop-wave-frame', 'watercolor-brush', 'stained-glass-frame',
+    'origami-corners', 'floral-corner', 'manuscript-scroll', 'baroque-gold', 'vintage-corner-bracket',
+    'double-curve-banner', 'multi-pastel-blocks', 'circular-mandala-corner', 'prism-crystal-edge', 'art-deco',
+    'diamond-lattice-border', 'sunburst-corner-rays', 'ribbon-sash-top', 'curved-wave-split', 'greek-key'
+  ],
+  'Alam & Botani': [
+    'botanical-vine', 'floral-corner', 'tropical-canopy', 'laurel-medallion-frame', 'laurel-arch',
+    'watercolor-brush', 'scallop-wave-frame', 'curved-wave-split', 'double-curve-banner', 'floating-card-matte',
+    'modern-minimal', 'gold-arch-pillar', 'vintage-corner-bracket', 'multi-pastel-blocks', 'split-column-luxe',
+    'origami-corners', 'wave-modern', 'classic-double', 'ribbon-sash-top', 'stained-glass-frame'
+  ],
+  Penghargaan: [
+    'royal-crest-arch', 'bevel-3d', 'double-3d', 'baroque-gold', 'diamond-lattice-border',
+    'ribbon-sash-top', 'laurel-medallion-frame', 'luxury-ribbon', 'royal-bevel', 'royal-crest',
+    'art-deco', 'sunburst-corner-rays', 'split-column-luxe', 'floating-card-matte', 'diagonal-ribbon-gold',
+    'vintage-corner-bracket', 'diamond-corner', 'classic-double', 'greek-key', 'gold-arch-pillar'
+  ],
+  Kompetisi: [
+    'chevron-band-frame', 'prism-crystal-edge', 'geometric-triangle-mosaic', 'hex-corner-cluster', 'diagonal-ribbon-gold',
+    'ribbon-sash-top', 'sunburst-corner-rays', 'neon-frame', 'art-deco', 'diamond-corner',
+    'wave-modern', 'curved-wave-split', 'double-curve-banner', 'ribbon-stripe', 'split-column-luxe',
+    'bevel-3d', 'origami-corners', 'royal-crest', 'diamond-lattice-border', 'luxury-ribbon'
+  ],
+  Pelatihan: [
+    'split-column-luxe', 'floating-card-matte', 'hex-corner-cluster', 'chevron-band-frame', 'modern-minimal',
+    'ribbon-stripe', 'curved-wave-split', 'double-curve-banner', 'prism-crystal-edge', 'geometric-triangle-mosaic',
+    'gold-arch-pillar', 'diagonal-ribbon-gold', 'classic-double', 'bevel-3d', 'art-deco',
+    'wave-modern', 'origami-corners', 'greek-key', 'ribbon-sash-top', 'diamond-lattice-border'
+  ],
+  Seminar: [
+    'double-curve-banner', 'curved-wave-split', 'floating-card-matte', 'split-column-luxe', 'modern-minimal',
+    'wave-modern', 'prism-crystal-edge', 'origami-corners', 'hex-corner-cluster', 'chevron-band-frame',
+    'ribbon-sash-top', 'ribbon-stripe', 'gold-arch-pillar', 'multi-pastel-blocks', 'watercolor-brush',
+    'geometric-triangle-mosaic', 'diagonal-ribbon-gold', 'classic-double', 'scallop-wave-frame', 'laurel-medallion-frame'
+  ]
+};
+
+const CATEGORY_EDITION_LABELS = {
+  Pendidikan: [
+    'Akademik Klasik', 'Lencana Pilar', 'Satin Kampus', 'Gading Resmi', 'Safir Modern',
+    'Emas Diploma', 'Zamrud Ilmu', 'Perak Cendekia', 'Marun Wisuda', 'Minimalis Bersih',
+    'Relief Timbul', 'Naskah Sekolah', 'Mahkota Edukasi', 'Pirus Prestasi', 'Gelombang Biru',
+    'Ornamen Klasik', 'Pita Kehormatan', 'Linen Elegan', 'VIP Malam', 'Karya Nusantara'
+  ],
+  Peringkat: [
+    'Mahkota Emas', 'Sinar Juara', 'Berlian VIP', 'Podium Platinum', 'Pita Pemenang',
+    'Bintang Kelas', 'Relief 3D Emas', 'Safir Unggul', 'Zamrud Prestasi', 'Obsidian Eksklusif',
+    'Perunggu Mulia', 'Art Deco Juara', 'Karangan Salam', 'Kilau Peringkat', 'Marun Kehormatan',
+    'Pilar Juara', 'Kristal Top', 'Lencana Bintang', 'Gading Juara', 'Indigo Prestasi'
+  ],
+  Keagamaan: [
+    'Mihrab Zamrud', 'Tazhib Emas', 'Mandala Islami', 'Arabesque Nilam', 'Kubah Gading',
+    'Malam Qamar VIP', 'Syahadah Klasik', 'Baroque Hijau', 'Khat Perunggu', 'Cahaya Qurani',
+    'Ornamen Bintang', 'Naskah Pesantren', 'Toska Mulia', 'Safir Dakwah', 'Kerang Ukir',
+    'Rantai Berlian', 'Pilar Masjid', 'Salam Hikmah', 'Linen Santri', 'Marun Khidmat'
+  ],
+  'Seni & Budaya': [
+    'Batik Kawung', 'Mega Mendung', 'Batik Parang', 'Sogan Keraton', 'Sapuan Cat Air',
+    'Kaca Patri', 'Lipatan Origami', 'Kelopak Teratai', 'Ukiran Baroque', 'Gelombang Kerang',
+    'Terakota Nusantara', 'Sakura Pastel', 'Mozaik Warna', 'Art Deco Galeri', 'Naskah Sastra',
+    'Mandala Seni', 'Pita Panggung', 'Kristal Kreatif', 'Indigo Budaya', 'Gading Tradisi'
+  ],
+  'Alam & Botani': [
+    'Sulur Zaitun', 'Daun Tropis', 'Taman Sakura', 'Botani Linen', 'Rimba Malam VIP',
+    'Sapuan Hijau', 'Karangan Daun', 'Eukaliptus Halus', 'Hutan Zamrud', 'Gelombang Air',
+    'Taman Pastel', 'Pilar Organik', 'Kerang Alam', 'Giok Lestari', 'Flora Nusantara',
+    'Lembah Hijau', 'Bunga Gading', 'Pagi Embun', 'Sinar Mentari', 'Eco Minimalis'
+  ],
+  Penghargaan: [
+    'Mahkota Istana', 'Plakat Emas 3D', 'Selempang Royal', 'Berlian Apresiasi', 'Navy Kehormatan',
+    'Obsidian Award', 'Baroque Mulia', 'Karangan Jasa', 'Marun Dedikasi', 'Perak Eksekutif',
+    'Pilar Pengabdian', 'Art Deco Prestige', 'Sampanye Elegan', 'Sinar Apresiasi', 'Lencana Mitra',
+    'Matte Premium', 'Rose Gold Mulia', 'Grafit Korporat', 'Tembaga Klasik', 'Plum VIP'
+  ],
+  Kompetisi: [
+    'Chevron Dinamis', 'Prisma Juara', 'Heksagon Arena', 'Pita Diagonal', 'Sinar Trofi',
+    'Segitiga Sport', 'Neon Turnamen', 'Merah Semangat', 'Biru Kompetisi', 'Obsidian MVP',
+    'Gelombang Cepat', 'Berlian Finalis', 'Pilar Lomba', 'Art Deco Arena', 'Origami Taktis',
+    'Selempang Emas', 'Lencana Jawara', 'Kobalt Tangguh', 'Oranye Energi', 'Perak Podium'
+  ],
+  Pelatihan: [
+    'Pilar Korporat', 'Matte Eksekutif', 'Heksagon Tech', 'Chevron Kompetensi', 'Minimalis Pro',
+    'Pita Samping', 'Gelombang Digital', 'Prisma Inovasi', 'Kobalt Sertifikasi', 'Teal Praktisi',
+    'Grafit Modern', 'Gading Diklat', 'Art Deco Bisnis', 'Origami Agile', 'Lengkung Karya',
+    'Klasik BNSP', 'Zamrud Vokasi', 'Safir Bootcamp', 'Perak Industri', 'Indigo Expert'
+  ],
+  Seminar: [
+    'Lengkung Modern', 'Gelombang Forum', 'Matte Konferensi', 'Pilar Pembicara', 'Minimalis Panggung',
+    'Pirus Webinar', 'Prisma Gagasan', 'Origami Edukasi', 'Heksagon Simposium', 'Chevron Talkshow',
+    'Selempang Tamu', 'Pastel Parenting', 'Cat Air Inspirasi', 'Navy Nasional', 'Sampanye Kuliah',
+    'Kerang Estetik', 'Karangan Akademia', 'Kobalt Panelis', 'Rose Gold Forum', 'Toska VIP'
+  ]
+};
+
+const EXTRA_CATEGORY_TOPICS = {
+  Pendidikan: [
+    ['Sertifikat Hafalan & Adab', 'SERTIFIKAT PENDIDIKAN', 'SISWA TELADAN'],
+    ['Piagam Proyek P5 Sekolah', 'PIAGAM PROYEK P5', 'KARYA TERBAIK'],
+    ['Sertifikat Praktikum Lab', 'SERTIFIKAT PRAKTIKUM', 'LULUS PRAKTIK'],
+    ['Piagam Duta Bahasa Sekolah', 'PIAGAM DUTA BAHASA', 'DUTA BAHASA'],
+    ['Sertifikat Studi Tiru', 'SERTIFIKAT STUDI TIRU', 'PESERTA AKTIF'],
+    ['Piagam Ketua Kelas Teladan', 'PIAGAM KEPEMIMPINAN', 'KETUA KELAS TERBAIK'],
+    ['Sertifikat Program Akselerasi', 'SERTIFIKAT AKSELERASI', 'LULUS UNGGULAN'],
+    ['Piagam Perpustakaan Digital', 'PIAGAM LITERASI', 'PEMBACA TERAKTIF'],
+    ['Sertifikat Kelas Industri SMK', 'SERTIFIKAT INDUSTRI', 'KOMPETENSI UTAMA'],
+    ['Piagam Pelepasan Kelas Akhir', 'PIAGAM PELEPASAN', 'ALUMNI BERPRESTASI'],
+    ['Sertifikat Asisten Laboratorium', 'SERTIFIKAT ASISTEN', 'ASISTEN TERBAIK'],
+    ['Piagam Siswa Berbudi Pekerti', 'PIAGAM AKHLAK MULIA', 'TELADAN SEKOLAH'],
+    ['Sertifikat Bahasa Arab Dasar', 'SERTIFIKAT BAHASA', 'TINGKAT LANJUT'],
+    ['Piagam Karya Tulis Ilmiah', 'PIAGAM KTI', 'PENULIS TERBAIK'],
+    ['Sertifikat Teaching Factory', 'SERTIFIKAT TEFA', 'PRODUKTIF TERBAIK'],
+    ['Piagam Pramuka Garuda', 'PIAGAM PRAMUKA', 'PENGGALANG TELADAN'],
+    ['Sertifikat Tutor Sebaya', 'SERTIFIKAT MENTOR', 'TUTOR SEBAYA'],
+    ['Piagam Olimpiade Sekolah', 'PIAGAM AKADEMIK', 'PERWAKILAN SEKOLAH'],
+    ['Sertifikat Ekskul Jurnalistik', 'SERTIFIKAT JURNALIS', 'REDAKSI MUDA'],
+    ['Piagam Kehadiran Sempurna', 'PIAGAM DISIPLIN', 'TANPA ALPA']
+  ],
+  Peringkat: [
+    ['Peringkat 1 Semester Ganjil', 'PIAGAM PERINGKAT I', 'PERINGKAT 1'],
+    ['Peringkat 2 Semester Ganjil', 'PIAGAM PERINGKAT II', 'PERINGKAT 2'],
+    ['Peringkat 3 Semester Ganjil', 'PIAGAM PERINGKAT III', 'PERINGKAT 3'],
+    ['Peringkat 1 Paralel Tingkat', 'PIAGAM JUARA UMUM', 'PERINGKAT 1 PARALEL'],
+    ['Peringkat 2 Paralel Tingkat', 'PIAGAM PRESTASI', 'PERINGKAT 2 PARALEL'],
+    ['Peringkat 3 Paralel Tingkat', 'PIAGAM PRESTASI', 'PERINGKAT 3 PARALEL'],
+    ['Nilai Sempurna 100 Ujian', 'PIAGAM NILAI SEMPURNA', 'SKOR 100'],
+    ['Top 5 Prestasi Akademik', 'PIAGAM TOP 5', 'TOP 5 TERBAIK'],
+    ['Lulusan Terbaik Angkatan', 'PIAGAM LULUSAN TERBAIK', 'BEST GRADUATE'],
+    ['Peringkat 1 Praktik Kejuruan', 'PIAGAM KEJURUAN', 'TERBAIK KOMPETENSI'],
+    ['Peringkat 1 Tahfidz & Akademik', 'PIAGAM BINTANG TERPADU', 'JUARA TERPADU'],
+    ['Harapan II Akademik Kelas', 'PIAGAM HARAPAN', 'HARAPAN II'],
+    ['Harapan III Akademik Kelas', 'PIAGAM HARAPAN', 'HARAPAN III'],
+    ['Peringkat Terbaik IPA / Sains', 'PIAGAM SAINS', 'BEST IN SCIENCE'],
+    ['Peringkat Terbaik Informatika', 'PIAGAM INFORMATIKA', 'BEST IN CODING'],
+    ['Peringkat Terbaik Desain DKV', 'PIAGAM DESAIN', 'BEST IN DESIGN'],
+    ['Peringkat Terbaik Akuntansi', 'PIAGAM AKUNTANSI', 'BEST IN ACCOUNTING'],
+    ['Peringkat Terbaik Bahasa Arab', 'PIAGAM BAHASA ARAB', 'MUMTAZ BAHASA'],
+    ['Siswa Paling Berkembang', 'PIAGAM PROGRESIF', 'MOST IMPROVED'],
+    ['Bintang Kehormatan Dekan/Kepsek', 'DEAN LIST AWARD', 'HONOR ROLL']
+  ],
+  Keagamaan: [
+    ['Syahadah Tahfidz 1 Juz', 'SYAHADAH TAHFIDZ', 'HAFAL 1 JUZ'],
+    ['Syahadah Tahfidz 3 Juz', 'SYAHADAH TAHFIDZ', 'HAFAL 3 JUZ'],
+    ['Syahadah Tahfidz 5 Juz', 'SYAHADAH TAHFIDZ', 'HAFAL 5 JUZ'],
+    ['Syahadah Tahfidz 10 Juz', 'SYAHADAH TAHFIDZ', 'HAFAL 10 JUZ'],
+    ['Syahadah Tahfidz 30 Juz', 'SYAHADAH KUBRA', 'HAFIDZ 30 JUZ'],
+    ['Sertifikat Tahsin Al-Quran', 'SYAHADAH TAHSIN', 'LULUS MUMTAZ'],
+    ['Piagam MHQ Cabang Remaja', 'PIAGAM MHQ', 'JUARA I MHQ'],
+    ['Piagam Qiraatul Kutub', 'PIAGAM KITAB KUNING', 'JUARA I MQK'],
+    ['Sertifikat Manasik Haji Siswa', 'SERTIFIKAT MANASIK', 'PESERTA MANASIK'],
+    ['Piagam Kaligrafi Naskhi/Tsuluts', 'PIAGAM KALIGRAFI', 'KARYA TERBAIK'],
+    ['Sertifikat Kajian Kitab Akhlak', 'SERTIFIKAT KAJIAN', 'SANTRI AKTIF'],
+    ['Piagam Lomba Dai Cilik/Remaja', 'PIAGAM DA\'I MUDA', 'JUARA I DAKWAH'],
+    ['Sertifikat Khataman Akbar', 'SYAHADAH KHATAM', 'KHATAM AL-QURAN'],
+    ['Piagam Nasyid & Rebana Islami', 'PIAGAM NASYID', 'TIM TERBAIK'],
+    ['Sertifikat Mabit & Qiyamullail', 'SERTIFIKAT MABIT', 'PESERTA TERBAIK'],
+    ['Piagam Lomba Cerdas Cermat PAI', 'PIAGAM CCI', 'JUARA I PAI'],
+    ['Sertifikat Mentoring Islami', 'SERTIFIKAT MENTORING', 'MENTEE TELADAN'],
+    ['Piagam Duta Masjid Sekolah', 'PIAGAM REMAJA MASJID', 'TAKMIR MUDA'],
+    ['Sertifikat Sanlat Ramadhan', 'SERTIFIKAT SANLAT', 'SANTRI TERBAIK'],
+    ['Piagam Musabaqah Syarhil Quran', 'PIAGAM MSQ', 'REGU TERBAIK']
+  ],
+  'Seni & Budaya': [
+    ['Festival Batik Pelajar', 'PIAGAM BATIK', 'DESAINER BATIK MUDA'],
+    ['Lomba Tari Kreasi Nusantara', 'PIAGAM TARI KREASI', 'PENARI UNGGULAN'],
+    ['Festival Vokal & Solo Song', 'PIAGAM VOKAL', 'PENYANYI TERBAIK'],
+    ['Pameran Seni Rupa & Sketsa', 'SERTIFIKAT PAMERAN', 'PERUPA MUDA'],
+    ['Lomba Fotografi Budaya', 'PIAGAM FOTOGRAFI', 'FOTO TERBAIK'],
+    ['Festival Film Pendek Siswa', 'PIAGAM SINEMA', 'SUTRADARA TERBAIK'],
+    ['Lomba Cipta & Baca Puisi', 'PIAGAM SASTRA', 'PENYAIR MUDA'],
+    ['Festival Gamelan & Etnik', 'PIAGAM KARAWITAN', 'PENABUH TERBAIK'],
+    ['Lomba Komik & Ilustrasi', 'PIAGAM ILUSTRASI', 'ILUSTRATOR TERBAIK'],
+    ['Pentas Drama & Monolog', 'PIAGAM TEATER', 'PEMERAN UTAMA'],
+    ['Lomba Busana Adat Nusantara', 'PIAGAM BUSANA ADAT', 'PENAMPILAN TERBAIK'],
+    ['Workshop Keramik & Patung', 'SERTIFIKAT KRIYA', 'SENIMAN MUDA'],
+    ['Festival Paduan Suara Daerah', 'PIAGAM PADUS', 'GOLD MEDAL CHOIR'],
+    ['Lomba Menulis Cerpen Pelajar', 'PIAGAM CERPEN', 'PENULIS TERBAIK'],
+    ['Pameran Kaligrafi & Ornamen', 'SERTIFIKAT KARYA', 'KARYA PILIHAN'],
+    ['Lomba Musik Akustik Sekolah', 'PIAGAM MUSIK', 'BAND TERBAIK'],
+    ['Festival Wayang & Dongeng', 'PIAGAM TRADISI', 'PENDONGENG TERBAIK'],
+    ['Apresiasi Sanggar Seni', 'PIAGAM SANGGAR', 'PELESTARI BUDAYA'],
+    ['Lomba Poster Kebudayaan', 'PIAGAM POSTER', 'VISUAL TERBAIK'],
+    ['Festival Desain Motif Kain', 'PIAGAM MOTIF', 'MOTIF TERUNIK']
+  ],
+  'Alam & Botani': [
+    ['Gerakan Sekolah Hijau', 'PIAGAM SEKOLAH HIJAU', 'KADER ADIWIYATA'],
+    ['Lomba Taman Kelas Asri', 'PIAGAM TAMAN KELAS', 'KELAS TERASRI'],
+    ['Ekspedisi Gunung & Rimba', 'SERTIFIKAT EKSPEDISI', 'TIM PENJELAJAH'],
+    ['Pelatihan Hidroponik Modern', 'SERTIFIKAT HIDROPONIK', 'PETANI URBAN'],
+    ['Aksi Bersih Sungai & Pantai', 'PIAGAM KONSERVASI', 'RELAWAN LINGKUNGAN'],
+    ['Lomba Daur Ulang Kreatif', 'PIAGAM DAUR ULANG', 'INOVASI ECO'],
+    ['Festival Flora & Anggrek', 'SERTIFIKAT BOTANI', 'KOLEKTOR TERBAIK'],
+    ['Kampanye Nol Sampah Plastik', 'PIAGAM ZERO WASTE', 'DUTA BEBAS PLASTIK'],
+    ['Workshop Pembuatan Kompos', 'SERTIFIKAT KOMPOS', 'PRAKTISI ORGANIK'],
+    ['Lomba Karya Ilmiah Ekologi', 'PIAGAM EKOLOGI', 'PENELITI ALAM'],
+    ['Program Penanaman Mangrove', 'PIAGAM MANGROVE', 'PENJAGA PESISIR'],
+    ['Duta Konservasi Satwa', 'PIAGAM SATWA', 'SAHABAT SATWA'],
+    ['Pelatihan Urban Farming', 'SERTIFIKAT AGRARIS', 'KREATOR PANGAN'],
+    ['Lomba Fotografi Alam Liar', 'PIAGAM ALAM', 'LENSA ALAM TERBAIK'],
+    ['Kemah Bakti Pecinta Alam', 'SERTIFIKAT KEMAH', 'PESERTA TANGGUH'],
+    ['Apresiasi Kebun Toga Sekolah', 'PIAGAM HERBAL', 'PENGELOLA TOGA'],
+    ['Aksi Hemat Listrik & Air', 'PIAGAM ENERGI HIJAU', 'PELOPOR HEMAT'],
+    ['Festival Eco-Enzyme Nusantara', 'SERTIFIKAT ECO-ENZYME', 'PESERTA AKTIF'],
+    ['Lomba Terrarium & Bonsai', 'PIAGAM BOTANI', 'KARYA TERINDAH'],
+    ['Relawan Tanggap Bencana Alam', 'PIAGAM KEMANUSIAAN', 'RELAWAN TANGGUH']
+  ],
+  Penghargaan: [
+    ['Penghargaan Guru Berdedikasi', 'PIAGAM PENGABDIAN', 'GURU TELADAN'],
+    ['Apresiasi Wali Kelas Terbaik', 'PIAGAM APRESIASI', 'WALI KELAS FAVORIT'],
+    ['Penghargaan Staf TU Terbaik', 'PIAGAM KINERJA', 'STAF BERPRESTASI'],
+    ['Apresiasi Mitra DUDI SMK', 'PIAGAM KEMITRAAN', 'MITRA STRATEGIS'],
+    ['Penghargaan Donatur & Wakaf', 'PIAGAM TERIMA KASIH', 'DONATUR MULIA'],
+    ['Apresiasi Pembina Ekskul', 'PIAGAM PEMBINA', 'PEMBINA INSPIRATIF'],
+    ['Penghargaan Masa Bakti 5 Th', 'PIAGAM LOYALITAS', '5 TAHUN MENGABDI'],
+    ['Penghargaan Masa Bakti 15 Th', 'PIAGAM LOYALITAS', '15 TAHUN MENGABDI'],
+    ['Apresiasi Kepala Lab Terbaik', 'PIAGAM KINERJA', 'PENGELOLA TERBAIK'],
+    ['Penghargaan Layanan Prima', 'SERVICE EXCELLENCE', 'PELAYANAN TERBAIK'],
+    ['Apresiasi Tim Akreditasi', 'PIAGAM PENGHARGAAN', 'TIM SUKSES'],
+    ['Penghargaan Inovator Digital', 'INNOVATION AWARD', 'INOVATOR TERBAIK'],
+    ['Apresiasi Pengurus Komite', 'PIAGAM KOMITE', 'PENGURUS TELADAN'],
+    ['Penghargaan Kebersihan Unit', 'PIAGAM KEBERSIHAN', 'UNIT TERBERSIH'],
+    ['Apresiasi Mentor Magang', 'PIAGAM MENTOR', 'PEMBIMBING TERBAIK'],
+    ['Penghargaan Tokoh Pendidikan', 'LIFETIME AWARD', 'TOKOH INSPIRATIF'],
+    ['Apresiasi Relawan Kesehatan', 'PIAGAM KESEHATAN', 'RELAWAN TERBAIK'],
+    ['Penghargaan Tim Media Sekolah', 'PIAGAM KREATIF', 'TIM MEDIA TERBAIK'],
+    ['Apresiasi Penjaga Keamanan', 'PIAGAM DEDIKASI', 'PETUGAS TELADAN'],
+    ['Penghargaan Kolaborasi Terbaik', 'PARTNERSHIP AWARD', 'MITRA KOLABORASI']
+  ],
+  Kompetisi: [
+    ['Olimpiade Sains Nasional', 'PIAGAM OSN', 'MEDALI EMAS'],
+    ['Lomba Kompetensi Siswa (LKS)', 'PIAGAM LKS', 'JUARA I PROVINSI'],
+    ['Turnamen Basket Pelajar', 'PIAGAM BASKET', 'TIM JUARA I'],
+    ['Turnamen Bola Voli Antar SMA', 'PIAGAM VOLI', 'JUARA I PUTRA/PUTRI'],
+    ['Kejuaraan Pencak Silat', 'PIAGAM PENCAK SILAT', 'JUARA I TANDING'],
+    ['Kejuaraan Taekwondo Pelajar', 'PIAGAM TAEKWONDO', 'MEDALI EMAS'],
+    ['Lomba Renang & Atletik', 'PIAGAM ATLETIK', 'JUARA I SPRINT'],
+    ['Lomba Tenis Meja Sekolah', 'PIAGAM TENIS MEJA', 'JUARA I TUNGGAL'],
+    ['Kompetisi Coding & Hackathon', 'HACKATHON AWARD', 'BEST SOLUTION'],
+    ['Lomba UI/UX & Web Design', 'PIAGAM DIGITAL', 'DESAIN TERBAIK'],
+    ['Lomba Debat Bahasa Inggris', 'DEBATE AWARD', 'BEST SPEAKER'],
+    ['Lomba Pidato 3 Bahasa', 'PIAGAM ORASI', 'JUARA I PIDATO'],
+    ['Kompetisi Business Plan', 'PIAGAM ENTREPRENEUR', 'IDE BISNIS TERBAIK'],
+    ['Lomba Baris Berbaris (LKBB)', 'PIAGAM LKBB', 'DANTON TERBAIK'],
+    ['Lomba PMR & Pertolongan', 'PIAGAM JUMBARA', 'REGU TERBAIK'],
+    ['Kompetisi Panahan Pelajar', 'PIAGAM PANAHAN', 'JUARA I ARCHERY'],
+    ['Lomba Fotografi & Reels', 'PIAGAM KONTEN', 'KONTEN TERBAIK'],
+    ['Turnamen Mobile Esports', 'ESPORTS CHAMPION', 'FIRST PLACE'],
+    ['Lomba Karya Inovasi Tepat Guna', 'PIAGAM INOVASI', 'JUARA I KARYA'],
+    ['Kejuaraan Pramuka Penggalang', 'PIAGAM LOMBA TINGKAT', 'REGU TERGIAT I']
+  ],
+  Pelatihan: [
+    ['Bootcamp Fullstack Web', 'SERTIFIKAT BOOTCAMP', 'LULUS SANGAT BAIK'],
+    ['Pelatihan Analisis Data Excel', 'SERTIFIKAT DATA', 'KOMPETEN EXCEL'],
+    ['Diklat Manajemen Perkantoran', 'SERTIFIKAT DIKLAT', 'PESERTA 40 JP'],
+    ['Workshop Video Editing Pro', 'SERTIFIKAT WORKSHOP', 'EDITOR MUDA'],
+    ['Pelatihan Jaringan MikroTik', 'SERTIFIKAT JARINGAN', 'TEKNISI KOMPETEN'],
+    ['Diklat Desain Grafis & Brand', 'SERTIFIKAT DESAIN', 'DESAINER KOMPETEN'],
+    ['Pelatihan Kewirausahaan Muda', 'SERTIFIKAT BISNIS', 'CALON WIRAUSAHA'],
+    ['Bimtek Pembelajaran Mendalam', 'SERTIFIKAT BIMTEK', 'GURU INOVATIF'],
+    ['Pelatihan Administrasi Keuangan', 'SERTIFIKAT KEUANGAN', 'LULUS UJI PRAKTIK'],
+    ['Workshop Robotika & Arduino', 'SERTIFIKAT ROBOTIKA', 'MAKER KOMPETEN'],
+    ['Pelatihan Public Relations', 'SERTIFIKAT KOMUNIKASI', 'KOMUNIKATOR PRO'],
+    ['Diklat Keselamatan Kerja (K3)', 'SERTIFIKAT K3', 'PESERTA TERSERTIFIKASI'],
+    ['Pelatihan Copywriting & SEO', 'SERTIFIKAT DIGITAL', 'CONTENT STRATEGIST'],
+    ['Workshop Animasi 2D & 3D', 'SERTIFIKAT ANIMASI', 'ANIMATOR MUDA'],
+    ['Pelatihan Barista & Kuliner', 'SERTIFIKAT KULINER', 'LULUS PRAKTIK'],
+    ['Diklat Pengelolaan Perpustakaan', 'SERTIFIKAT DIKLAT', 'PUSTAKAWAN AKTIF'],
+    ['Pelatihan Bahasa Inggris Kerja', 'CERTIFICATE OF TRAINING', 'INTERMEDIATE LEVEL'],
+    ['Workshop Cloud & DevOps Dasar', 'SERTIFIKAT CLOUD', 'PESERTA AKTIF'],
+    ['Pelatihan Manajemen Proyek', 'SERTIFIKAT MANAJEMEN', 'PROJECT LEAD'],
+    ['Diklat Jurnalistik & Penyiaran', 'SERTIFIKAT BROADCAST', 'REPORTER MUDA']
+  ],
+  Seminar: [
+    ['Seminar Nasional Pendidikan', 'SERTIFIKAT SEMINAR', 'PESERTA NASIONAL'],
+    ['Webinar Transformasi Digital', 'SERTIFIKAT WEBINAR', 'PESERTA AKTIF'],
+    ['Symposium Riset & Inovasi', 'SERTIFIKAT SIMPOSIUM', 'PRESENTER'],
+    ['Talkshow Kewirausahaan Muda', 'SERTIFIKAT TALKSHOW', 'PESERTA'],
+    ['Kuliah Tamu Industri Kreatif', 'SERTIFIKAT KULIAH TAMU', 'MAHASISWA / SISWA'],
+    ['Forum Diskusi Kepala Sekolah', 'SERTIFIKAT FORUM', 'DELEGASI RESMI'],
+    ['Seminar Keamanan Digital Anak', 'SERTIFIKAT SEMINAR', 'ORANG TUA & GURU'],
+    ['Webinar Karier & Persiapan Kerja', 'SERTIFIKAT WEBINAR', 'CALON PROFESIONAL'],
+    ['Konferensi Pemuda Nusantara', 'CONFERENCE CERTIFICATE', 'YOUTH DELEGATE'],
+    ['Seminar Literasi Keuangan', 'SERTIFIKAT SEMINAR', 'PESERTA AKTIF'],
+    ['Talkshow Motivasi & Sukses', 'SERTIFIKAT MOTIVASI', 'PESERTA INSPIRATIF'],
+    ['Bedah Kurikulum Merdeka', 'SERTIFIKAT DISEMINASI', 'PENDIDIK AKTIF'],
+    ['Seminar Kesehatan Remaja', 'SERTIFIKAT KESEHATAN', 'PESERTA'],
+    ['Webinar AI untuk Guru & Siswa', 'SERTIFIKAT WEBINAR AI', 'PESERTA AKTIF'],
+    ['Forum Alumni & Jejaring Kerja', 'SERTIFIKAT FORUM', 'PESERTA'],
+    ['Seminar Anti Narkoba & Bullying', 'SERTIFIKAT EDUKASI', 'PESERTA'],
+    ['Simposium Bahasa & Sastra', 'SERTIFIKAT SIMPOSIUM', 'PEMAKALAH'],
+    ['Webinar Beasiswa Dalam/Luar Negeri', 'SERTIFIKAT WEBINAR', 'PEJUANG BEASISWA'],
+    ['Talkshow Konten Kreator Positif', 'SERTIFIKAT TALKSHOW', 'KREATOR MUDA'],
+    ['Konferensi Pendidikan Islam', 'SERTIFIKAT KONFERENSI', 'PESERTA RESMI']
+  ]
+};
 
 const CURATED_BG_PATTERNS = [
   'none', 'guilloche', 'islamic-geo', 'sunburst', 'dots-luxury', 'diagonal-lines', 'paper-grain',
   'batik-kawung', 'batik-parang', 'batik-mega-mendung', 'batik-truntum',
   'botanical-leaves', 'sakura-floral', 'tropical-fern', 'watercolor-wash',
-  'stained-mosaic', 'constellation', 'origami-facets', 'arabesque-wave'
+  'stained-mosaic', 'constellation', 'origami-facets', 'arabesque-wave',
+  'tenun-songket', 'warm-linen-weave', 'celestial-arcs', 'art-nouveau-fan'
 ];
 
 const CURATED_FRAME_TEXTURES = ['none', 'brushed', 'engraved', 'dotted', 'weave', 'diamond-mesh', 'stitch-gold', 'fluted-3d', 'guilloche-band', 'star-studs'];
@@ -1763,26 +2166,231 @@ const CATEGORY_SPEC_GROUPS = [
   }
 ];
 
-function buildExpandedTemplatePack() {
-  const out = [];
+function buildAllCuratedTemplates() {
+  const TARGET_PER_CATEGORY = 100;
+  const DESIGN_CATEGORIES = [
+    'Pendidikan', 'Peringkat', 'Keagamaan', 'Seni & Budaya', 'Alam & Botani',
+    'Penghargaan', 'Kompetisi', 'Pelatihan', 'Seminar'
+  ];
+  const { cornerMotifs, edgeAccents, headerCrests, innerContours, symmetries } = FRAME_BLUEPRINT_CATALOG;
+  const usedShapeSignatures = new Set();
+  const usedNames = new Set();
+
+  const allocateUniqueBlueprint = (frameStyle, seed) => {
+    const cLen = cornerMotifs.length;
+    const eLen = edgeAccents.length;
+    const hLen = headerCrests.length;
+    const iLen = innerContours.length;
+    const sLen = symmetries.length;
+    for (let attempt = 0; attempt < 2500; attempt += 1) {
+      const k = seed + attempt * 7;
+      const cornerMotif = cornerMotifs[(k * 3 + attempt) % cLen];
+      const edgeAccent = edgeAccents[(k * 5 + Math.floor(attempt / 3)) % eLen];
+      const headerCrest = headerCrests[(k * 7 + Math.floor(attempt / 5)) % hLen];
+      const innerContour = innerContours[(k * 11 + Math.floor(attempt / 7)) % iLen];
+      const cornerMirror = symmetries[(k * 13 + Math.floor(attempt / 11)) % sLen];
+      const sig = `${frameStyle}|${cornerMotif}|${edgeAccent}|${headerCrest}|${innerContour}|${cornerMirror}`;
+      if (!usedShapeSignatures.has(sig)) {
+        usedShapeSignatures.add(sig);
+        return {
+          shapeSignature: sig,
+          frameBlueprint: { cornerMotif, edgeAccent, headerCrest, innerContour, cornerMirror }
+        };
+      }
+    }
+    const fallbackSig = `${frameStyle}|custom-${seed}`;
+    usedShapeSignatures.add(fallbackSig);
+    return {
+      shapeSignature: fallbackSig,
+      frameBlueprint: {
+        cornerMotif: cornerMotifs[seed % cLen],
+        edgeAccent: edgeAccents[(seed * 3) % eLen],
+        headerCrest: headerCrests[(seed * 5) % hLen],
+        innerContour: innerContours[(seed * 7) % iLen],
+        cornerMirror: symmetries[seed % sLen]
+      }
+    };
+  };
+
+  // 1. Daftarkan semua template inti (non-Kustom) sambil memastikan tanda tangan bentuk unik
+  const coreNonCustom = CORE_CERTIFICATE_TEMPLATES.slice(0, -1).map((tpl, idx) => {
+    const fs = tpl.frameStyle || `auto-${tpl.id}`;
+    const sig = `${fs}|core-${tpl.id}|none|none|rect|all-4`;
+    usedShapeSignatures.add(sig);
+    usedNames.add(tpl.name.toLowerCase());
+    return { ...tpl, shapeSignature: sig };
+  });
+  const customBgTpl = CORE_CERTIFICATE_TEMPLATES[CORE_CERTIFICATE_TEMPLATES.length - 1];
+
+  // Hitung jumlah awal per kategori dari coreNonCustom
+  const countByCategory = {};
+  for (const cat of DESIGN_CATEGORIES) countByCategory[cat] = 0;
+  for (const t of coreNonCustom) {
+    if (countByCategory[t.category] !== undefined) countByCategory[t.category] += 1;
+  }
+
+  const expanded = [];
   let seq = 0;
-  for (const grp of CATEGORY_SPEC_GROUPS) {
+
+  const pushUniqueTemplate = (cat, label, sampleTitle, sampleRole, catIndex, framePool, catOrderIdx) => {
+    // Pastikan nama unik 100% di seluruh galeri
+    let finalName = label;
+    if (usedNames.has(finalName.toLowerCase())) {
+      const editions = CATEGORY_EDITION_LABELS[cat] || ['Klasik', 'Modern', 'Elegan', 'Premium'];
+      let suffixTry = 0;
+      while (usedNames.has(finalName.toLowerCase())) {
+        const ed = editions[(catIndex + suffixTry) % editions.length];
+        finalName = suffixTry < editions.length ? `${label} · ${ed}` : `${label} · ${ed} ${suffixTry + 1}`;
+        suffixTry += 1;
+      }
+    }
+    usedNames.add(finalName.toLowerCase());
+
+    const pal = CURATED_PALETTES[(seq * 5 + catOrderIdx * 7 + catIndex * 3) % CURATED_PALETTES.length];
+    const pool = framePool && framePool.length > 0 ? framePool : CURATED_CANVA_FRAMES;
+    const frameStyle = pool[(catIndex * 3 + catOrderIdx * 2 + Math.floor(catIndex / pool.length)) % pool.length];
+    const { shapeSignature, frameBlueprint } = allocateUniqueBlueprint(frameStyle, seq * 17 + catOrderIdx * 131 + catIndex * 29);
+
+    const bgPattern = CURATED_BG_PATTERNS[(seq * 7 + catIndex * 3 + catOrderIdx) % CURATED_BG_PATTERNS.length];
+    const frameTexture = CURATED_FRAME_TEXTURES[(seq * 3 + catIndex + catOrderIdx * 2) % CURATED_FRAME_TEXTURES.length];
+    const fSet = CURATED_FONT_SETS[(seq + catIndex * 2 + catOrderIdx) % CURATED_FONT_SETS.length];
+    const slug = `${cat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${finalName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`;
+    const badge = pal.isDark ? 'VIP' : (catIndex % 5 === 0 ? 'Unggulan' : (catIndex % 3 === 0 ? 'Artistik' : (catIndex % 4 === 0 ? 'Estetik' : 'Premium')));
+
+    expanded.push({
+      id: `tpl-${slug}-${seq + 1}`,
+      name: finalName,
+      category: cat,
+      badge,
+      isDark: Boolean(pal.isDark),
+      description: `Bingkai unik ${frameStyle.replace(/-/g, ' ')} + aksen ${frameBlueprint.cornerMotif.replace(/-/g, ' ')} bernuansa ${pal.label} untuk ${cat.toLowerCase()}.`,
+      accentColor: pal.accent,
+      secondaryColor: pal.secondary,
+      bgColor: pal.bg1,
+      textColor: pal.text,
+      mutedColor: pal.muted,
+      titleFont: fSet.t,
+      nameFont: fSet.n,
+      bodyFont: fSet.b,
+      titleEffect: pal.isDark ? 'gold-foil' : (seq % 5 === 0 ? 'gold-foil' : (seq % 7 === 0 ? 'royal-grad' : (seq % 9 === 0 ? 'emboss' : 'none'))),
+      nameEffect: pal.isDark ? 'glow' : (seq % 11 === 0 ? 'soft-shadow' : 'none'),
+      rolePillStyle: (seq + catIndex) % 3 === 1,
+      frameStyle,
+      frameBlueprint,
+      shapeSignature,
+      frameFinish: pal.finish,
+      frameTexture,
+      frameWidth: ['batik-border', 'bevel-3d', 'double-3d', 'diamond-lattice-border', 'royal-crest-arch'].includes(frameStyle) ? 24 : 18,
+      frameInset: 34 + ((catIndex * 3) % 14),
+      frameRadius: frameStyle === 'modern-minimal' ? 16 : (frameStyle === 'multi-pastel-blocks' || frameStyle === 'floating-card-matte' ? 12 : 0),
+      frameGlow: pal.isDark ? 44 : 18,
+      frameGlowColor: pal.secondary,
+      frameSheen: pal.isDark ? 64 : 38,
+      frameShadow: pal.isDark ? 56 : 34,
+      frameColor3: pal.c3,
+      frameOrnaments: frameStyle !== 'multi-pastel-blocks' && frameStyle !== 'origami-corners',
+      bgMode: (seq + catIndex) % 3 === 0 ? 'radial' : ((seq + catIndex) % 3 === 1 ? 'linear' : 'silk'),
+      bgColor1: pal.bg1,
+      bgColor2: pal.bg2,
+      bgColor3: pal.bg3,
+      bgAngle: 105 + ((seq * 15) % 150),
+      bgLightGlow: pal.isDark ? 36 : 24,
+      bgLightColor: pal.isDark ? '#fde68a' : '#ffffff',
+      bgShimmer: pal.isDark ? 42 : (seq % 4 === 0 ? 20 : 10),
+      bgVignette: pal.isDark ? 34 : 8,
+      bgPattern,
+      bgPatternOpacity: pal.isDark ? 18 : 12,
+      sampleTitle,
+      sampleRole
+    });
+    seq += 1;
+    countByCategory[cat] += 1;
+  };
+
+  // 2. Masukkan seluruh entri kurasi pertama dari CATEGORY_SPEC_GROUPS
+  CATEGORY_SPEC_GROUPS.forEach((grp, catOrderIdx) => {
+    const pool = CATEGORY_FRAME_POOLS[grp.category] || CURATED_CANVA_FRAMES;
     for (let i = 0; i < grp.names.length; i += 1) {
+      if (countByCategory[grp.category] >= TARGET_PER_CATEGORY) break;
       const [label, sampleTitle, sampleRole] = grp.names[i];
-      const pal = CURATED_PALETTES[(seq * 3 + i) % CURATED_PALETTES.length];
-      const frameStyle = CURATED_CANVA_FRAMES[(seq * 5 + i * 2) % CURATED_CANVA_FRAMES.length];
-      const bgPattern = CURATED_BG_PATTERNS[(seq * 7 + i) % CURATED_BG_PATTERNS.length];
-      const frameTexture = CURATED_FRAME_TEXTURES[(seq * 3 + i) % CURATED_FRAME_TEXTURES.length];
-      const fSet = CURATED_FONT_SETS[(seq + i) % CURATED_FONT_SETS.length];
-      const slug = `${grp.category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-      const badge = pal.isDark ? 'VIP' : (seq % 4 === 0 ? 'Unggulan' : (seq % 3 === 0 ? 'Artistik' : 'Premium'));
-      out.push({
+      pushUniqueTemplate(grp.category, label, sampleTitle, sampleRole, countByCategory[grp.category], pool, catOrderIdx);
+    }
+  });
+
+  // 3. Lengkapi tiap kategori hingga tepat 100 template unik (9 x 100 = 900 desain unik!)
+  DESIGN_CATEGORIES.forEach((cat, catOrderIdx) => {
+    const pool = CATEGORY_FRAME_POOLS[cat] || CURATED_CANVA_FRAMES;
+    const editions = CATEGORY_EDITION_LABELS[cat] || ['Klasik', 'Modern', 'Elegan', 'Premium'];
+    const baseGrp = CATEGORY_SPEC_GROUPS.find(g => g.category === cat);
+    const extraTopics = EXTRA_CATEGORY_TOPICS[cat] || [];
+    const topicPool = [...extraTopics, ...(baseGrp?.names || [])];
+
+    let topicIdx = 0;
+    while (countByCategory[cat] < TARGET_PER_CATEGORY) {
+      const [baseTopic, sampleTitle, sampleRole] = topicPool[topicIdx % topicPool.length];
+      const round = Math.floor(topicIdx / topicPool.length);
+      const edLabel = editions[(topicIdx + round * 5) % editions.length];
+      const candidateName = round === 0 && !usedNames.has(baseTopic.toLowerCase())
+        ? baseTopic
+        : `${baseTopic} · ${edLabel}`;
+      pushUniqueTemplate(cat, candidateName, sampleTitle, sampleRole, countByCategory[cat], pool, catOrderIdx);
+      topicIdx += 1;
+    }
+  });
+
+  // 4. TAMBAHAN +100 KOLEKSI PRO HANGAT & KREATIF PER KATEGORI (Total tepat 200 / kategori = 1.800 desain unik!)
+  const FINAL_TARGET_PER_CATEGORY = 200;
+  const WARM_BG_PATTERNS = [
+    'warm-linen-weave', 'tenun-songket', 'celestial-arcs', 'art-nouveau-fan',
+    'paper-grain', 'guilloche', 'botanical-leaves', 'batik-kawung',
+    'batik-truntum', 'arabesque-wave', 'watercolor-wash', 'sakura-floral',
+    'diagonal-lines', 'dots-luxury', 'sunburst', 'none'
+  ];
+
+  DESIGN_CATEGORIES.forEach((cat, catOrderIdx) => {
+    const baseGrp = CATEGORY_SPEC_GROUPS.find(g => g.category === cat);
+    const extraTopics = EXTRA_CATEGORY_TOPICS[cat] || [];
+    const topicPool = [...extraTopics, ...(baseGrp?.names || [])];
+    const catPool = CATEGORY_FRAME_POOLS[cat] || [];
+    // Utamakan 12 gaya bingkai Hangat/Pro baru + kombinasi elegan khusus kategori
+    const warmFramePool = [...ALL_WARM_PRO_FRAMES.slice(0, 12), ...catPool.slice(0, 12)];
+
+    let wIdx = 0;
+    while (countByCategory[cat] < FINAL_TARGET_PER_CATEGORY) {
+      const [baseTopic, sampleTitle, sampleRole] = topicPool[(wIdx * 3 + catOrderIdx) % topicPool.length];
+      const warmEd = WARM_PRO_EDITION_NAMES[(wIdx + catOrderIdx * 3) % WARM_PRO_EDITION_NAMES.length];
+      let finalName = `${baseTopic} · ${warmEd}`;
+      if (usedNames.has(finalName.toLowerCase())) {
+        const palHint = WARM_LUXURY_PALETTES[(wIdx * 5 + catOrderIdx * 2) % WARM_LUXURY_PALETTES.length].label;
+        finalName = `${baseTopic} · ${warmEd} ${palHint}`;
+        let extraN = 2;
+        while (usedNames.has(finalName.toLowerCase())) {
+          finalName = `${baseTopic} · ${warmEd} Seri ${extraN}`;
+          extraN += 1;
+        }
+      }
+      usedNames.add(finalName.toLowerCase());
+
+      const pal = WARM_LUXURY_PALETTES[(wIdx * 3 + catOrderIdx * 5 + Math.floor(wIdx / 16)) % WARM_LUXURY_PALETTES.length];
+      const frameStyle = warmFramePool[(wIdx * 5 + catOrderIdx * 3 + Math.floor(wIdx / warmFramePool.length)) % warmFramePool.length];
+      const { shapeSignature, frameBlueprint } = allocateUniqueBlueprint(
+        frameStyle,
+        50000 + seq * 23 + catOrderIdx * 197 + wIdx * 41
+      );
+      const bgPattern = WARM_BG_PATTERNS[(wIdx * 5 + catOrderIdx * 2) % WARM_BG_PATTERNS.length];
+      const frameTexture = CURATED_FRAME_TEXTURES[(wIdx * 3 + catOrderIdx) % CURATED_FRAME_TEXTURES.length];
+      const fSet = CURATED_FONT_SETS[(wIdx + catOrderIdx * 2) % CURATED_FONT_SETS.length];
+      const slug = `pro-${cat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${finalName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 38)}`;
+      const badge = pal.isDark ? 'VIP' : (wIdx % 4 === 0 ? 'Pro Hangat' : (wIdx % 3 === 0 ? 'Elegan' : (wIdx % 2 === 0 ? 'Kreatif' : 'Eksklusif')));
+
+      expanded.push({
         id: `tpl-${slug}-${seq + 1}`,
-        name: label,
-        category: grp.category,
+        name: finalName,
+        category: cat,
         badge,
+        edition: 'pro-warm',
         isDark: Boolean(pal.isDark),
-        description: `Desain ${pal.label} bergaya ${frameStyle.replace(/-/g, ' ')} untuk ${grp.category.toLowerCase()} — siap edit bebas & cetak resolusi tinggi.`,
+        description: `Koleksi Pro Hangat & Elegan (${pal.label}) dengan bingkai ${frameStyle.replace(/-/g, ' ')} + ${frameBlueprint.cornerMotif.replace(/-/g, ' ')} untuk ${cat.toLowerCase()}.`,
         accentColor: pal.accent,
         secondaryColor: pal.secondary,
         bgColor: pal.bg1,
@@ -1791,46 +2399,47 @@ function buildExpandedTemplatePack() {
         titleFont: fSet.t,
         nameFont: fSet.n,
         bodyFont: fSet.b,
-        titleEffect: pal.isDark ? 'gold-foil' : (seq % 5 === 0 ? 'gold-foil' : (seq % 7 === 0 ? 'royal-grad' : 'none')),
-        nameEffect: pal.isDark ? 'glow' : 'none',
-        rolePillStyle: seq % 3 === 1,
+        titleEffect: pal.isDark ? 'gold-foil' : (wIdx % 4 === 0 ? 'gold-foil' : (wIdx % 6 === 0 ? 'emboss' : 'none')),
+        nameEffect: pal.isDark ? 'glow' : (wIdx % 8 === 0 ? 'soft-shadow' : 'none'),
+        rolePillStyle: (wIdx + catOrderIdx) % 4 === 1,
         frameStyle,
+        frameBlueprint,
+        shapeSignature,
         frameFinish: pal.finish,
         frameTexture,
-        frameWidth: frameStyle === 'batik-border' || frameStyle === 'bevel-3d' || frameStyle === 'double-3d' ? 24 : 18,
-        frameInset: 38,
-        frameRadius: frameStyle === 'modern-minimal' ? 14 : (frameStyle === 'multi-pastel-blocks' ? 10 : 0),
-        frameGlow: pal.isDark ? 44 : 20,
+        frameWidth: ['woven-linen-border', 'mosaic-tile-terracotta', 'arch-gallery-frame', 'warm-parchment-seal', 'monogram-pillar-suite'].includes(frameStyle) ? 22 : 17,
+        frameInset: 34 + ((wIdx * 3) % 16),
+        frameRadius: ['floating-card-matte', 'warm-parchment-seal', 'modern-minimal'].includes(frameStyle) ? 14 : 0,
+        frameGlow: pal.isDark ? 42 : 16,
         frameGlowColor: pal.secondary,
-        frameSheen: pal.isDark ? 64 : 42,
-        frameShadow: pal.isDark ? 56 : 36,
+        frameSheen: pal.isDark ? 62 : 40,
+        frameShadow: pal.isDark ? 52 : 30,
         frameColor3: pal.c3,
-        frameOrnaments: frameStyle !== 'multi-pastel-blocks' && frameStyle !== 'origami-corners',
-        bgMode: seq % 3 === 0 ? 'radial' : (seq % 3 === 1 ? 'linear' : 'silk'),
+        frameOrnaments: true,
+        bgMode: (wIdx + catOrderIdx) % 3 === 0 ? 'radial' : ((wIdx + catOrderIdx) % 3 === 1 ? 'silk' : 'linear'),
         bgColor1: pal.bg1,
         bgColor2: pal.bg2,
         bgColor3: pal.bg3,
-        bgAngle: 120 + (seq % 6) * 15,
-        bgLightGlow: pal.isDark ? 36 : 26,
-        bgLightColor: pal.isDark ? '#fde68a' : '#ffffff',
-        bgShimmer: pal.isDark ? 44 : (seq % 4 === 0 ? 22 : 10),
-        bgVignette: pal.isDark ? 36 : 8,
+        bgAngle: 115 + ((wIdx * 11) % 130),
+        bgLightGlow: pal.isDark ? 34 : 28,
+        bgLightColor: pal.isDark ? '#fde68a' : '#fffdf5',
+        bgShimmer: pal.isDark ? 40 : (wIdx % 3 === 0 ? 18 : 10),
+        bgVignette: pal.isDark ? 32 : 10,
         bgPattern,
-        bgPatternOpacity: pal.isDark ? 18 : 13,
+        bgPatternOpacity: pal.isDark ? 16 : 11,
         sampleTitle,
         sampleRole
       });
       seq += 1;
+      wIdx += 1;
+      countByCategory[cat] += 1;
     }
-  }
-  return out;
+  });
+
+  return [...coreNonCustom, ...expanded, customBgTpl];
 }
 
-export const CERTIFICATE_TEMPLATES = Object.freeze([
-  ...CORE_CERTIFICATE_TEMPLATES.slice(0, -1),
-  ...buildExpandedTemplatePack(),
-  CORE_CERTIFICATE_TEMPLATES[CORE_CERTIFICATE_TEMPLATES.length - 1]
-]);
+export const CERTIFICATE_TEMPLATES = Object.freeze(buildAllCuratedTemplates());
 
 export function getCertificateTemplateById(id) {
   return CERTIFICATE_TEMPLATES.find(t => t.id === id) || CERTIFICATE_TEMPLATES[0];
@@ -1862,6 +2471,7 @@ export function buildConfigFromTemplate(baseConfig = {}, tpl = CERTIFICATE_TEMPL
     bgContrast: 100,
     frameColor3: resolved.frameColor3 || '#fef08a',
     frameStyle: resolved.frameStyle || 'auto',
+    frameBlueprint: resolved.frameBlueprint ? { ...resolved.frameBlueprint } : null,
     frameFinish: resolved.frameFinish || 'solid',
     frameTexture: resolved.frameTexture || 'none',
     frameWidth: Number(resolved.frameWidth) || 16,

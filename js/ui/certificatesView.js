@@ -1216,6 +1216,61 @@ function drawBackgroundPattern(ctx, w, h, patternId, color, opacityPct = 10) {
         ctx.stroke();
       }
     }
+  } else if (patternId === 'tenun-songket') {
+    // Motif tenun songket Nusantara belah ketupat bertumpuk halus
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.15;
+    ctx.globalAlpha = alpha * 0.52;
+    const step = 68;
+    for (let y = 0; y < h + step; y += step) {
+      for (let x = 0; x < w + step; x += step) {
+        const cx = x + (Math.round(y / step) % 2 === 1 ? step / 2 : 0);
+        ctx.beginPath();
+        ctx.moveTo(cx, y - 20); ctx.lineTo(cx + 20, y);
+        ctx.lineTo(cx, y + 20); ctx.lineTo(cx - 20, y); ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, y - 8); ctx.lineTo(cx + 8, y);
+        ctx.lineTo(cx, y + 8); ctx.lineTo(cx - 8, y); ctx.closePath();
+        ctx.stroke();
+      }
+    }
+  } else if (patternId === 'warm-linen-weave') {
+    // Anyaman kain linen hangat horizontal & vertikal super halus
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.85;
+    ctx.globalAlpha = alpha * 0.34;
+    for (let x = 0; x < w; x += 22) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 0; y < h; y += 22) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+  } else if (patternId === 'celestial-arcs') {
+    // Busur orbit cakrawala tipis konsentris di latar belakang
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = alpha * 0.42;
+    for (let r = 240; r <= Math.max(w, h) * 0.85; r += 115) {
+      ctx.beginPath(); ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2); ctx.stroke();
+    }
+  } else if (patternId === 'art-nouveau-fan') {
+    // Pola kipas Art Nouveau elegan berlapis
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.1;
+    ctx.globalAlpha = alpha * 0.46;
+    const rad = 52;
+    for (let row = 0; row * rad < h + rad; row += 1) {
+      for (let col = 0; col * rad * 2 < w + rad * 2; col += 1) {
+        const cx = col * rad * 2 + (row % 2 === 1 ? rad : 0);
+        const cy = row * rad;
+        for (const scale of [1, 0.72, 0.44]) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad * scale, Math.PI, 0);
+          ctx.stroke();
+        }
+      }
+    }
   }
   ctx.restore();
 }
@@ -2402,10 +2457,905 @@ function drawCustomFrameStyle(ctx, w, h, config, tpl) {
     ctx.restore();
     ctx.strokeStyle = secondary; ctx.lineWidth = 2;
     ctx.strokeRect(inset + 14, inset + 14, w - (inset + 14) * 2, h - (inset + 14) * 2);
+  } else if (style === 'ribbon-sash-top') {
+    // Pita selempang diagonal mewah melintang sudut kiri atas & kanan bawah + garis emas ganda
+    const c3 = config.frameColor3 || '#fef08a';
+    const drawSash = (ox, oy, sx, sy) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.scale(sx, sy);
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(440, 0); ctx.lineTo(0, 310); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.moveTo(0, 265); ctx.lineTo(380, 0); ctx.lineTo(408, 0); ctx.lineTo(0, 286); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = c3;
+      ctx.beginPath(); ctx.moveTo(0, 225); ctx.lineTo(320, 0); ctx.lineTo(334, 0); ctx.lineTo(0, 236); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    drawSash(0, 0, 1, 1);
+    drawSash(w, h, -1, -1);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(3, lw * 0.28);
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    ctx.strokeRect(inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2);
+  } else if (style === 'split-column-luxe') {
+    // Pilar samping vertikal asimetris bergaya eksekutif + pembatas garis logam emas
+    const colW = Math.round(w * 0.115);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, colW, h);
+    ctx.fillStyle = secondary;
+    ctx.fillRect(colW, 0, 10, h);
+    ctx.fillStyle = config.frameColor3 || '#fef08a';
+    ctx.fillRect(colW + 14, 0, 3, h);
+    ctx.shadowColor = 'transparent';
+    // Ornamen berlian halus sepanjang pilar
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    for (let y = 120; y < h - 80; y += 160) {
+      ctx.beginPath();
+      ctx.moveTo(colW / 2, y - 22); ctx.lineTo(colW / 2 + 18, y);
+      ctx.lineTo(colW / 2, y + 22); ctx.lineTo(colW / 2 - 18, y);
+      ctx.closePath(); ctx.stroke();
+    }
+    ctx.strokeStyle = accent; ctx.lineWidth = 3;
+    ctx.strokeRect(colW + 32, inset, w - colW - 32 - inset, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.5;
+    ctx.strokeRect(colW + 42, inset + 10, w - colW - 42 - (inset + 10), h - (inset + 10) * 2);
+  } else if (style === 'royal-crest-arch') {
+    // Kubah mahkota istana runcing di puncak dengan pilar samping kembar
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(8, lw * 0.65);
+    const topY = inset + 26;
+    const archSpan = Math.min(340, w * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(inset, h - inset);
+    ctx.lineTo(inset, topY);
+    ctx.lineTo(w / 2 - archSpan, topY);
+    ctx.quadraticCurveTo(w / 2 - archSpan * 0.4, topY, w / 2, inset - 6);
+    ctx.quadraticCurveTo(w / 2 + archSpan * 0.4, topY, w / 2 + archSpan, topY);
+    ctx.lineTo(w - inset, topY);
+    ctx.lineTo(w - inset, h - inset);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.2;
+    ctx.strokeRect(inset + 16, topY + 14, w - (inset + 16) * 2, h - topY - inset - 30);
+    // Pilar kiri & kanan
+    ctx.fillStyle = secondary;
+    ctx.fillRect(inset + 24, topY + 46, 5, h - topY - inset - 92);
+    ctx.fillRect(w - inset - 29, topY + 46, 5, h - topY - inset - 92);
+  } else if (style === 'scallop-wave-frame') {
+    // Gelombang kerang baroque melingkar penuh keempat sisi + mutiara emas
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 4;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    const r = 24;
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.6;
+    for (let x = inset + r; x <= w - inset - r; x += r * 2) {
+      ctx.beginPath(); ctx.arc(x, inset + 4, r, 0, Math.PI, false); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, h - inset - 4, r, Math.PI, 0, false); ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.arc(x, inset + 12, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, h - inset - 12, 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let y = inset + r; y <= h - inset - r; y += r * 2) {
+      ctx.beginPath(); ctx.arc(inset + 4, y, r, -Math.PI / 2, Math.PI / 2, false); ctx.stroke();
+      ctx.beginPath(); ctx.arc(w - inset - 4, y, r, Math.PI / 2, -Math.PI / 2, false); ctx.stroke();
+    }
+  } else if (style === 'diamond-lattice-border') {
+    // Rantai berlian geometris mengelilingi seluruh tepi di antara rel logam kembar
+    ctx.shadowColor = 'transparent';
+    const band = Math.max(20, lw);
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 3.5;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeRect(inset + band, inset + band, w - (inset + band) * 2, h - (inset + band) * 2);
+    const step = band * 1.4;
+    const mid = band / 2;
+    for (let x = inset + step / 2; x < w - inset - step / 4; x += step) {
+      ctx.fillStyle = ((Math.round(x / step)) % 2 === 0) ? accent : secondary;
+      for (const cy of [inset + mid, h - inset - mid]) {
+        ctx.beginPath();
+        ctx.moveTo(x, cy - mid + 3); ctx.lineTo(x + mid - 2, cy);
+        ctx.lineTo(x, cy + mid - 3); ctx.lineTo(x - mid + 2, cy);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    for (let y = inset + step / 2; y < h - inset - step / 4; y += step) {
+      ctx.fillStyle = ((Math.round(y / step)) % 2 === 0) ? secondary : accent;
+      for (const cx of [inset + mid, w - inset - mid]) {
+        ctx.beginPath();
+        ctx.moveTo(cx, y - mid + 2); ctx.lineTo(cx + mid - 3, y);
+        ctx.lineTo(cx, y + mid - 2); ctx.lineTo(cx - mid + 3, y);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  } else if (style === 'sunburst-corner-rays') {
+    // Sinar matahari Art Deco memancar dari keempat sudut + bingkai tangga geometris
+    ctx.shadowColor = 'transparent';
+    ctx.save();
+    ctx.beginPath(); ctx.rect(inset, inset, w - inset * 2, h - inset * 2); ctx.clip();
+    const drawRays = (cx, cy, startAng, endAng) => {
+      for (let i = 0; i < 9; i += 1) {
+        const a1 = startAng + (endAng - startAng) * (i / 9);
+        const a2 = startAng + (endAng - startAng) * ((i + 0.45) / 9);
+        ctx.fillStyle = i % 2 === 0 ? accent : secondary;
+        ctx.globalAlpha = 0.24;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a1) * 320, cy + Math.sin(a1) * 320);
+        ctx.lineTo(cx + Math.cos(a2) * 320, cy + Math.sin(a2) * 320);
+        ctx.closePath(); ctx.fill();
+      }
+    };
+    drawRays(inset, inset, 0, Math.PI / 2);
+    drawRays(w - inset, inset, Math.PI / 2, Math.PI);
+    drawRays(w - inset, h - inset, Math.PI, Math.PI * 1.5);
+    drawRays(inset, h - inset, Math.PI * 1.5, Math.PI * 2);
+    ctx.restore();
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(6, lw * 0.48);
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset + 14, inset + 14, w - (inset + 14) * 2, h - (inset + 14) * 2);
+  } else if (style === 'double-curve-banner') {
+    // Pita lengkung S-wave ganda mengalir elegan di atas & bawah
+    const c3 = config.frameColor3 || '#fef08a';
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(w, 0); ctx.lineTo(w, 96);
+    ctx.bezierCurveTo(w * 0.72, 165, w * 0.28, 22, 0, 128);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(0, 118);
+    ctx.bezierCurveTo(w * 0.28, 18, w * 0.72, 155, w, 86);
+    ctx.lineTo(w, 102);
+    ctx.bezierCurveTo(w * 0.72, 174, w * 0.28, 34, 0, 138);
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(0, h); ctx.lineTo(w, h); ctx.lineTo(w, h - 128);
+    ctx.bezierCurveTo(w * 0.72, h - 22, w * 0.28, h - 165, 0, h - 96);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = c3;
+    ctx.beginPath();
+    ctx.moveTo(0, h - 88);
+    ctx.bezierCurveTo(w * 0.28, h - 154, w * 0.72, h - 14, w, h - 118);
+    ctx.lineTo(w, h - 134);
+    ctx.bezierCurveTo(w * 0.72, h - 30, w * 0.28, h - 172, 0, h - 104);
+    ctx.closePath(); ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset, inset + 26, w - inset * 2, h - (inset + 26) * 2);
+  } else if (style === 'chevron-band-frame') {
+    // Pita chevron modern tajam pada sudut kanan atas & kiri bawah
+    const c3 = config.frameColor3 || '#fef08a';
+    const drawChevrons = (ox, oy, sx, sy) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.scale(sx, sy);
+      const bands = [
+        { d: 0, thick: 56, col: accent },
+        { d: 68, thick: 26, col: secondary },
+        { d: 106, thick: 12, col: c3 }
+      ];
+      for (const b of bands) {
+        ctx.fillStyle = b.col;
+        ctx.beginPath();
+        ctx.moveTo(b.d, 0); ctx.lineTo(b.d + b.thick, 0);
+        ctx.lineTo(0, b.d + b.thick); ctx.lineTo(0, b.d);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    };
+    drawChevrons(w, 0, -1, 1);
+    drawChevrons(0, h, 1, -1);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 4;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+  } else if (style === 'laurel-medallion-frame') {
+    // Karangan daun salam melengkung simetris di tepi kiri & kanan + bingkai halus
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 5;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    ctx.strokeRect(inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2);
+    const drawSideLaurel = (isRight) => {
+      ctx.save();
+      ctx.translate(isRight ? w - inset - 28 : inset + 28, h / 2);
+      if (isRight) ctx.scale(-1, 1);
+      ctx.strokeStyle = secondary; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(0, -h * 0.34); ctx.quadraticCurveTo(32, 0, 0, h * 0.34); ctx.stroke();
+      for (let i = -7; i <= 7; i += 1) {
+        const t = (i + 7) / 14;
+        const py = -h * 0.32 + t * (h * 0.64);
+        const px = Math.sin(t * Math.PI) * 16;
+        ctx.fillStyle = i % 2 === 0 ? accent : secondary;
+        ctx.save(); ctx.translate(px, py); ctx.rotate(-0.55);
+        ctx.beginPath(); ctx.ellipse(10, 0, 14, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        ctx.save(); ctx.translate(px, py); ctx.rotate(0.55);
+        ctx.beginPath(); ctx.ellipse(-10, 0, 14, 5.5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+    drawSideLaurel(false);
+    drawSideLaurel(true);
+  } else if (style === 'calligraphy-panel-frame') {
+    // Panel manuskrip tazhib Islami dengan kartus puncak & bawah serta medali samping
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(7, lw * 0.55);
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset + 14, inset + 14, w - (inset + 14) * 2, h - (inset + 14) * 2);
+    const drawCartouche = (cx, cy, rw, rh) => {
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = secondary; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - rw, cy);
+      ctx.quadraticCurveTo(cx - rw * 0.72, cy - rh, cx, cy - rh);
+      ctx.quadraticCurveTo(cx + rw * 0.72, cy - rh, cx + rw, cy);
+      ctx.quadraticCurveTo(cx + rw * 0.72, cy + rh, cx, cy + rh);
+      ctx.quadraticCurveTo(cx - rw * 0.72, cy + rh, cx - rw, cy);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    };
+    drawCartouche(w / 2, inset + 8, 140, 20);
+    drawCartouche(w / 2, h - inset - 8, 140, 20);
+    drawCartouche(inset + 8, h / 2, 18, 92);
+    drawCartouche(w - inset - 8, h / 2, 18, 92);
+  } else if (style === 'prism-crystal-edge') {
+    // Fragmen prisma kristal geometris mengkilap di sudut + garis tepi tipis presisi
+    const c3 = config.frameColor3 || '#bae6fd';
+    const drawPrism = (ox, oy, sx, sy) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.scale(sx, sy);
+      ctx.fillStyle = accent; ctx.globalAlpha = 0.9;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(290, 0); ctx.lineTo(130, 120); ctx.lineTo(0, 240); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = secondary; ctx.globalAlpha = 0.78;
+      ctx.beginPath(); ctx.moveTo(290, 0); ctx.lineTo(130, 120); ctx.lineTo(210, 180); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = c3; ctx.globalAlpha = 0.75;
+      ctx.beginPath(); ctx.moveTo(0, 240); ctx.lineTo(130, 120); ctx.lineTo(100, 280); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    drawPrism(0, 0, 1, 1);
+    drawPrism(w, h, -1, -1);
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.4;
+    ctx.strokeRect(inset + 6, inset + 6, w - (inset + 6) * 2, h - (inset + 6) * 2);
+  } else if (style === 'floating-card-matte') {
+    // Papan matte luar berbingkai mewah dengan kartu kertas melayang + bayangan halus
+    const pad = Math.max(48, inset + 14);
+    ctx.save();
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = config.isDark ? 0.35 : 0.14;
+    ctx.fillRect(0, 0, w, pad);
+    ctx.fillRect(0, h - pad, w, pad);
+    ctx.fillRect(0, pad, pad, h - pad * 2);
+    ctx.fillRect(w - pad, pad, pad, h - pad * 2);
+    ctx.restore();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+    ctx.shadowBlur = 22; ctx.shadowOffsetY = 6;
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(4, lw * 0.32);
+    drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, Math.max(10, rad));
+    ctx.stroke();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    drawRoundedRect(ctx, pad + 10, pad + 10, w - (pad + 10) * 2, h - (pad + 10) * 2, Math.max(6, rad - 4));
+    ctx.stroke();
+  } else if (style === 'arch-gallery-frame') {
+    // Galeri lengkungan klasik museum dengan fillet emas ganda & medali sudut hangat
+    const archR = Math.min(260, w * 0.16);
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(7, lw * 0.52);
+    ctx.beginPath();
+    ctx.moveTo(inset, h - inset);
+    ctx.lineTo(inset, inset + archR * 0.48);
+    ctx.quadraticCurveTo(inset, inset, inset + archR * 0.48, inset);
+    ctx.lineTo(w - inset - archR * 0.48, inset);
+    ctx.quadraticCurveTo(w - inset, inset, w - inset, inset + archR * 0.48);
+    ctx.lineTo(w - inset, h - inset);
+    ctx.closePath(); ctx.stroke();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    drawRoundedRect(ctx, inset + 15, inset + 15, w - (inset + 15) * 2, h - (inset + 15) * 2, 28);
+    ctx.stroke();
+    // Lengkungan mahkota lembut di atas tengah
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(w / 2, inset + 58, 120, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+  } else if (style === 'warm-parchment-seal') {
+    // Perkamen hangat dengan batas anyaman halus & segel roset timbul di 4 sudut
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(5, lw * 0.4);
+    drawRoundedRect(ctx, inset, inset, w - inset * 2, h - inset * 2, 16);
+    ctx.stroke();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.4;
+    ctx.setLineDash([8, 6]);
+    drawRoundedRect(ctx, inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2, 12);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const corners = [[inset + 26, inset + 26], [w - inset - 26, inset + 26], [inset + 26, h - inset - 26], [w - inset - 26, h - inset - 26]];
+    for (const [cx, cy] of corners) {
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.arc(cx, cy, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = config.frameColor3 || '#fef08a';
+      ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (style === 'editorial-asymmetric-ribbon') {
+    // Gaya editorial majalah pro: blok pita atas-kiri + blok kanan-bawah + hairline presisi
+    const c3 = config.frameColor3 || '#fde68a';
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, Math.round(w * 0.34), 28);
+    ctx.fillRect(0, 0, 28, Math.round(h * 0.36));
+    ctx.fillStyle = secondary;
+    ctx.fillRect(w - Math.round(w * 0.34), h - 28, Math.round(w * 0.34), 28);
+    ctx.fillRect(w - 28, h - Math.round(h * 0.36), 28, Math.round(h * 0.36));
+    ctx.fillStyle = c3;
+    ctx.fillRect(Math.round(w * 0.34), 0, 96, 10);
+    ctx.fillRect(w - Math.round(w * 0.34) - 96, h - 10, 96, 10);
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.strokeRect(inset + 10, inset + 10, w - (inset + 10) * 2, h - (inset + 10) * 2);
+  } else if (style === 'botanical-arch-wreath') {
+    // Rangkaian ranting daun zaitun/botani melengkung hangat di atas & bawah
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 3.5;
+    drawRoundedRect(ctx, inset, inset, w - inset * 2, h - inset * 2, 10);
+    ctx.stroke();
+    const drawSprigRow = (cy, dir) => {
+      ctx.save(); ctx.translate(w / 2, cy); ctx.scale(1, dir);
+      ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(-290, 6); ctx.quadraticCurveTo(0, -14, 290, 6); ctx.stroke();
+      for (const s of [-1, 1]) {
+        for (let k = 1; k <= 7; k += 1) {
+          const px = s * (k * 36);
+          const py = -2 + k * 1.1;
+          ctx.fillStyle = k % 2 === 0 ? accent : secondary;
+          ctx.save(); ctx.translate(px, py); ctx.rotate(s * (-0.55));
+          ctx.beginPath(); ctx.ellipse(0, -7, 13, 4.8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+          ctx.save(); ctx.translate(px, py); ctx.rotate(s * 0.55);
+          ctx.beginPath(); ctx.ellipse(0, 7, 11, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    };
+    drawSprigRow(inset + 18, 1);
+    drawSprigRow(h - inset - 18, -1);
+  } else if (style === 'art-nouveau-whiplash') {
+    // Lengkungan organik Art Nouveau bergaya elegan dengan tetes permata sudut
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 4.5;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    const drawNouveau = (ox, oy, sx, sy) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.scale(sx, sy);
+      ctx.strokeStyle = secondary; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 150); ctx.bezierCurveTo(18, 90, 90, 18, 150, 0);
+      ctx.moveTo(16, 128); ctx.bezierCurveTo(32, 68, 68, 32, 128, 16);
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath(); ctx.ellipse(38, 38, 12, 22, -Math.PI / 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = secondary;
+      ctx.beginPath(); ctx.arc(38, 38, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    drawNouveau(inset, inset, 1, 1);
+    drawNouveau(w - inset, inset, -1, 1);
+    drawNouveau(inset, h - inset, 1, -1);
+    drawNouveau(w - inset, h - inset, -1, -1);
+  } else if (style === 'mosaic-tile-terracotta') {
+    // Ubin keramik mozaik hangat bergantian di rel atas & bawah
+    ctx.shadowColor = 'transparent';
+    const tileH = 22;
+    const tileW = 44;
+    const c3 = config.frameColor3 || '#fed7aa';
+    const palette3 = [accent, secondary, c3];
+    for (let x = inset; x < w - inset - tileW; x += tileW) {
+      const idx = Math.floor((x - inset) / tileW);
+      ctx.fillStyle = palette3[idx % 3];
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(x + 2, inset, tileW - 4, tileH);
+      ctx.fillStyle = palette3[(idx + 1) % 3];
+      ctx.fillRect(x + 2, h - inset - tileH, tileW - 4, tileH);
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 3;
+    ctx.strokeRect(inset, inset + tileH + 6, w - inset * 2, h - (inset + tileH + 6) * 2);
+  } else if (style === 'ribbon-bookmark-crest') {
+    // Pita pembatas vertikal eksklusif di kanan atas + bingkai ganda presisi
+    const rx = w - inset - 110;
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(rx, 0); ctx.lineTo(rx + 74, 0); ctx.lineTo(rx + 74, 195);
+    ctx.lineTo(rx + 37, 160); ctx.lineTo(rx, 195); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(rx + 9, 0); ctx.lineTo(rx + 9, 176);
+    ctx.moveTo(rx + 65, 0); ctx.lineTo(rx + 65, 176); ctx.stroke();
+    ctx.fillStyle = secondary;
+    ctx.beginPath(); ctx.arc(rx + 37, 108, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(5, lw * 0.42);
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    ctx.strokeRect(inset + 12, inset + 12, w - (inset + 12) * 2, h - (inset + 12) * 2);
+  } else if (style === 'celestial-arc-luxury') {
+    // Busur cakrawala emas melengkung halus di puncak & dasar + kilau bintang kecil
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 4;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(inset, inset, w - inset * 2, h - inset * 2); ctx.clip();
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(w / 2, inset - 30, w * 0.36, 95, 0, 0, Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(w / 2, h - inset + 30, w * 0.36, 95, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = secondary;
+    for (const [sx, sy] of [[w * 0.25, inset + 34], [w * 0.75, inset + 34], [w * 0.25, h - inset - 34], [w * 0.75, h - inset - 34]]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 9); ctx.lineTo(sx + 3, sy - 3); ctx.lineTo(sx + 9, sy);
+      ctx.lineTo(sx + 3, sy + 3); ctx.lineTo(sx, sy + 9); ctx.lineTo(sx - 3, sy + 3);
+      ctx.lineTo(sx - 9, sy); ctx.lineTo(sx - 3, sy - 3); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  } else if (style === 'woven-linen-border') {
+    // Bingkai tenun songket Nusantara dengan jahitan silang benang emas
+    ctx.shadowColor = 'transparent';
+    const band = Math.max(20, lw);
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.16;
+    ctx.fillRect(inset, inset, w - inset * 2, band);
+    ctx.fillRect(inset, h - inset - band, w - inset * 2, band);
+    ctx.fillRect(inset, inset + band, band, h - (inset + band) * 2);
+    ctx.fillRect(w - inset - band, inset + band, band, h - (inset + band) * 2);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 3.2;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    ctx.strokeRect(inset + band, inset + band, w - (inset + band) * 2, h - (inset + band) * 2);
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    for (let x = inset; x < w - inset - band; x += band) {
+      ctx.beginPath();
+      ctx.moveTo(x, inset); ctx.lineTo(x + band, inset + band);
+      ctx.moveTo(x + band, inset); ctx.lineTo(x, inset + band);
+      ctx.moveTo(x, h - inset - band); ctx.lineTo(x + band, h - inset);
+      ctx.moveTo(x + band, h - inset - band); ctx.lineTo(x, h - inset);
+      ctx.stroke();
+    }
+  } else if (style === 'layered-wave-sunset') {
+    // Gelombang senja 3 lapis transparan hangat di kiri atas & kanan bawah + garis puncak emas
+    const c3 = config.frameColor3 || '#fed7aa';
+    const drawSunset = (ox, oy, sx, sy) => {
+      ctx.save(); ctx.translate(ox, oy); ctx.scale(sx, sy);
+      ctx.fillStyle = c3; ctx.globalAlpha = 0.72;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(520, 0); ctx.bezierCurveTo(340, 120, 160, 220, 0, 320); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = secondary; ctx.globalAlpha = 0.78;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(420, 0); ctx.bezierCurveTo(270, 95, 130, 175, 0, 255); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = accent; ctx.globalAlpha = 0.92;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(310, 0); ctx.bezierCurveTo(200, 72, 95, 132, 0, 195); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    drawSunset(0, 0, 1, 1);
+    drawSunset(w, h, -1, -1);
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.4;
+    ctx.strokeRect(inset + 8, inset + 8, w - (inset + 8) * 2, h - (inset + 8) * 2);
+  } else if (style === 'monogram-pillar-suite') {
+    // Pilar arsitektur kembar kiri & kanan dengan kapitel klasik & lintel tipis
+    ctx.shadowColor = 'transparent';
+    const pxL = inset + 20;
+    const pxR = w - inset - 20;
+    ctx.strokeStyle = framePaint; ctx.lineWidth = 3.6;
+    ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
+    for (const px of [pxL, pxR]) {
+      ctx.fillStyle = accent;
+      ctx.fillRect(px - 10, inset + 36, 20, h - (inset + 36) * 2);
+      ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px - 4, inset + 42); ctx.lineTo(px - 4, h - inset - 42);
+      ctx.moveTo(px + 4, inset + 42); ctx.lineTo(px + 4, h - inset - 42);
+      ctx.stroke();
+      ctx.fillStyle = secondary;
+      ctx.fillRect(px - 16, inset + 26, 32, 10);
+      ctx.fillRect(px - 16, h - inset - 36, 32, 10);
+    }
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pxL + 16, inset + 31); ctx.lineTo(pxR - 16, inset + 31);
+    ctx.moveTo(pxL + 16, h - inset - 31); ctx.lineTo(pxR - 16, h - inset - 31);
+    ctx.stroke();
+  } else if (style === 'jewel-cut-octagram') {
+    // Potongan permata oktagram di sudut + garis tepi dalam berkilau
+    const cut = 64;
+    const traceCut = (ins, c) => {
+      ctx.beginPath();
+      ctx.moveTo(ins + c, ins); ctx.lineTo(w - ins - c, ins);
+      ctx.lineTo(w - ins, ins + c); ctx.lineTo(w - ins, h - ins - c);
+      ctx.lineTo(w - ins - c, h - ins); ctx.lineTo(ins + c, h - ins);
+      ctx.lineTo(ins, h - ins - c); ctx.lineTo(ins, ins + c);
+      ctx.closePath();
+    };
+    ctx.strokeStyle = framePaint; ctx.lineWidth = Math.max(8, lw * 0.56);
+    traceCut(inset, cut); ctx.stroke();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = secondary; ctx.lineWidth = 2.4;
+    traceCut(inset + 14, cut - 6); ctx.stroke();
+    ctx.strokeStyle = config.frameColor3 || '#fef08a'; ctx.lineWidth = 1.4;
+    traceCut(inset + 22, cut - 10); ctx.stroke();
   }
   ctx.restore();
 
+  drawFrameBlueprintOverlay(ctx, w, h, config, tpl, inset, lw);
   drawFrameTextureAndLighting(ctx, w, h, config, inset, lw, rad, secondary);
+}
+
+/**
+ * Arsitektur Komposisi Bingkai 5-Dimensi (Parametrik) — memastikan setiap template dari 900 desain
+ * memiliki siluet bingkai, ukiran sudut, tepi, mahkota puncak, & simetri yang benar-benar unik.
+ */
+function drawFrameBlueprintOverlay(ctx, w, h, config, tpl, inset = 38, lw = 18) {
+  const bp = config.frameBlueprint !== undefined ? config.frameBlueprint : tpl?.frameBlueprint;
+  if (!bp || typeof bp !== 'object') return;
+  const accent = config.accentColor || tpl?.accentColor || '#1e3a8a';
+  const secondary = config.secondaryColor || tpl?.secondaryColor || '#d97706';
+  const c3 = config.frameColor3 || '#fef08a';
+  const inner = inset + Math.max(16, Math.round(lw * 0.95));
+  const iw = w - inner * 2;
+  const ih = h - inner * 2;
+  if (iw < 120 || ih < 120) return;
+
+  ctx.save();
+
+  // 1. Inner Contour Silhouette (8 distinct geometries)
+  const contour = bp.innerContour || 'rect';
+  ctx.strokeStyle = secondary;
+  ctx.lineWidth = 1.8;
+  ctx.globalAlpha = 0.82;
+  if (contour === 'chamfered') {
+    const ch = 46;
+    ctx.beginPath();
+    ctx.moveTo(inner + ch, inner); ctx.lineTo(w - inner - ch, inner);
+    ctx.lineTo(w - inner, inner + ch); ctx.lineTo(w - inner, h - inner - ch);
+    ctx.lineTo(w - inner - ch, h - inner); ctx.lineTo(inner + ch, h - inner);
+    ctx.lineTo(inner, h - inner - ch); ctx.lineTo(inner, inner + ch);
+    ctx.closePath(); ctx.stroke();
+  } else if (contour === 'notched') {
+    const n = 36;
+    ctx.beginPath();
+    ctx.moveTo(inner + n, inner); ctx.lineTo(w - inner - n, inner);
+    ctx.arc(w - inner, inner, n, Math.PI, Math.PI / 2, true);
+    ctx.lineTo(w - inner, h - inner - n);
+    ctx.arc(w - inner, h - inner, n, -Math.PI / 2, Math.PI, true);
+    ctx.lineTo(inner + n, h - inner);
+    ctx.arc(inner, h - inner, n, 0, -Math.PI / 2, true);
+    ctx.lineTo(inner, inner + n);
+    ctx.arc(inner, inner, n, Math.PI / 2, 0, true);
+    ctx.closePath(); ctx.stroke();
+  } else if (contour === 'rounded-pill') {
+    drawRoundedRect(ctx, inner, inner, iw, ih, 32);
+    ctx.stroke();
+  } else if (contour === 'double-inset') {
+    ctx.strokeRect(inner, inner, iw, ih);
+    ctx.strokeStyle = accent; ctx.lineWidth = 1.1;
+    ctx.strokeRect(inner + 8, inner + 8, iw - 16, ih - 16);
+  } else if (contour === 'arched-top') {
+    ctx.beginPath();
+    ctx.moveTo(inner, h - inner); ctx.lineTo(inner, inner + 42);
+    ctx.quadraticCurveTo(w / 2, inner - 20, w - inner, inner + 42);
+    ctx.lineTo(w - inner, h - inner); ctx.closePath(); ctx.stroke();
+  } else if (contour === 'open-sides') {
+    const seg = Math.min(260, iw * 0.24);
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(inner, inner); ctx.lineTo(inner + seg, inner);
+    ctx.moveTo(w - inner - seg, inner); ctx.lineTo(w - inner, inner);
+    ctx.moveTo(inner, h - inner); ctx.lineTo(inner + seg, h - inner);
+    ctx.moveTo(w - inner - seg, h - inner); ctx.lineTo(w - inner, h - inner);
+    ctx.stroke();
+  } else if (contour === 'asymmetric-l') {
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(inner, inner + 180); ctx.lineTo(inner, inner); ctx.lineTo(inner + 260, inner);
+    ctx.moveTo(w - inner, h - inner - 180); ctx.lineTo(w - inner, h - inner); ctx.lineTo(w - inner - 260, h - inner);
+    ctx.stroke();
+  } else if (contour === 'soft-arch-both') {
+    ctx.beginPath();
+    ctx.moveTo(inner, inner + 34); ctx.quadraticCurveTo(w / 2, inner - 14, w - inner, inner + 34);
+    ctx.lineTo(w - inner, h - inner - 34); ctx.quadraticCurveTo(w / 2, h - inner + 14, inner, h - inner - 34);
+    ctx.closePath(); ctx.stroke();
+  } else if (contour === 'frame-in-frame') {
+    drawRoundedRect(ctx, inner, inner, iw, ih, 18); ctx.stroke();
+    ctx.strokeStyle = accent; ctx.lineWidth = 1.2;
+    ctx.strokeRect(inner + 12, inner + 12, iw - 24, ih - 24);
+  }
+
+  // 2. Corner Sculptures (15 motifs x 4 symmetries)
+  const motif = bp.cornerMotif || 'none';
+  if (motif !== 'none') {
+    const sym = bp.cornerMirror || 'all-4';
+    const corners = sym === 'diag-tl-br'
+      ? [[inner, inner, 1, 1], [w - inner, h - inner, -1, -1]]
+      : (sym === 'diag-tr-bl'
+        ? [[w - inner, inner, -1, 1], [inner, h - inner, 1, -1]]
+        : (sym === 'top-bottom'
+          ? [[inner, inner, 1, 1], [w - inner, inner, -1, 1]]
+          : [[inner, inner, 1, 1], [w - inner, inner, -1, 1], [inner, h - inner, 1, -1], [w - inner, h - inner, -1, -1]]));
+
+    for (const [ox, oy, sx, sy] of corners) {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.scale(sx, sy);
+      ctx.globalAlpha = 0.88;
+      ctx.strokeStyle = secondary;
+      ctx.fillStyle = accent;
+      ctx.lineWidth = 2.2;
+
+      if (motif === 'filigree-scroll') {
+        ctx.beginPath();
+        ctx.moveTo(0, 74); ctx.bezierCurveTo(6, 22, 22, 6, 74, 0);
+        ctx.moveTo(14, 58); ctx.quadraticCurveTo(22, 22, 58, 14);
+        ctx.stroke();
+        ctx.fillStyle = secondary;
+        ctx.beginPath(); ctx.arc(24, 24, 5, 0, Math.PI * 2); ctx.fill();
+      } else if (motif === 'stepped-deco') {
+        ctx.beginPath();
+        ctx.moveTo(0, 76); ctx.lineTo(14, 76); ctx.lineTo(14, 46); ctx.lineTo(46, 46);
+        ctx.lineTo(46, 14); ctx.lineTo(76, 14); ctx.lineTo(76, 0);
+        ctx.stroke();
+      } else if (motif === 'bevel-diamond') {
+        ctx.beginPath(); ctx.moveTo(28, 8); ctx.lineTo(48, 28); ctx.lineTo(28, 48); ctx.lineTo(8, 28); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      } else if (motif === 'botanical-leaf') {
+        ctx.fillStyle = secondary;
+        for (const [ang, px, py] of [[0.35, 36, 14], [1.15, 14, 36], [0.75, 28, 28]]) {
+          ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+          ctx.beginPath(); ctx.ellipse(0, 0, 18, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      } else if (motif === 'lotus-petal') {
+        for (let k = 0; k < 5; k += 1) {
+          ctx.save(); ctx.rotate(0.15 + k * 0.31);
+          ctx.fillStyle = k % 2 === 0 ? accent : secondary;
+          ctx.beginPath(); ctx.ellipse(38, 0, 22, 7, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+      } else if (motif === 'hex-cluster') {
+        const hex = (hx, hy, hr, col) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          for (let i = 0; i < 6; i += 1) {
+            const a = (i * Math.PI) / 3;
+            const px = hx + Math.cos(a) * hr;
+            const py = hy + Math.sin(a) * hr;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath(); ctx.fill();
+        };
+        hex(26, 26, 16, accent); hex(54, 18, 11, secondary); hex(18, 54, 11, c3);
+      } else if (motif === 'diagonal-sash') {
+        ctx.beginPath(); ctx.moveTo(0, 56); ctx.lineTo(56, 0); ctx.lineTo(74, 0); ctx.lineTo(0, 74); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = secondary;
+        ctx.beginPath(); ctx.moveTo(0, 82); ctx.lineTo(82, 0); ctx.lineTo(90, 0); ctx.lineTo(0, 90); ctx.closePath();
+        ctx.fill();
+      } else if (motif === 'curved-swoosh') {
+        ctx.fillStyle = secondary;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(96, 0); ctx.quadraticCurveTo(26, 26, 0, 96); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(66, 0); ctx.quadraticCurveTo(18, 18, 0, 66); ctx.closePath();
+        ctx.fill();
+      } else if (motif === 'bracket-double') {
+        ctx.lineWidth = 3.2; ctx.strokeStyle = accent;
+        ctx.beginPath(); ctx.moveTo(0, 68); ctx.lineTo(0, 0); ctx.lineTo(68, 0); ctx.stroke();
+        ctx.lineWidth = 1.6; ctx.strokeStyle = secondary;
+        ctx.beginPath(); ctx.moveTo(12, 54); ctx.lineTo(12, 12); ctx.lineTo(54, 12); ctx.stroke();
+      } else if (motif === 'starburst-fan') {
+        ctx.strokeStyle = secondary; ctx.lineWidth = 1.8;
+        for (let k = 0; k <= 6; k += 1) {
+          const a = (k / 6) * (Math.PI / 2);
+          ctx.beginPath(); ctx.moveTo(4, 4); ctx.lineTo(4 + Math.cos(a) * 66, 4 + Math.sin(a) * 66); ctx.stroke();
+        }
+      } else if (motif === 'arabesque-knot') {
+        ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(28, 28, 20, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.rect(14, 14, 28, 28); ctx.stroke();
+        ctx.save(); ctx.translate(28, 28); ctx.rotate(Math.PI / 4);
+        ctx.strokeRect(-14, -14, 28, 28);
+        ctx.restore();
+      } else if (motif === 'origami-fold') {
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(74, 0); ctx.lineTo(24, 24); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = secondary;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(24, 24); ctx.lineTo(0, 74); ctx.closePath(); ctx.fill();
+      } else if (motif === 'pearl-arc') {
+        ctx.fillStyle = secondary;
+        for (let k = 0; k <= 6; k += 1) {
+          const a = (k / 6) * (Math.PI / 2);
+          ctx.beginPath(); ctx.arc(8 + Math.cos(a) * 50, 8 + Math.sin(a) * 50, 3.8, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (motif === 'ribbon-tail') {
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(84, 0); ctx.lineTo(68, 16); ctx.lineTo(84, 30); ctx.lineTo(0, 30); ctx.closePath(); ctx.fill();
+      } else if (motif === 'crest-shield') {
+        ctx.fillStyle = accent; ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(10, 10); ctx.lineTo(44, 10); ctx.lineTo(44, 30);
+        ctx.quadraticCurveTo(27, 48, 10, 30); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (motif === 'wax-rosette') {
+        ctx.fillStyle = accent;
+        for (let k = 0; k < 8; k += 1) {
+          const a = (k * Math.PI) / 4;
+          ctx.beginPath(); ctx.arc(28 + Math.cos(a) * 14, 28 + Math.sin(a) * 14, 7, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = secondary;
+        ctx.beginPath(); ctx.arc(28, 28, 11, 0, Math.PI * 2); ctx.fill();
+      } else if (motif === 'nouveau-drop') {
+        ctx.strokeStyle = secondary; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(4, 72); ctx.bezierCurveTo(10, 26, 26, 10, 72, 4); ctx.stroke();
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.ellipse(26, 26, 8, 15, -Math.PI / 4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // 3. Edge / Perimeter Accents (11 distinct edge treatments)
+  const edge = bp.edgeAccent || 'none';
+  ctx.globalAlpha = 0.78;
+  if (edge === 'double-hairline') {
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.2;
+    ctx.strokeRect(inner + 5, inner + 5, iw - 10, ih - 10);
+  } else if (edge === 'dotted-bead') {
+    ctx.fillStyle = secondary;
+    for (let x = inner + 90; x <= w - inner - 90; x += 28) {
+      ctx.beginPath(); ctx.arc(x, inner + 6, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, h - inner - 6, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (edge === 'greek-key-mini') {
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    for (let x = inner + 110; x <= w - inner - 130; x += 36) {
+      for (const y of [inner + 4, h - inner - 14]) {
+        ctx.strokeRect(x, y, 20, 10);
+        ctx.strokeRect(x + 6, y + 3, 8, 4);
+      }
+    }
+  } else if (edge === 'wave-crest') {
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.8;
+    for (const y of [inner + 8, h - inner - 8]) {
+      ctx.beginPath();
+      for (let x = inner + 110; x <= w - inner - 110; x += 32) {
+        ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 16, y + (y < h / 2 ? 10 : -10), x + 32, y);
+      }
+      ctx.stroke();
+    }
+  } else if (edge === 'side-pillars') {
+    ctx.fillStyle = accent;
+    ctx.fillRect(inner + 8, h * 0.24, 5, h * 0.52);
+    ctx.fillRect(w - inner - 13, h * 0.24, 5, h * 0.52);
+  } else if (edge === 'top-bottom-bars') {
+    ctx.fillStyle = accent;
+    ctx.fillRect(w * 0.26, inner - 3, w * 0.48, 6);
+    ctx.fillRect(w * 0.26, h - inner - 3, w * 0.48, 6);
+  } else if (edge === 'center-medallions') {
+    for (const [mx, my] of [[inner, h / 2], [w - inner, h / 2]]) {
+      ctx.fillStyle = accent; ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(mx, my, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+  } else if (edge === 'dashed-gold') {
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.8;
+    ctx.setLineDash([12, 8]);
+    ctx.strokeRect(inner + 7, inner + 7, iw - 14, ih - 14);
+    ctx.setLineDash([]);
+  } else if (edge === 'diamond-chain') {
+    ctx.fillStyle = secondary;
+    for (let y = inner + 120; y <= h - inner - 120; y += 34) {
+      for (const x of [inner + 8, w - inner - 8]) {
+        ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath(); ctx.fill();
+      }
+    }
+  } else if (edge === 'scallop-trim') {
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    for (let x = inner + 120; x <= w - inner - 120; x += 26) {
+      ctx.beginPath(); ctx.arc(x, inner + 2, 13, 0, Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, h - inner - 2, 13, Math.PI, 0); ctx.stroke();
+    }
+  } else if (edge === 'stepped-notch') {
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.34, inner + 8); ctx.lineTo(w * 0.66, inner + 8);
+    ctx.moveTo(w * 0.34, h - inner - 8); ctx.lineTo(w * 0.66, h - inner - 8);
+    ctx.stroke();
+  } else if (edge === 'woven-stitch') {
+    ctx.strokeStyle = secondary; ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 6]);
+    ctx.strokeRect(inner + 10, inner + 10, iw - 20, ih - 20);
+    ctx.setLineDash([]);
+  } else if (edge === 'celestial-dots') {
+    ctx.fillStyle = secondary;
+    for (let x = inner + 140; x <= w - inner - 140; x += 64) {
+      for (const y of [inner + 7, h - inner - 7]) {
+        ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + 12, y, 1.6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x - 12, y, 1.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
+  // 4. Header & Footer Crown Crest (9 sculptural crowns)
+  const crest = bp.headerCrest || 'none';
+  if (crest !== 'none') {
+    ctx.globalAlpha = 0.88;
+    for (const [cy, dir] of [[inner + 12, 1], [h - inner - 12, -1]]) {
+      ctx.save();
+      ctx.translate(w / 2, cy);
+      ctx.scale(1, dir);
+      ctx.fillStyle = secondary;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      if (crest === 'fleuron-crown') {
+        drawFleuronOrnament(ctx, 0, 6, 0.88, accent, secondary);
+      } else if (crest === 'arch-halo') {
+        ctx.beginPath(); ctx.arc(0, 14, 48, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, -14, 5, 0, Math.PI * 2); ctx.fill();
+      } else if (crest === 'ribbon-banner') {
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.moveTo(-78, -6); ctx.lineTo(78, -6); ctx.lineTo(66, 10); ctx.lineTo(-66, 10); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = secondary; ctx.stroke();
+      } else if (crest === 'diamond-star') {
+        ctx.beginPath();
+        ctx.moveTo(0, -12); ctx.lineTo(14, 2); ctx.lineTo(0, 16); ctx.lineTo(-14, 2); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-54, 2); ctx.lineTo(-18, 2); ctx.moveTo(18, 2); ctx.lineTo(54, 2); ctx.stroke();
+      } else if (crest === 'laurel-arc') {
+        for (const s of [-1, 1]) {
+          for (let k = 0; k < 4; k += 1) {
+            ctx.save(); ctx.translate(s * (18 + k * 14), 4 + k * 1.5); ctx.rotate(s * (-0.35 + k * 0.1));
+            ctx.beginPath(); ctx.ellipse(0, 0, 9, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+        }
+      } else if (crest === 'crescent-dome') {
+        ctx.fillStyle = accent;
+        ctx.beginPath(); ctx.arc(0, 4, 15, Math.PI, 0); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = secondary; ctx.stroke();
+      } else if (crest === 'geometric-chevron') {
+        ctx.strokeStyle = secondary; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(-44, -2); ctx.lineTo(0, 12); ctx.lineTo(44, -2); ctx.stroke();
+        ctx.strokeStyle = accent; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(-26, -4); ctx.lineTo(0, 5); ctx.lineTo(26, -4); ctx.stroke();
+      } else if (crest === 'sun-emblem') {
+        ctx.beginPath(); ctx.arc(0, 2, 9, 0, Math.PI * 2); ctx.fill();
+        for (let k = 0; k < 8; k += 1) {
+          const a = (k * Math.PI) / 4;
+          ctx.beginPath(); ctx.moveTo(Math.cos(a) * 12, 2 + Math.sin(a) * 12); ctx.lineTo(Math.cos(a) * 20, 2 + Math.sin(a) * 20); ctx.stroke();
+        }
+      } else if (crest === 'shield-seal') {
+        ctx.fillStyle = accent; ctx.strokeStyle = secondary;
+        ctx.beginPath(); ctx.moveTo(-14, -8); ctx.lineTo(14, -8); ctx.lineTo(14, 4); ctx.quadraticCurveTo(0, 18, -14, 4); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+      } else if (crest === 'olive-branch') {
+        ctx.strokeStyle = accent; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(-58, 4); ctx.quadraticCurveTo(0, -4, 58, 4); ctx.stroke();
+        ctx.fillStyle = secondary;
+        for (const s of [-1, 1]) {
+          for (let k = 1; k <= 3; k += 1) {
+            ctx.beginPath(); ctx.ellipse(s * k * 16, 2, 7, 3, s * 0.3, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      } else if (crest === 'crown-medallion') {
+        ctx.fillStyle = accent; ctx.strokeStyle = secondary; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 2, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = c3;
+        ctx.beginPath(); ctx.arc(0, 2, 5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
 }
 
 /**
@@ -2424,6 +3374,7 @@ function renderFrameVisualThumb(cv, kind, item, baseConfig) {
   const isDarkPreset = kind === 'preset' && item.category === 'VIP Gelap';
   const simCfg = {
     ...baseConfig,
+    frameBlueprint: null,
     bgMode: isDarkPreset ? 'radial' : 'solid',
     bgColor1: isDarkPreset ? '#18181b' : '#fffdf7',
     bgColor2: isDarkPreset ? '#09090b' : '#fef3c7',
@@ -3490,8 +4441,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   let activeScreen = 'gallery'; // 'gallery' | 'preview' | 'editor' | 'projects' | 'history'
   let activeCategory = 'Semua';
   let searchQuery = '';
-  let sortMode = 'default';
+  let sortMode = 'pro-warm';
   let galleryLimit = 24;
+  let galleryRenderGen = 0;
   let previewTemplateId = config.templateId || CERTIFICATE_TEMPLATES[0].id;
   let previewZoom = 100;
   let editorZoom = 100;
@@ -4548,6 +5500,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       return catOk && qOk;
     });
     if (sortMode === 'az') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+    else if (sortMode === 'pro-warm') list = [...list].sort((a, b) => (b.edition === 'pro-warm' ? 1 : 0) - (a.edition === 'pro-warm' ? 1 : 0));
     const totalMatches = list.length;
     const visibleList = list.slice(0, galleryLimit);
     const remainingCount = Math.max(0, totalMatches - visibleList.length);
@@ -4574,22 +5527,24 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         <div class="cpro-section-head">
           <div>
             <h2>Template Sertifikat (${totalMatches})</h2>
-            <p>${CERTIFICATE_TEMPLATES.length} desain premium ala Canva${customTpls.length > 0 ? ` + ${customTpls.length} Template Saya` : ''}: batik Nusantara, botani/tanaman, bunga, cat air, mozaik, mihrab, mandala, peringkat &amp; lainnya.</p>
+            <p>${CERTIFICATE_TEMPLATES.length - 1} desain bingkai unik (200 per kategori) tanpa pengulangan bentuk${customTpls.length > 0 ? ` + ${customTpls.length} Template Saya` : ''}: koleksi Pro Hangat, batik, tenun, botani, Art Nouveau, mihrab, kubah &amp; lainnya.</p>
           </div>
           <button type="button" id="btn-cpro-new-blank" class="btn btn-primary">${uiIcon('plus', 15)} <span>Buat Baru</span></button>
         </div>
 
         <div class="cpro-filter-bar">
           <div class="cpro-cat-pills">
-            <button type="button" class="cpro-cat-pill ${activeCategory === 'Semua' ? 'is-active' : ''}" data-cpro-cat="Semua">Semua</button>
+            <button type="button" class="cpro-cat-pill ${activeCategory === 'Semua' ? 'is-active' : ''}" data-cpro-cat="Semua">Semua (${allTemplates.length})</button>
             <button type="button" class="cpro-cat-pill cpro-cat-fav ${activeCategory === '__favorites__' ? 'is-active' : ''}" data-cpro-cat="__favorites__">♥ Favorit${favCount > 0 ? ` (${favCount})` : ''}</button>
             ${customTpls.length > 0 ? `<button type="button" class="cpro-cat-pill cpro-cat-custom ${activeCategory === '__custom__' ? 'is-active' : ''}" data-cpro-cat="__custom__">★ Template Saya (${customTpls.length})</button>` : ''}
-            ${CERTIFICATE_CATEGORIES.filter(c => c !== 'Semua').map(cat => `
-              <button type="button" class="cpro-cat-pill ${cat === activeCategory ? 'is-active' : ''}" data-cpro-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>
-            `).join('')}
+            ${CERTIFICATE_CATEGORIES.filter(c => c !== 'Semua').map(cat => {
+              const catCnt = allTemplates.filter(t => t.category === cat).length;
+              return `<button type="button" class="cpro-cat-pill ${cat === activeCategory ? 'is-active' : ''}" data-cpro-cat="${escapeHtml(cat)}">${escapeHtml(cat)} (${catCnt})</button>`;
+            }).join('')}
           </div>
           <select id="cpro-sort-select" class="form-control cpro-sort-select">
-            <option value="default" ${sortMode === 'default' ? 'selected' : ''}>Terbaru</option>
+            <option value="pro-warm" ${sortMode === 'pro-warm' ? 'selected' : ''}>Terbaru (Pro Hangat)</option>
+            <option value="default" ${sortMode === 'default' ? 'selected' : ''}>Koleksi Utama</option>
             <option value="az" ${sortMode === 'az' ? 'selected' : ''}>Nama A–Z</option>
           </select>
         </div>
@@ -4620,7 +5575,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                     <small style="display:block;font-size:10.5px;color:#64748b;">${escapeHtml(t.category)}</small>
                   </div>
                   <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-                    <span class="cpro-tpl-badge ${['Unggulan', 'VIP', 'Premium', 'Artistik', 'Estetik', 'Pribadi'].includes(t.badge) ? 'is-gold' : ''}">${escapeHtml(t.badge || t.category)}</span>
+                    <span class="cpro-tpl-badge ${['Unggulan', 'VIP', 'Premium', 'Artistik', 'Estetik', 'Pribadi', 'Pro Hangat', 'Elegan', 'Kreatif', 'Eksklusif'].includes(t.badge) ? 'is-gold' : ''}">${escapeHtml(t.badge || t.category)}</span>
                     ${t.isCustomTemplate ? `<button type="button" class="cpro-tpl-del-btn" data-cpro-del-custom="${escapeHtml(t.id)}" title="Hapus Template Pribadi" aria-label="Hapus Template">×</button>` : ''}
                   </div>
                 </div>
@@ -4637,7 +5592,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
             ${remainingCount > 0 ? `
               <div class="cpro-load-actions">
                 <button type="button" id="btn-cpro-load-more" class="btn btn-primary btn-sm">Tampilkan Lebih Banyak (+${Math.min(24, remainingCount)})</button>
-                <button type="button" id="btn-cpro-load-all" class="btn btn-secondary btn-sm">Tampilkan Semua (${totalMatches})</button>
+                <button type="button" id="btn-cpro-load-all" class="btn btn-secondary btn-sm">${remainingCount <= 100 ? `Tampilkan Semua (${totalMatches})` : 'Tampilkan +76 Lagi'}</button>
               </div>
             ` : `
               <div class="cpro-load-meta" style="color:#16a34a;font-weight:600;">✓ Semua ${totalMatches} template ditampilkan</div>
@@ -4647,8 +5602,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       </div>
     `;
 
-    // Render Hero Preview & Semua Thumbnail Template Secara Bertahap (Cepat & Ringan)
+    // Render Hero Preview & Semua Thumbnail Template Secara Bertahap (Cepat, Ringan & Bisa Dibatalkan Saat Ganti Kategori)
     const school = getActiveUnitSchool();
+    const myGen = ++galleryRenderGen;
     const heroCanvas = host.querySelector('#cpro-hero-canvas');
     if (heroCanvas) {
       const heroCfg = buildConfigFromTemplate(createDefaultCertificateConfig(school, 1), 'peringkat-juara-emas', { applySampleCopy: true });
@@ -4656,7 +5612,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     }
     const thumbQueue = [...host.querySelectorAll('[data-thumb-tpl]')];
     const renderNextThumbChunk = () => {
-      if (!host.isConnected || thumbQueue.length === 0) return;
+      if (myGen !== galleryRenderGen || !host.isConnected || thumbQueue.length === 0) return;
       const chunk = thumbQueue.splice(0, 6);
       for (const cv of chunk) {
         if (!cv.isConnected) continue;
@@ -4668,9 +5624,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         void renderCertificateToCanvas(cv, tCfg, {
           recipientName: tpl.sampleRecipient || 'Budi Santoso',
           roleBadge: tpl.sampleRole || 'PESERTA TERBAIK'
-        }, school, { interactive: false, renderScale: 0.32 });
+        }, school, { interactive: false, renderScale: 0.28 });
       }
-      if (thumbQueue.length > 0) requestAnimationFrame(renderNextThumbChunk);
+      if (myGen === galleryRenderGen && thumbQueue.length > 0) requestAnimationFrame(renderNextThumbChunk);
     };
     requestAnimationFrame(renderNextThumbChunk);
 
@@ -4704,7 +5660,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       renderGalleryScreen(host);
     });
     host.querySelector('#btn-cpro-load-all')?.addEventListener('click', () => {
-      galleryLimit = totalMatches;
+      galleryLimit = remainingCount <= 100 ? totalMatches : Math.min(totalMatches, galleryLimit + 76);
       renderGalleryScreen(host);
     });
     host.querySelectorAll('[data-cpro-fav-toggle]').forEach(btn => {
@@ -4758,6 +5714,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       return catOk && qOk;
     });
     if (sortMode === 'az') navList = [...navList].sort((a, b) => a.name.localeCompare(b.name));
+    else if (sortMode === 'pro-warm') navList = [...navList].sort((a, b) => (b.edition === 'pro-warm' ? 1 : 0) - (a.edition === 'pro-warm' ? 1 : 0));
     if (!navList.some(t => t.id === tpl.id)) navList = [...allTemplates];
     const navIdx = Math.max(0, navList.findIndex(t => t.id === tpl.id));
     const prevTpl = navList.length > 1 ? navList[(navIdx - 1 + navList.length) % navList.length] : null;
@@ -6843,6 +7800,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               frameSheen: fp.frameSheen,
               frameShadow: fp.frameShadow,
               frameOrnaments: fp.frameOrnaments,
+              frameBlueprint: null,
               accentColor: fp.accentColor,
               secondaryColor: fp.secondaryColor,
               frameColor3: fp.frameColor3
@@ -6850,6 +7808,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
             showToast(`Preset bingkai "${fp.label}" diterapkan.`, 'success');
           } else if (framePopupTab === 'style') {
             config.frameStyle = id;
+            config.frameBlueprint = null;
             activeFramePresetId = '';
           } else if (framePopupTab === 'finish') {
             config.frameFinish = id;
