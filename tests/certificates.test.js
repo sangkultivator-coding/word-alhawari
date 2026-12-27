@@ -245,15 +245,18 @@ test('Cap Legal QR sertifikat: posisi pojok kanan bawah, >= 12 efek teks, & scan
   assert.match(body.verification.verificationStatement, /Cap Legal Digital/i);
 });
 
-test('55 aset vektor SVG elemen sertifikat (ala Canva) tersedia di img/cert-assets & katalog preset background lengkap', () => {
-  assert.ok(CERTIFICATE_ASSET_LIBRARY.length >= 50, `Harus ada >= 50 elemen SVG, saat ini ${CERTIFICATE_ASSET_LIBRARY.length}`);
-  assert.ok(CERTIFICATE_BG_PRESETS.length >= 8);
-  assert.ok(CERTIFICATE_BG_PATTERNS.length >= 7);
-  assert.ok(CERTIFICATE_FRAME_STYLES.length >= 18);
-  assert.ok(CERTIFICATE_FRAME_FINISHES.length >= 14);
-  assert.ok(CERTIFICATE_FRAME_TEXTURES.length >= 12);
-  assert.ok(CERTIFICATE_FRAME_PRESETS.length >= 30);
+test('127 aset vektor SVG elemen sertifikat, 32 preset latar, 30 pola latar, 52 preset bingkai, 60 model, 20 material & 18 serat', () => {
+  assert.ok(CERTIFICATE_ASSET_LIBRARY.length >= 120, `Harus ada >= 120 elemen SVG, saat ini ${CERTIFICATE_ASSET_LIBRARY.length}`);
+  assert.ok(CERTIFICATE_BG_PRESETS.length >= 30, `Harus ada >= 30 preset latar, saat ini ${CERTIFICATE_BG_PRESETS.length}`);
+  assert.ok(CERTIFICATE_BG_PATTERNS.length >= 30, `Harus ada >= 30 pola latar, saat ini ${CERTIFICATE_BG_PATTERNS.length}`);
+  assert.ok(CERTIFICATE_FRAME_STYLES.length >= 60, `Harus ada >= 60 model bingkai, saat ini ${CERTIFICATE_FRAME_STYLES.length}`);
+  assert.ok(CERTIFICATE_FRAME_FINISHES.length >= 20, `Harus ada >= 20 material bingkai, saat ini ${CERTIFICATE_FRAME_FINISHES.length}`);
+  assert.ok(CERTIFICATE_FRAME_TEXTURES.length >= 18, `Harus ada >= 18 serat bingkai, saat ini ${CERTIFICATE_FRAME_TEXTURES.length}`);
+  assert.ok(CERTIFICATE_FRAME_PRESETS.length >= 50, `Harus ada >= 50 preset bingkai, saat ini ${CERTIFICATE_FRAME_PRESETS.length}`);
+  const seenAssetIds = new Set();
   for (const asset of CERTIFICATE_ASSET_LIBRARY) {
+    assert.ok(!seenAssetIds.has(asset.id), `Duplikat ID aset: ${asset.id}`);
+    seenAssetIds.add(asset.id);
     const fullPath = path.resolve(asset.src);
     assert.ok(fs.existsSync(fullPath), `Aset tidak ditemukan: ${asset.src}`);
     const content = fs.readFileSync(fullPath, 'utf8');

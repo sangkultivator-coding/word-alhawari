@@ -71,6 +71,7 @@ import {
   CERTIFICATE_ASSET_LIBRARY,
   CERTIFICATE_BG_PATTERNS,
   CERTIFICATE_BG_PRESETS,
+  CERTIFICATE_BG_PRESET_CATEGORIES,
   CERTIFICATE_CATEGORIES,
   CERTIFICATE_COLOR_PRESETS,
   CERTIFICATE_FONTS,
@@ -1271,6 +1272,104 @@ function drawBackgroundPattern(ctx, w, h, patternId, color, opacityPct = 10) {
         }
       }
     }
+  } else if (patternId === 'batik-sekar-jagad') {
+    // Motif batik Sekar Jagad — pulau bunga organik berangkai
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.globalAlpha = alpha * 0.48;
+    const step = 92;
+    for (let y = 0; y < h + step; y += step) {
+      for (let x = 0; x < w + step; x += step) {
+        const cx = x + (Math.round(y / step) % 2 === 1 ? step / 2 : 0);
+        ctx.beginPath(); ctx.ellipse(cx, y, 32, 22, 0.4, 0, Math.PI * 2); ctx.stroke();
+        for (let k = 0; k < 6; k += 1) {
+          const a = (k * Math.PI) / 3;
+          ctx.beginPath(); ctx.arc(cx + Math.cos(a) * 12, y + Math.sin(a) * 8, 4, 0, Math.PI * 2); ctx.stroke();
+        }
+      }
+    }
+  } else if (patternId === 'soft-marble') {
+    // Urat marmer lembut diagonal organik
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = alpha * 0.38;
+    for (let i = 0; i < 9; i += 1) {
+      const sy = (i / 8) * h;
+      ctx.lineWidth = i % 3 === 0 ? 2.2 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-20, sy);
+      ctx.bezierCurveTo(w * 0.28, sy - 65 + (i % 3) * 40, w * 0.65, sy + 75 - (i % 2) * 55, w + 20, sy - 30);
+      ctx.stroke();
+    }
+  } else if (patternId === 'silk-waves') {
+    // Garis sutra gelombang halus bertumpuk
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.1;
+    ctx.globalAlpha = alpha * 0.42;
+    for (let i = 0; i < 16; i += 1) {
+      const baseY = 60 + i * (h / 15);
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 28) {
+        const y = baseY + Math.sin(x * 0.008 + i * 0.55) * 26;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  } else if (patternId === 'honeycomb-hex') {
+    // Kisi heksagon sarang lebah modern
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.05;
+    ctx.globalAlpha = alpha * 0.44;
+    const r = 34;
+    const dx = r * 1.5;
+    const dy = r * Math.sqrt(3);
+    for (let col = 0; col * dx < w + r; col += 1) {
+      for (let row = 0; row * dy < h + r; row += 1) {
+        const cx = col * dx;
+        const cy = row * dy + (col % 2 === 1 ? dy / 2 : 0);
+        ctx.beginPath();
+        for (let k = 0; k < 6; k += 1) {
+          const a = (k * Math.PI) / 3;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); ctx.stroke();
+      }
+    }
+  } else if (patternId === 'islamic-octagram') {
+    // Kisi bintang 8 sudut Islami (Rub el Hizb)
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.15;
+    ctx.globalAlpha = alpha * 0.46;
+    const step = 96;
+    for (let y = 0; y < h + step; y += step) {
+      for (let x = 0; x < w + step; x += step) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.strokeRect(-22, -22, 44, 44);
+        ctx.rotate(Math.PI / 4);
+        ctx.strokeRect(-22, -22, 44, 44);
+        ctx.restore();
+      }
+    }
+  } else if (patternId === 'lotus-bloom') {
+    // Kelopak teratai simetris berulang halus
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.1;
+    ctx.globalAlpha = alpha * 0.44;
+    const step = 110;
+    for (let y = 0; y < h + step; y += step) {
+      for (let x = 0; x < w + step; x += step) {
+        const cx = x + (Math.round(y / step) % 2 === 1 ? step / 2 : 0);
+        for (let k = 0; k < 6; k += 1) {
+          ctx.save();
+          ctx.translate(cx, y);
+          ctx.rotate((k * Math.PI) / 3);
+          ctx.beginPath(); ctx.ellipse(0, -16, 7, 16, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
   }
   ctx.restore();
 }
@@ -1389,6 +1488,26 @@ function fillBaseBackground(ctx, w, h, config, tpl) {
     g.addColorStop(0.76, c2);
     g.addColorStop(1, c1);
     ctx.fillStyle = g;
+  } else if (mode === 'aurora') {
+    ctx.fillStyle = c1;
+    ctx.fillRect(0, 0, w, h);
+    const r1 = ctx.createRadialGradient(w * 0.18, h * 0.2, 20, w * 0.18, h * 0.2, Math.max(w, h) * 0.65);
+    r1.addColorStop(0, c2); r1.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = r1;
+    ctx.fillRect(0, 0, w, h);
+    const r2 = ctx.createRadialGradient(w * 0.84, h * 0.8, 20, w * 0.84, h * 0.8, Math.max(w, h) * 0.65);
+    r2.addColorStop(0, c3); r2.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = r2;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+    return;
+  } else if (mode === 'duotone') {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, c1);
+    g.addColorStop(0.49, c2);
+    g.addColorStop(0.51, c3);
+    g.addColorStop(1, c1);
+    ctx.fillStyle = g;
   } else {
     ctx.fillStyle = c1;
   }
@@ -1416,6 +1535,12 @@ function resolveFramePaint(ctx, w, h, config, accent, secondary) {
   if (finish === 'obsidian-gold') return mk([[0, '#09090b'], [0.22, '#27272a'], [0.46, '#fde047'], [0.54, '#18181b'], [0.8, '#3f3f46'], [1, '#09090b']]);
   if (finish === 'pearl-iridescent') return mk([[0, '#e2e8f0'], [0.25, '#fef3c7'], [0.5, '#ffffff'], [0.75, '#dbeafe'], [1, '#f1f5f9']]);
   if (finish === 'royal-copper') return mk([[0, '#431407'], [0.25, '#c2410c'], [0.5, '#fed7aa'], [0.75, '#9a3412'], [1, '#ea580c']]);
+  if (finish === 'amber-honey') return mk([[0, '#713f12'], [0.25, '#f59e0b'], [0.5, '#fef3c7'], [0.75, '#d97706'], [1, '#92400e']]);
+  if (finish === 'warm-terracotta') return mk([[0, '#7c2d12'], [0.28, '#c26d3a'], [0.52, '#fed7aa'], [0.78, '#9a3412'], [1, '#5c210b']]);
+  if (finish === 'sogan-bronze') return mk([[0, '#3b1c08'], [0.25, '#854d0e'], [0.5, '#f5e1b8'], [0.75, '#6b3410'], [1, '#2b1305']]);
+  if (finish === 'midnight-sapphire') return mk([[0, '#09152b'], [0.26, '#1e3a5f'], [0.5, '#93c5fd'], [0.76, '#172554'], [1, '#0f172a']]);
+  if (finish === 'satin-champagne') return mk([[0, '#926c31'], [0.26, '#e7cf9b'], [0.5, '#fffdf5'], [0.76, '#c89b4b'], [1, '#7a5620']]);
+  if (finish === 'velvet-plum') return mk([[0, '#3b0764'], [0.28, '#7e22ce'], [0.52, '#e9d5ff'], [0.76, '#581c87'], [1, '#2e1065']]);
   if (finish === 'gradient') return mk([[0, accent], [0.5, secondary], [1, c3]]);
   return accent;
 }
@@ -1604,6 +1729,67 @@ function drawFrameTextureAndLighting(ctx, w, h, config, inset, lw, radius, secon
       drawMiniStar(rx, y, sr);
       drawMiniStar(rx + rw, y, sr);
     }
+    ctx.restore();
+  } else if (tex === 'songket-weave') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
+    ctx.lineWidth = 1.5;
+    const step = Math.max(14, lw * 0.9);
+    for (let x = rx; x < rx + rw - step; x += step) {
+      for (const y0 of [ry, ry + rh]) {
+        ctx.beginPath(); ctx.moveTo(x, y0 - lw * 0.3); ctx.lineTo(x + step / 2, y0 + lw * 0.3); ctx.lineTo(x + step, y0 - lw * 0.3); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  } else if (tex === 'pearl-border') {
+    ctx.save();
+    ctx.fillStyle = '#fffbeb';
+    const r = Math.max(2.6, Math.min(4.8, lw * 0.2));
+    for (let x = rx + 18; x <= rx + rw - 18; x += 20) {
+      ctx.beginPath(); ctx.arc(x, ry, r, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, ry + rh, r, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let y = ry + 18; y <= ry + rh - 18; y += 20) {
+      ctx.beginPath(); ctx.arc(rx, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(rx + rw, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  } else if (tex === 'double-fillet') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 1.3;
+    const off = Math.max(3, lw * 0.28);
+    traceRect(rx - off, ry - off, rw + off * 2, rh + off * 2, Math.max(0, radius)); ctx.stroke();
+    traceRect(rx + off, ry + off, rw - off * 2, rh - off * 2, Math.max(0, radius)); ctx.stroke();
+    ctx.restore();
+  } else if (tex === 'batik-engrave') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(254, 243, 199, 0.62)';
+    ctx.lineWidth = 1.3;
+    for (let x = rx + 24; x < rx + rw - 24; x += 30) {
+      for (const y0 of [ry, ry + rh]) {
+        ctx.beginPath(); ctx.ellipse(x, y0, 9, 4, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  } else if (tex === 'linen-hatch') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    traceRect(rx - 2, ry - 2, rw + 4, rh + 4, radius); ctx.stroke();
+    ctx.setLineDash([2, 6]);
+    traceRect(rx + 2, ry + 2, rw - 4, rh - 4, radius); ctx.stroke();
+    ctx.restore();
+  } else if (tex === 'aurora-sheen') {
+    ctx.save();
+    const ag = ctx.createLinearGradient(rx, ry, rx + rw, ry + rh);
+    ag.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+    ag.addColorStop(0.5, 'rgba(255, 255, 255, 0.72)');
+    ag.addColorStop(1, 'rgba(251, 113, 133, 0.45)');
+    ctx.strokeStyle = ag;
+    ctx.lineWidth = Math.max(2, lw * 0.35);
+    traceRect(rx, ry, rw, rh, radius); ctx.stroke();
     ctx.restore();
   }
 
@@ -3412,6 +3598,24 @@ function renderFrameVisualThumb(cv, kind, item, baseConfig) {
     simCfg.frameShadow = 46;
     simCfg.frameSheen = 28;
     simCfg.frameOrnaments = false;
+  } else if (kind === 'bg-preset') {
+    Object.assign(simCfg, item);
+    simCfg.frameStyle = 'classic-double';
+    simCfg.frameWidth = 10;
+    simCfg.frameInset = 44;
+    simCfg.frameOrnaments = false;
+    simCfg.bgPatternOpacity = 18;
+  } else if (kind === 'bg-pattern') {
+    simCfg.bgMode = 'radial';
+    simCfg.bgColor1 = '#fffdf7';
+    simCfg.bgColor2 = '#fef3c7';
+    simCfg.bgColor3 = '#fde68a';
+    simCfg.bgPattern = item.id;
+    simCfg.bgPatternOpacity = 32;
+    simCfg.frameStyle = 'classic-double';
+    simCfg.frameWidth = 8;
+    simCfg.frameInset = 38;
+    simCfg.frameOrnaments = false;
   }
 
   ctx.save();
@@ -3441,12 +3645,13 @@ function drawTemplateBackdrop(ctx, w, h, config) {
   fillBaseBackground(ctx, w, h, config, tpl);
 
   const chosenPattern = config.bgPattern || 'auto';
+  const patternColor = config.bgPatternColor || secondary;
   if (chosenPattern === 'auto') {
     if (['piagam-emas-klasik', 'classic-emerald', 'prestasi-gold', 'tahfidz-islami', 'crimson-nusantara'].includes(config.templateId)) {
-      drawGuillocheRosette(ctx, w / 2, h / 2 + 10, 340, secondary);
+      drawGuillocheRosette(ctx, w / 2, h / 2 + 10, 340, patternColor);
     }
   } else {
-    drawBackgroundPattern(ctx, w, h, chosenPattern, secondary, config.bgPatternOpacity ?? 10);
+    drawBackgroundPattern(ctx, w, h, chosenPattern, patternColor, config.bgPatternOpacity ?? 10);
   }
 
   drawBackgroundLightingAndShimmer(ctx, w, h, config);
@@ -4465,8 +4670,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   let assetCategory = 'Semua';
   let assetSearchQuery = '';
   let framePopupOpen = false;
-  let framePopupTab = 'preset'; // 'preset' | 'style' | 'finish' | 'texture'
+  let framePopupTab = 'preset'; // 'preset' | 'style' | 'finish' | 'texture' | 'bg-preset' | 'bg-pattern'
   let framePresetCategory = 'Semua';
+  let bgPresetCategory = 'Semua';
   let framePopupPos = { left: 268, top: 68 };
   let activeFramePresetId = '';
   let rightTab = 'text'; // 'text' | 'style' | 'position'
@@ -6003,10 +6209,18 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               <!-- SUB-PANEL 1: LATAR BELAKANG -->
               <div data-bgsubpanel="backdrop" class="${bgSubTab === 'backdrop' ? '' : 'hidden'}" style="display:flex;flex-direction:column;gap:8px;">
                 <div>
-                  <div class="cpro-sub-label">${uiIcon('sparkle', 13)} Preset Kombinasi Latar</div>
-                  <div class="cpro-bg-preset-grid">
-                    ${CERTIFICATE_BG_PRESETS.map(bp => `
-                      <button type="button" class="cpro-bg-preset-btn" data-bg-preset="${escapeHtml(bp.id)}" title="${escapeHtml(bp.label)}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <span class="cpro-sub-label" style="margin:0;">${uiIcon('sparkle', 13)} Preset Latar (${CERTIFICATE_BG_PRESETS.length})</span>
+                    <button type="button" class="cpro-link-btn" data-open-fpop="bg-preset" title="Buka Studio Visual Preset Latar & Pola">Popup Visual ↗</button>
+                  </div>
+                  <div class="cpro-asset-cats" id="cpro-bg-preset-cats" style="margin-bottom:5px;">
+                    ${CERTIFICATE_BG_PRESET_CATEGORIES.map(c => `
+                      <button type="button" class="cpro-asset-cat-pill ${c === bgPresetCategory ? 'is-active' : ''}" data-bg-pcat="${escapeHtml(c)}">${escapeHtml(c)}</button>
+                    `).join('')}
+                  </div>
+                  <div class="cpro-bg-preset-grid" id="cpro-bg-preset-grid">
+                    ${CERTIFICATE_BG_PRESETS.filter(bp => bgPresetCategory === 'Semua' || bp.category === bgPresetCategory).slice(0, 12).map(bp => `
+                      <button type="button" class="cpro-bg-preset-btn" data-bg-preset="${escapeHtml(bp.id)}" title="${escapeHtml(bp.label)} (${escapeHtml(bp.category)})">
                         <div class="cpro-bg-swatch" style="background: linear-gradient(${bp.bgAngle}deg, ${bp.bgColor1}, ${bp.bgColor2}, ${bp.bgColor3});"></div>
                         <span>${escapeHtml(bp.label)}</span>
                       </button>
@@ -6021,6 +6235,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                     <option value="linear" ${config.bgMode === 'linear' ? 'selected' : ''}>Gradasi Linear (3 Warna)</option>
                     <option value="radial" ${config.bgMode === 'radial' ? 'selected' : ''}>Gradasi Radial / Cahaya Tengah</option>
                     <option value="silk" ${config.bgMode === 'silk' ? 'selected' : ''}>Sutra Metalik (Kilau Diagonal)</option>
+                    <option value="aurora" ${config.bgMode === 'aurora' ? 'selected' : ''}>Aurora / Mesh Hangat</option>
+                    <option value="duotone" ${config.bgMode === 'duotone' ? 'selected' : ''}>Dua Nada Diagonal Modern</option>
                   </select>
                 </label>
 
@@ -6055,12 +6271,20 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                   <input type="range" id="bg-vig" min="0" max="100" step="2" value="${Number(config.bgVignette) || 0}">
                 </label>
 
-                <label class="cert-field">
-                  <span>Pola Tekstur Latar</span>
+                <div class="cert-field">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span>Pola Tekstur Latar (${CERTIFICATE_BG_PATTERNS.length})</span>
+                    <button type="button" class="cpro-link-btn" data-open-fpop="bg-pattern">Visual ↗</button>
+                  </div>
                   <select id="bg-pattern" class="form-control">
                     ${CERTIFICATE_BG_PATTERNS.map(p => `<option value="${p.id}" ${(config.bgPattern || 'auto') === p.id ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
                   </select>
-                </label>
+                </div>
+
+                <div class="cpro-prop-row">
+                  <span>Warna Pola Latar</span>
+                  <input type="color" id="bg-pat-color" class="cpro-color-pill-input" value="${escapeHtml(config.bgPatternColor || config.secondaryColor || '#d97706')}">
+                </div>
 
                 <label class="cpro-range-field">
                   <div><span>Intensitas Pola</span><span id="bg-patop-lbl">${Number(config.bgPatternOpacity ?? 10)}%</span></div>
@@ -6087,7 +6311,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                     <canvas class="cpro-vlaunch-thumb" id="fr-thumb-preset"></canvas>
                     <div class="cpro-vlaunch-meta">
                       <small>Preset Bingkai (${CERTIFICATE_FRAME_PRESETS.length})</small>
-                      <strong id="fr-lbl-preset">${escapeHtml((CERTIFICATE_FRAME_PRESETS.find(p => p.id === activeFramePresetId)?.label) || 'Pilih 32 Preset 3D')}</strong>
+                      <strong id="fr-lbl-preset">${escapeHtml((CERTIFICATE_FRAME_PRESETS.find(p => p.id === activeFramePresetId)?.label) || `Pilih ${CERTIFICATE_FRAME_PRESETS.length} Preset Mewah`)}</strong>
                     </div>
                     <span class="cpro-vlaunch-go">Pilih</span>
                   </button>
@@ -6787,22 +7011,20 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           <div class="cpro-vpop-head" id="cpro-vpop-drag" title="Tahan & geser popup ke posisi nyaman">
             <div class="cpro-vpop-title">
               <span class="cpro-vpop-grip">⋮⋮</span>
-              <strong>Studio Visual Bingkai</strong>
+              <strong>Studio Visual Latar &amp; Bingkai</strong>
               <small>Geser popup bebas</small>
             </div>
             <button type="button" id="btn-cpro-vpop-close" class="cpro-vpop-close" title="Tutup">✕</button>
           </div>
           <div class="cpro-vpop-tabs">
-            <button type="button" class="cpro-vpop-tab ${framePopupTab === 'preset' ? 'is-active' : ''}" data-fpoptab="preset">Preset (${CERTIFICATE_FRAME_PRESETS.length})</button>
+            <button type="button" class="cpro-vpop-tab ${framePopupTab === 'preset' ? 'is-active' : ''}" data-fpoptab="preset">Bingkai (${CERTIFICATE_FRAME_PRESETS.length})</button>
             <button type="button" class="cpro-vpop-tab ${framePopupTab === 'style' ? 'is-active' : ''}" data-fpoptab="style">Model (${CERTIFICATE_FRAME_STYLES.length})</button>
             <button type="button" class="cpro-vpop-tab ${framePopupTab === 'finish' ? 'is-active' : ''}" data-fpoptab="finish">Material (${CERTIFICATE_FRAME_FINISHES.length})</button>
             <button type="button" class="cpro-vpop-tab ${framePopupTab === 'texture' ? 'is-active' : ''}" data-fpoptab="texture">Serat (${CERTIFICATE_FRAME_TEXTURES.length})</button>
+            <button type="button" class="cpro-vpop-tab ${framePopupTab === 'bg-preset' ? 'is-active' : ''}" data-fpoptab="bg-preset">Latar (${CERTIFICATE_BG_PRESETS.length})</button>
+            <button type="button" class="cpro-vpop-tab ${framePopupTab === 'bg-pattern' ? 'is-active' : ''}" data-fpoptab="bg-pattern">Pola (${CERTIFICATE_BG_PATTERNS.length})</button>
           </div>
-          <div id="cpro-vpop-cats" class="cpro-vpop-cats ${framePopupTab === 'preset' ? '' : 'hidden'}">
-            ${CERTIFICATE_FRAME_PRESET_CATEGORIES.map(c => `
-              <button type="button" class="cpro-asset-cat-pill ${c === framePresetCategory ? 'is-active' : ''}" data-fpopcat="${escapeHtml(c)}">${escapeHtml(c)}</button>
-            `).join('')}
-          </div>
+          <div id="cpro-vpop-cats" class="cpro-vpop-cats ${framePopupTab === 'preset' || framePopupTab === 'bg-preset' ? '' : 'hidden'}"></div>
           <div class="cpro-vpop-body" id="cpro-vpop-grid"></div>
         </div>
       </div>
@@ -7696,6 +7918,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       setVal('#bg-vig', Number(config.bgVignette) || 0);
       setTxt('#bg-vig-lbl', `${Number(config.bgVignette) || 0}%`);
       setVal('#bg-pattern', config.bgPattern || 'auto');
+      setVal('#bg-pat-color', config.bgPatternColor || config.secondaryColor || '#d97706');
       setVal('#bg-patop', Number(config.bgPatternOpacity ?? 10));
       setTxt('#bg-patop-lbl', `${Number(config.bgPatternOpacity ?? 10)}%`);
       setVal('#bg-bright', Number(config.bgBrightness ?? 100));
@@ -7755,11 +7978,31 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       } else if (framePopupTab === 'texture') {
         items = CERTIFICATE_FRAME_TEXTURES;
         activeId = config.frameTexture || 'none';
+      } else if (framePopupTab === 'bg-preset') {
+        items = CERTIFICATE_BG_PRESETS.filter(p => bgPresetCategory === 'Semua' || p.category === bgPresetCategory);
+        activeId = '';
+      } else if (framePopupTab === 'bg-pattern') {
+        items = CERTIFICATE_BG_PATTERNS;
+        activeId = config.bgPattern || 'auto';
       }
 
-      vPopCats?.classList.toggle('hidden', framePopupTab !== 'preset');
+      const showCats = framePopupTab === 'preset' || framePopupTab === 'bg-preset';
+      vPopCats?.classList.toggle('hidden', !showCats);
+      if (vPopCats && showCats) {
+        const catList = framePopupTab === 'bg-preset' ? CERTIFICATE_BG_PRESET_CATEGORIES : CERTIFICATE_FRAME_PRESET_CATEGORIES;
+        const activeCat = framePopupTab === 'bg-preset' ? bgPresetCategory : framePresetCategory;
+        vPopCats.innerHTML = catList.map(c => `
+          <button type="button" class="cpro-asset-cat-pill ${c === activeCat ? 'is-active' : ''}" data-fpopcat="${escapeHtml(c)}">${escapeHtml(c)}</button>
+        `).join('');
+        vPopCats.querySelectorAll('[data-fpopcat]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (framePopupTab === 'bg-preset') bgPresetCategory = btn.dataset.fpopcat;
+            else framePresetCategory = btn.dataset.fpopcat;
+            renderFramePopupGrid();
+          });
+        });
+      }
       host.querySelectorAll('[data-fpoptab]').forEach(b => b.classList.toggle('is-active', b.dataset.fpoptab === framePopupTab));
-      host.querySelectorAll('[data-fpopcat]').forEach(b => b.classList.toggle('is-active', b.dataset.fpopcat === framePresetCategory));
 
       vPopGrid.innerHTML = items.map(it => `
         <button type="button" class="cpro-vpop-card ${it.id === activeId ? 'is-active' : ''}" data-fpop-pick="${escapeHtml(it.id)}" title="${escapeHtml(it.label)}">
@@ -7816,6 +8059,14 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           } else if (framePopupTab === 'texture') {
             config.frameTexture = id;
             activeFramePresetId = '';
+          } else if (framePopupTab === 'bg-preset') {
+            const bp = CERTIFICATE_BG_PRESETS.find(p => p.id === id);
+            if (!bp) return;
+            applyBgPresetObj(bp);
+            vPopGrid.querySelectorAll('[data-fpop-pick]').forEach(c => c.classList.toggle('is-active', c.dataset.fpopPick === id));
+            return;
+          } else if (framePopupTab === 'bg-pattern') {
+            config.bgPattern = id;
           }
           persistConfig();
           syncBgControlInputs();
@@ -7911,41 +8162,66 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     if (framePopupOpen) renderFramePopupGrid();
     requestAnimationFrame(syncBgControlInputs);
 
-    host.querySelectorAll('[data-bg-preset]').forEach(btn => {
+    const applyBgPresetObj = (bp) => {
+      if (!bp) return;
+      pushUndo();
+      config.bgMode = bp.bgMode;
+      config.bgColor1 = bp.bgColor1;
+      config.bgColor2 = bp.bgColor2;
+      config.bgColor3 = bp.bgColor3;
+      config.bgAngle = bp.bgAngle;
+      config.bgLightGlow = bp.bgLightGlow;
+      config.bgLightColor = bp.bgLightColor;
+      config.bgShimmer = bp.bgShimmer;
+      config.bgVignette = bp.bgVignette;
+      config.bgPattern = bp.bgPattern;
+      if (bp.textColor) {
+        config.textColor = bp.textColor;
+        [
+          'headerFoundation', 'headerSchool', 'headerAddress',
+          'title', 'subtitle', 'preRole', 'roleBadge', 'bodyText',
+          'sigDate', 'sigTitle', 'sigName', 'sigNip'
+        ].forEach(k => {
+          if (config.elements?.[k]) config.elements[k].color = bp.textColor;
+        });
+      }
+      if (bp.accentColor) {
+        config.accentColor = bp.accentColor;
+        if (config.elements?.recipientName) config.elements.recipientName.color = bp.accentColor;
+      }
+      if (bp.secondaryColor) config.secondaryColor = bp.secondaryColor;
+      persistConfig();
+      syncBgControlInputs();
+      syncRightInspector();
+      void redrawEditor();
+      showToast(`Preset latar "${bp.label}" diterapkan.`, 'success');
+    };
+
+    const bindSidebarBgPresets = () => {
+      host.querySelectorAll('#cpro-bg-preset-grid [data-bg-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const bp = CERTIFICATE_BG_PRESETS.find(p => p.id === btn.dataset.bgPreset);
+          applyBgPresetObj(bp);
+        });
+      });
+    };
+    bindSidebarBgPresets();
+
+    host.querySelectorAll('[data-bg-pcat]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const bp = CERTIFICATE_BG_PRESETS.find(p => p.id === btn.dataset.bgPreset);
-        if (!bp) return;
-        pushUndo();
-        config.bgMode = bp.bgMode;
-        config.bgColor1 = bp.bgColor1;
-        config.bgColor2 = bp.bgColor2;
-        config.bgColor3 = bp.bgColor3;
-        config.bgAngle = bp.bgAngle;
-        config.bgLightGlow = bp.bgLightGlow;
-        config.bgLightColor = bp.bgLightColor;
-        config.bgShimmer = bp.bgShimmer;
-        config.bgVignette = bp.bgVignette;
-        config.bgPattern = bp.bgPattern;
-        if (bp.textColor) {
-          config.textColor = bp.textColor;
-          [
-            'headerFoundation', 'headerSchool', 'headerAddress',
-            'title', 'subtitle', 'preRole', 'roleBadge', 'bodyText',
-            'sigDate', 'sigTitle', 'sigName', 'sigNip'
-          ].forEach(k => {
-            if (config.elements?.[k]) config.elements[k].color = bp.textColor;
-          });
+        bgPresetCategory = btn.dataset.bgPcat;
+        host.querySelectorAll('[data-bg-pcat]').forEach(b => b.classList.toggle('is-active', b === btn));
+        const grid = host.querySelector('#cpro-bg-preset-grid');
+        if (grid) {
+          const list = CERTIFICATE_BG_PRESETS.filter(bp => bgPresetCategory === 'Semua' || bp.category === bgPresetCategory).slice(0, 12);
+          grid.innerHTML = list.map(bp => `
+            <button type="button" class="cpro-bg-preset-btn" data-bg-preset="${escapeHtml(bp.id)}" title="${escapeHtml(bp.label)} (${escapeHtml(bp.category)})">
+              <div class="cpro-bg-swatch" style="background: linear-gradient(${bp.bgAngle}deg, ${bp.bgColor1}, ${bp.bgColor2}, ${bp.bgColor3});"></div>
+              <span>${escapeHtml(bp.label)}</span>
+            </button>
+          `).join('');
+          bindSidebarBgPresets();
         }
-        if (bp.accentColor) {
-          config.accentColor = bp.accentColor;
-          if (config.elements?.recipientName) config.elements.recipientName.color = bp.accentColor;
-        }
-        if (bp.secondaryColor) config.secondaryColor = bp.secondaryColor;
-        persistConfig();
-        syncBgControlInputs();
-        syncRightInspector();
-        void redrawEditor();
-        showToast(`Preset latar "${bp.label}" diterapkan.`, 'success');
       });
     });
 
@@ -7973,6 +8249,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     bindBgInput('#bg-shimmer', 'bgShimmer', { isNum: true, lblSel: '#bg-shimmer-lbl', unit: '%' });
     bindBgInput('#bg-vig', 'bgVignette', { isNum: true, lblSel: '#bg-vig-lbl', unit: '%' });
     bindBgInput('#bg-pattern', 'bgPattern', { onChangeEvent: 'change' });
+    bindBgInput('#bg-pat-color', 'bgPatternColor');
     bindBgInput('#bg-patop', 'bgPatternOpacity', { isNum: true, lblSel: '#bg-patop-lbl', unit: '%' });
     bindBgInput('#bg-bright', 'bgBrightness', { isNum: true, lblSel: '#bg-bright-lbl', unit: '%' });
     bindBgInput('#bg-contrast', 'bgContrast', { isNum: true, lblSel: '#bg-contrast-lbl', unit: '%' });
@@ -8025,6 +8302,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       config.bgLightGlow = 0;
       config.bgLightColor = '#fffbeb';
       config.bgShimmer = 0;
+      config.bgPatternColor = '';
       config.bgVignette = 0;
       config.bgPattern = 'auto';
       config.bgPatternOpacity = 10;

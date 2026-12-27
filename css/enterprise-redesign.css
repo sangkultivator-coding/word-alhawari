@@ -9452,7 +9452,7 @@ textarea:focus-visible {
 
 .cpro-vpop-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
   padding: 6px 8px 0;
   background: #F8FAFC;

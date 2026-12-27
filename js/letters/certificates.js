@@ -50,13 +50,16 @@ export const CERTIFICATE_ASSET_CATEGORIES = Object.freeze([
   'Sudut & Wave',
   'Pita & Banner',
   'Garis & Bingkai',
+  'Botani & Floral',
+  'Islami & Kaligrafi',
+  'Batik & Nusantara',
   'Kilau & Ornamen',
   'Piala & Medali',
   'Ikon & Stempel'
 ]);
 
 export const CERTIFICATE_ASSET_LIBRARY = Object.freeze([
-  // === SUDUT & WAVE (13 baru ala Canva) ===
+  // === SUDUT & WAVE (24) ===
   { id: 'corner-curve-navy-gold', name: 'Sudut Lengkung Navy', category: 'Sudut & Wave', src: 'img/cert-assets/corner-curve-navy-gold.svg', defaultSizePx: 300, xPct: 12, yPct: 16 },
   { id: 'corner-curve-maroon-gold', name: 'Sudut Lengkung Marun', category: 'Sudut & Wave', src: 'img/cert-assets/corner-curve-maroon-gold.svg', defaultSizePx: 300, xPct: 12, yPct: 84 },
   { id: 'corner-wave-green-gold', name: 'Sudut Wave Hijau', category: 'Sudut & Wave', src: 'img/cert-assets/corner-wave-green-gold.svg', defaultSizePx: 320, xPct: 88, yPct: 84 },
@@ -71,8 +74,18 @@ export const CERTIFICATE_ASSET_LIBRARY = Object.freeze([
   { id: 'corner-arabesque-navy-gold', name: 'Arabesque Navy Emas', category: 'Sudut & Wave', src: 'img/cert-assets/corner-arabesque-navy-gold.svg', defaultSizePx: 260, xPct: 12, yPct: 16 },
   { id: 'corner-scallop-royal-blue', name: 'Sudut Lengkung Royal', category: 'Sudut & Wave', src: 'img/cert-assets/corner-scallop-royal-blue.svg', defaultSizePx: 260, xPct: 12, yPct: 84 },
   { id: 'corner-curl-gold', name: 'Lipatan Sudut Emas', category: 'Sudut & Wave', src: 'img/cert-assets/corner-curl-gold.svg', defaultSizePx: 260, xPct: 12, yPct: 16 },
+  { id: 'corner-artnouveau-gold', name: 'Art Nouveau Emas', category: 'Sudut & Wave', src: 'img/cert-assets/corner-artnouveau-gold.svg', defaultSizePx: 260, xPct: 12, yPct: 16 },
+  { id: 'corner-terracotta-wave', name: 'Sudut Terakota Hangat', category: 'Sudut & Wave', src: 'img/cert-assets/corner-terracotta-wave.svg', defaultSizePx: 280, xPct: 12, yPct: 16 },
+  { id: 'corner-champagne-arc', name: 'Busur Sampanye Emas', category: 'Sudut & Wave', src: 'img/cert-assets/corner-champagne-arc.svg', defaultSizePx: 260, xPct: 12, yPct: 16 },
+  { id: 'corner-emerald-gold-swoosh', name: 'Swoosh Zamrud Emas', category: 'Sudut & Wave', src: 'img/cert-assets/corner-emerald-gold-swoosh.svg', defaultSizePx: 280, xPct: 12, yPct: 16 },
+  { id: 'corner-plum-gold-curve', name: 'Lengkung Plum Emas', category: 'Sudut & Wave', src: 'img/cert-assets/corner-plum-gold-curve.svg', defaultSizePx: 270, xPct: 12, yPct: 16 },
+  { id: 'corner-teal-prism', name: 'Prisma Teal Emas', category: 'Sudut & Wave', src: 'img/cert-assets/corner-teal-prism.svg', defaultSizePx: 270, xPct: 12, yPct: 16 },
+  { id: 'corner-baroque-scroll-gold', name: 'Ukiran Baroque Sudut', category: 'Sudut & Wave', src: 'img/cert-assets/corner-baroque-scroll-gold.svg', defaultSizePx: 250, xPct: 12, yPct: 16 },
+  { id: 'wave-sunset-gold', name: 'Gelombang Senja Emas', category: 'Sudut & Wave', src: 'img/cert-assets/wave-sunset-gold.svg', defaultSizePx: 440, xPct: 50, yPct: 90 },
+  { id: 'wave-rosegold-ribbon', name: 'Gelombang Rose Gold', category: 'Sudut & Wave', src: 'img/cert-assets/wave-rosegold-ribbon.svg', defaultSizePx: 440, xPct: 50, yPct: 90 },
+  { id: 'wave-teal-silk', name: 'Gelombang Sutra Teal', category: 'Sudut & Wave', src: 'img/cert-assets/wave-teal-silk.svg', defaultSizePx: 440, xPct: 50, yPct: 90 },
 
-  // === PITA & BANNER (16) ===
+  // === PITA & BANNER (26) ===
   { id: 'ribbon-flag-gold', name: 'Pita Gantung Emas', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-flag-gold.svg', defaultSizePx: 200, xPct: 12, yPct: 16 },
   { id: 'ribbon-diagonal-gold', name: 'Pita Diagonal Emas', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-diagonal-gold.svg', defaultSizePx: 260, xPct: 88, yPct: 16 },
   { id: 'ribbon-diagonal-blue', name: 'Pita Diagonal Biru', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-diagonal-blue.svg', defaultSizePx: 260, xPct: 88, yPct: 16 },
@@ -89,16 +102,69 @@ export const CERTIFICATE_ASSET_LIBRARY = Object.freeze([
   { id: 'ribbon-corner-gold', name: 'Pita Sudut Emas', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-corner-gold.svg', defaultSizePx: 190, xPct: 8, yPct: 12 },
   { id: 'swirl-ribbon-gold', name: 'Sutra Lenggang Emas', category: 'Pita & Banner', src: 'img/cert-assets/swirl-ribbon-gold.svg', defaultSizePx: 260, xPct: 12, yPct: 50 },
   { id: 'badge-shield-gold', name: 'Perisai Kehormatan', category: 'Pita & Banner', src: 'img/cert-assets/badge-shield-gold.svg', defaultSizePx: 125, xPct: 18, yPct: 80 },
+  { id: 'ribbon-bookmark-navy', name: 'Pita Pembatas Navy', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-bookmark-navy.svg', defaultSizePx: 190, xPct: 86, yPct: 18 },
+  { id: 'ribbon-bookmark-maroon', name: 'Pita Pembatas Marun', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-bookmark-maroon.svg', defaultSizePx: 190, xPct: 86, yPct: 18 },
+  { id: 'ribbon-curved-gold', name: 'Pita Lengkung Emas', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-curved-gold.svg', defaultSizePx: 400, xPct: 50, yPct: 26 },
+  { id: 'ribbon-plaque-emerald', name: 'Plakat Zamrud Emas', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-plaque-emerald.svg', defaultSizePx: 400, xPct: 50, yPct: 66 },
+  { id: 'ribbon-plaque-maroon', name: 'Plakat Marun Kapsul', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-plaque-maroon.svg', defaultSizePx: 400, xPct: 50, yPct: 66 },
+  { id: 'ribbon-plaque-rosegold', name: 'Plakat Rose Gold', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-plaque-rosegold.svg', defaultSizePx: 400, xPct: 50, yPct: 66 },
+  { id: 'ribbon-swallowtail-navy', name: 'Pita Ekor Navy Emas', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-swallowtail-navy.svg', defaultSizePx: 400, xPct: 50, yPct: 66 },
+  { id: 'ribbon-scroll-champagne', name: 'Pita Gulung Sampanye', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-scroll-champagne.svg', defaultSizePx: 400, xPct: 50, yPct: 66 },
+  { id: 'ribbon-diagonal-emerald', name: 'Pita Diagonal Zamrud', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-diagonal-emerald.svg', defaultSizePx: 260, xPct: 12, yPct: 16 },
+  { id: 'ribbon-diagonal-maroon', name: 'Pita Diagonal Marun', category: 'Pita & Banner', src: 'img/cert-assets/ribbon-diagonal-maroon.svg', defaultSizePx: 260, xPct: 12, yPct: 16 },
 
-  // === GARIS & BINGKAI (6) ===
+  // === GARIS & BINGKAI (13) ===
   { id: 'frame-rect-gold-thin', name: 'Bingkai Emas Polos', category: 'Garis & Bingkai', src: 'img/cert-assets/frame-rect-gold-thin.svg', defaultSizePx: 720, xPct: 50, yPct: 50 },
   { id: 'frame-rect-gold-double', name: 'Bingkai Emas Ganda', category: 'Garis & Bingkai', src: 'img/cert-assets/frame-rect-gold-double.svg', defaultSizePx: 740, xPct: 50, yPct: 50 },
+  { id: 'frame-arch-gold', name: 'Bingkai Kubah Emas', category: 'Garis & Bingkai', src: 'img/cert-assets/frame-arch-gold.svg', defaultSizePx: 440, xPct: 50, yPct: 50 },
+  { id: 'frame-octagon-gold', name: 'Bingkai Oktagon Emas', category: 'Garis & Bingkai', src: 'img/cert-assets/frame-octagon-gold.svg', defaultSizePx: 620, xPct: 50, yPct: 50 },
+  { id: 'frame-notched-royal', name: 'Bingkai Lekuk Royal', category: 'Garis & Bingkai', src: 'img/cert-assets/frame-notched-royal.svg', defaultSizePx: 620, xPct: 50, yPct: 50 },
+  { id: 'frame-laurel-circle-gold', name: 'Cincin Emas Ganda', category: 'Garis & Bingkai', src: 'img/cert-assets/frame-laurel-circle-gold.svg', defaultSizePx: 250, xPct: 50, yPct: 30 },
   { id: 'divider-line-blue-gold', name: 'Garis Biru Emas', category: 'Garis & Bingkai', src: 'img/cert-assets/divider-line-blue-gold.svg', defaultSizePx: 420, xPct: 50, yPct: 59 },
   { id: 'divider-gem-gold', name: 'Garis Permata Emas', category: 'Garis & Bingkai', src: 'img/cert-assets/divider-gem-gold.svg', defaultSizePx: 420, xPct: 50, yPct: 59 },
   { id: 'divider-silk-gold', name: 'Garis Sutra Emas', category: 'Garis & Bingkai', src: 'img/cert-assets/divider-silk-gold.svg', defaultSizePx: 420, xPct: 50, yPct: 59 },
   { id: 'divider-triple-wave-blue', name: 'Gelombang Tri-Warna', category: 'Garis & Bingkai', src: 'img/cert-assets/divider-triple-wave-blue.svg', defaultSizePx: 420, xPct: 50, yPct: 59 },
+  { id: 'divider-crown-gold', name: 'Garis Mahkota Emas', category: 'Garis & Bingkai', src: 'img/cert-assets/divider-crown-gold.svg', defaultSizePx: 420, xPct: 50, yPct: 59 },
+  { id: 'divider-dots-gold', name: 'Garis Mutiara Emas', category: 'Garis & Bingkai', src: 'img/cert-assets/divider-dots-gold.svg', defaultSizePx: 400, xPct: 50, yPct: 59 },
+  { id: 'divider-double-diamond', name: 'Garis Berlian Navy', category: 'Garis & Bingkai', src: 'img/cert-assets/divider-double-diamond.svg', defaultSizePx: 420, xPct: 50, yPct: 59 },
 
-  // === KILAU & ORNAMEN (8) ===
+  // === BOTANI & FLORAL (12) ===
+  { id: 'botanical-eucalyptus-branch', name: 'Ranting Eucalyptus', category: 'Botani & Floral', src: 'img/cert-assets/botanical-eucalyptus-branch.svg', defaultSizePx: 230, xPct: 16, yPct: 80 },
+  { id: 'botanical-olive-wreath', name: 'Karangan Daun Zaitun', category: 'Botani & Floral', src: 'img/cert-assets/botanical-olive-wreath.svg', defaultSizePx: 240, xPct: 50, yPct: 28 },
+  { id: 'botanical-sakura-corner', name: 'Sudut Bunga Sakura', category: 'Botani & Floral', src: 'img/cert-assets/botanical-sakura-corner.svg', defaultSizePx: 250, xPct: 14, yPct: 18 },
+  { id: 'botanical-gold-monstera', name: 'Daun Monstera Emas', category: 'Botani & Floral', src: 'img/cert-assets/botanical-gold-monstera.svg', defaultSizePx: 200, xPct: 84, yPct: 78 },
+  { id: 'botanical-leaf-divider', name: 'Garis Daun Botani', category: 'Botani & Floral', src: 'img/cert-assets/botanical-leaf-divider.svg', defaultSizePx: 400, xPct: 50, yPct: 59 },
+  { id: 'botanical-rosegold-bouquet', name: 'Buket Mawar Rose Gold', category: 'Botani & Floral', src: 'img/cert-assets/botanical-rosegold-bouquet.svg', defaultSizePx: 220, xPct: 18, yPct: 78 },
+  { id: 'botanical-lavender-sprig', name: 'Tangkai Lavender', category: 'Botani & Floral', src: 'img/cert-assets/botanical-lavender-sprig.svg', defaultSizePx: 200, xPct: 84, yPct: 78 },
+  { id: 'botanical-fern-corner', name: 'Sudut Pakis Hijau', category: 'Botani & Floral', src: 'img/cert-assets/botanical-fern-corner.svg', defaultSizePx: 240, xPct: 12, yPct: 16 },
+  { id: 'botanical-lotus-gold', name: 'Bunga Teratai Emas', category: 'Botani & Floral', src: 'img/cert-assets/botanical-lotus-gold.svg', defaultSizePx: 220, xPct: 50, yPct: 24 },
+  { id: 'botanical-vine-arch', name: 'Busur Sulur Daun', category: 'Botani & Floral', src: 'img/cert-assets/botanical-vine-arch.svg', defaultSizePx: 380, xPct: 50, yPct: 22 },
+  { id: 'botanical-wheat-sheaf', name: 'Tangkai Gandum Emas', category: 'Botani & Floral', src: 'img/cert-assets/botanical-wheat-sheaf.svg', defaultSizePx: 200, xPct: 18, yPct: 52 },
+  { id: 'botanical-watercolor-leaf', name: 'Daun Cat Air Teal', category: 'Botani & Floral', src: 'img/cert-assets/botanical-watercolor-leaf.svg', defaultSizePx: 230, xPct: 84, yPct: 22 },
+
+  // === ISLAMI & KALIGRAFI (10) ===
+  { id: 'islamic-mihrab-gold', name: 'Bingkai Mihrab Emas', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-mihrab-gold.svg', defaultSizePx: 260, xPct: 50, yPct: 50 },
+  { id: 'islamic-star-8point', name: 'Bintang 8 Sudut Islami', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-star-8point.svg', defaultSizePx: 180, xPct: 50, yPct: 24 },
+  { id: 'islamic-crescent-lantern', name: 'Bulan Sabit & Lentera', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-crescent-lantern.svg', defaultSizePx: 190, xPct: 84, yPct: 22 },
+  { id: 'islamic-arabesque-corner', name: 'Sudut Arabesque Zamrud', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-arabesque-corner.svg', defaultSizePx: 240, xPct: 12, yPct: 16 },
+  { id: 'islamic-tazhib-medallion', name: 'Medali Tazhib Navy', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-tazhib-medallion.svg', defaultSizePx: 240, xPct: 50, yPct: 24 },
+  { id: 'islamic-mosque-silhouette', name: 'Siluet Masjid Emas', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-mosque-silhouette.svg', defaultSizePx: 280, xPct: 50, yPct: 22 },
+  { id: 'islamic-ornate-cartouche', name: 'Kartus Syahadah Zamrud', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-ornate-cartouche.svg', defaultSizePx: 400, xPct: 50, yPct: 66 },
+  { id: 'islamic-rosette-teal', name: 'Roset Geometris Teal', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-rosette-teal.svg', defaultSizePx: 185, xPct: 18, yPct: 80 },
+  { id: 'islamic-star-garland', name: 'Untaian Bintang Emas', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-star-garland.svg', defaultSizePx: 380, xPct: 50, yPct: 16 },
+  { id: 'islamic-khat-divider', name: 'Garis Pembatas Khat', category: 'Islami & Kaligrafi', src: 'img/cert-assets/islamic-khat-divider.svg', defaultSizePx: 400, xPct: 50, yPct: 59 },
+
+  // === BATIK & NUSANTARA (8) ===
+  { id: 'batik-mega-mendung-blue', name: 'Awan Mega Mendung Biru', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-mega-mendung-blue.svg', defaultSizePx: 280, xPct: 82, yPct: 20 },
+  { id: 'batik-mega-mendung-gold', name: 'Awan Mega Mendung Emas', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-mega-mendung-gold.svg', defaultSizePx: 280, xPct: 18, yPct: 20 },
+  { id: 'batik-kawung-medallion', name: 'Medali Batik Kawung', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-kawung-medallion.svg', defaultSizePx: 185, xPct: 18, yPct: 80 },
+  { id: 'batik-parang-corner', name: 'Sudut Batik Parang', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-parang-corner.svg', defaultSizePx: 240, xPct: 12, yPct: 16 },
+  { id: 'batik-gunungan-gold', name: 'Gunungan Emas Nusantara', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-gunungan-gold.svg', defaultSizePx: 200, xPct: 18, yPct: 54 },
+  { id: 'batik-truntum-rosette', name: 'Roset Batik Truntum', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-truntum-rosette.svg', defaultSizePx: 180, xPct: 82, yPct: 80 },
+  { id: 'batik-songket-band', name: 'Pita Tenun Songket', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-songket-band.svg', defaultSizePx: 420, xPct: 50, yPct: 90 },
+  { id: 'batik-nusantara-crest', name: 'Perisai Nusantara Marun', category: 'Batik & Nusantara', src: 'img/cert-assets/batik-nusantara-crest.svg', defaultSizePx: 190, xPct: 50, yPct: 24 },
+
+  // === KILAU & ORNAMEN (15) ===
   { id: 'sparkle-cross-gold', name: 'Kilau Bintang Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/sparkle-cross-gold.svg', defaultSizePx: 140, xPct: 22, yPct: 32 },
   { id: 'flare-gold-glow', name: 'Sinar Cahaya Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/flare-gold-glow.svg', defaultSizePx: 210, xPct: 50, yPct: 30 },
   { id: 'wreath-circle-gold', name: 'Lingkaran Daun Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/wreath-circle-gold.svg', defaultSizePx: 250, xPct: 50, yPct: 28 },
@@ -107,21 +173,36 @@ export const CERTIFICATE_ASSET_LIBRARY = Object.freeze([
   { id: 'divider-fleuron-gold', name: 'Pembatas Klasik', category: 'Kilau & Ornamen', src: 'img/cert-assets/divider-fleuron-gold.svg', defaultSizePx: 340, xPct: 50, yPct: 59 },
   { id: 'divider-islamic-arch', name: 'Ornamen Kubah Islami', category: 'Kilau & Ornamen', src: 'img/cert-assets/divider-islamic-arch.svg', defaultSizePx: 280, xPct: 50, yPct: 24 },
   { id: 'corner-ornament-gold', name: 'Ukiran Sudut Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/corner-ornament-gold.svg', defaultSizePx: 150, xPct: 10, yPct: 14 },
+  { id: 'ornament-crown-royal', name: 'Mahkota Raja Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/ornament-crown-royal.svg', defaultSizePx: 180, xPct: 50, yPct: 24 },
+  { id: 'ornament-diamond-cluster', name: 'Kilau Berlian Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/ornament-diamond-cluster.svg', defaultSizePx: 170, xPct: 82, yPct: 28 },
+  { id: 'ornament-gold-dust-arc', name: 'Busur Serbuk Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/ornament-gold-dust-arc.svg', defaultSizePx: 360, xPct: 50, yPct: 20 },
+  { id: 'ornament-artdeco-sunburst', name: 'Sinar Art Deco Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/ornament-artdeco-sunburst.svg', defaultSizePx: 240, xPct: 50, yPct: 22 },
+  { id: 'ornament-pearl-garland', name: 'Untaian Mutiara Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/ornament-pearl-garland.svg', defaultSizePx: 360, xPct: 50, yPct: 18 },
+  { id: 'ornament-wax-crest', name: 'Segel Lilin Bintang', category: 'Kilau & Ornamen', src: 'img/cert-assets/ornament-wax-crest.svg', defaultSizePx: 155, xPct: 20, yPct: 80 },
+  { id: 'ornament-sparkle-cluster', name: 'Gugus Kilau Emas', category: 'Kilau & Ornamen', src: 'img/cert-assets/ornament-sparkle-cluster.svg', defaultSizePx: 165, xPct: 80, yPct: 30 },
 
-  // === PIALA & MEDALI (5) ===
+  // === PIALA & MEDALI (9) ===
   { id: 'trophy-gold', name: 'Piala Emas', category: 'Piala & Medali', src: 'img/cert-assets/trophy-gold.svg', defaultSizePx: 145, xPct: 18, yPct: 52 },
   { id: 'medal-gold-ribbon', name: 'Medali Pita', category: 'Piala & Medali', src: 'img/cert-assets/medal-gold-ribbon.svg', defaultSizePx: 135, xPct: 82, yPct: 52 },
   { id: 'medal-star-seal', name: 'Segel Emas Pita', category: 'Piala & Medali', src: 'img/cert-assets/medal-star-seal.svg', defaultSizePx: 150, xPct: 24, yPct: 81 },
   { id: 'seal-wax-red', name: 'Segel Lilin Merah', category: 'Piala & Medali', src: 'img/cert-assets/seal-wax-red.svg', defaultSizePx: 135, xPct: 24, yPct: 81 },
   { id: 'crown-gold', name: 'Mahkota Emas', category: 'Piala & Medali', src: 'img/cert-assets/crown-gold.svg', defaultSizePx: 120, xPct: 50, yPct: 26 },
+  { id: 'medal-wax-gold-ribbon', name: 'Medali Emas Pita Navy', category: 'Piala & Medali', src: 'img/cert-assets/medal-wax-gold-ribbon.svg', defaultSizePx: 160, xPct: 22, yPct: 80 },
+  { id: 'trophy-platinum-star', name: 'Piala Platinum Bintang', category: 'Piala & Medali', src: 'img/cert-assets/trophy-platinum-star.svg', defaultSizePx: 160, xPct: 18, yPct: 52 },
+  { id: 'badge-olympiad-laurel', name: 'Lencana Olimpiade', category: 'Piala & Medali', src: 'img/cert-assets/badge-olympiad-laurel.svg', defaultSizePx: 160, xPct: 82, yPct: 52 },
+  { id: 'badge-top1-rosette', name: 'Roset Juara 1 Marun', category: 'Piala & Medali', src: 'img/cert-assets/badge-top1-rosette.svg', defaultSizePx: 165, xPct: 82, yPct: 52 },
 
-  // === IKON & STEMPEL (6) ===
+  // === IKON & STEMPEL (10) ===
   { id: 'grad-cap-gold', name: 'Toga Wisuda', category: 'Ikon & Stempel', src: 'img/cert-assets/grad-cap-gold.svg', defaultSizePx: 125, xPct: 50, yPct: 25 },
   { id: 'open-book-gold', name: 'Buku & Ilmu', category: 'Ikon & Stempel', src: 'img/cert-assets/open-book-gold.svg', defaultSizePx: 130, xPct: 50, yPct: 25 },
   { id: 'quran-rehal-gold', name: 'Al-Quran & Rehal', category: 'Ikon & Stempel', src: 'img/cert-assets/quran-rehal-gold.svg', defaultSizePx: 135, xPct: 50, yPct: 25 },
   { id: 'star-burst-gold', name: 'Tiga Bintang Emas', category: 'Ikon & Stempel', src: 'img/cert-assets/star-burst-gold.svg', defaultSizePx: 150, xPct: 50, yPct: 25 },
   { id: 'quill-scroll-gold', name: 'Pena & Piagam', category: 'Ikon & Stempel', src: 'img/cert-assets/quill-scroll-gold.svg', defaultSizePx: 130, xPct: 18, yPct: 80 },
-  { id: 'verified-stamp-green', name: 'Stempel Resmi Hijau', category: 'Ikon & Stempel', src: 'img/cert-assets/verified-stamp-green.svg', defaultSizePx: 135, xPct: 54, yPct: 82 }
+  { id: 'verified-stamp-green', name: 'Stempel Resmi Hijau', category: 'Ikon & Stempel', src: 'img/cert-assets/verified-stamp-green.svg', defaultSizePx: 135, xPct: 54, yPct: 82 },
+  { id: 'icon-graduation-gold', name: 'Toga Wisuda Navy Emas', category: 'Ikon & Stempel', src: 'img/cert-assets/icon-graduation-gold.svg', defaultSizePx: 155, xPct: 50, yPct: 24 },
+  { id: 'icon-book-quill-gold', name: 'Buku & Pena Bulu Emas', category: 'Ikon & Stempel', src: 'img/cert-assets/icon-book-quill-gold.svg', defaultSizePx: 165, xPct: 50, yPct: 24 },
+  { id: 'stamp-official-gold', name: 'Stempel Emas Resmi', category: 'Ikon & Stempel', src: 'img/cert-assets/stamp-official-gold.svg', defaultSizePx: 150, xPct: 22, yPct: 80 },
+  { id: 'crest-academic-shield', name: 'Perisai Akademik Navy', category: 'Ikon & Stempel', src: 'img/cert-assets/crest-academic-shield.svg', defaultSizePx: 155, xPct: 50, yPct: 24 }
 ]);
 
 export const CERTIFICATE_FRAME_STYLES = Object.freeze([
@@ -201,7 +282,13 @@ export const CERTIFICATE_FRAME_FINISHES = Object.freeze([
   { id: 'ruby-metallic', label: 'Merah Rubi Kehormatan' },
   { id: 'obsidian-gold', label: 'Obsidian Hitam Emas' },
   { id: 'pearl-iridescent', label: 'Mutiara Berkilau' },
-  { id: 'royal-copper', label: 'Tembaga Hangat Klasik' }
+  { id: 'royal-copper', label: 'Tembaga Hangat Klasik' },
+  { id: 'amber-honey', label: 'Madu Amber Hangat' },
+  { id: 'warm-terracotta', label: 'Terakota Satin Hangat' },
+  { id: 'sogan-bronze', label: 'Perunggu Sogan Keraton' },
+  { id: 'midnight-sapphire', label: 'Safir Malam Mewah' },
+  { id: 'satin-champagne', label: 'Satin Sampanye Lembut' },
+  { id: 'velvet-plum', label: 'Beludru Plum Emas' }
 ]);
 
 export const CERTIFICATE_FRAME_TEXTURES = Object.freeze([
@@ -216,11 +303,18 @@ export const CERTIFICATE_FRAME_TEXTURES = Object.freeze([
   { id: 'scallop-lace', label: 'Renda Gelombang Halus' },
   { id: 'fluted-3d', label: 'Alur Garis 3D Timbul' },
   { id: 'guilloche-band', label: 'Pita Guilloche Halus' },
-  { id: 'star-studs', label: 'Bertabur Bintang Mikro' }
+  { id: 'star-studs', label: 'Bertabur Bintang Mikro' },
+  { id: 'songket-weave', label: 'Tenun Songket Emas' },
+  { id: 'pearl-border', label: 'Deretan Mutiara Halus' },
+  { id: 'double-fillet', label: 'Garis Kembar Presisi' },
+  { id: 'batik-engrave', label: 'Ukiran Kawung Halus' },
+  { id: 'linen-hatch', label: 'Anyaman Linen Hangat' },
+  { id: 'aurora-sheen', label: 'Kilau Satin Pelangi' }
 ]);
 
 export const CERTIFICATE_FRAME_PRESET_CATEGORIES = Object.freeze([
   'Semua',
+  'Hangat & Pro',
   '3D Mewah',
   'Klasik',
   'Islami',
@@ -280,7 +374,29 @@ export const CERTIFICATE_FRAME_PRESETS = Object.freeze([
   { id: 'tropical-canopy-art', label: 'Kanopi Daun Tropis', category: 'Seni & Alam', frameStyle: 'tropical-canopy', frameFinish: 'emerald-metallic', frameTexture: 'none', frameWidth: 18, frameInset: 40, frameRadius: 0, frameGlow: 18, frameGlowColor: '#86efac', frameSheen: 30, frameShadow: 34, frameOrnaments: true, accentColor: '#166534', secondaryColor: '#ca8a04', frameColor3: '#bbf7d0' },
   { id: 'watercolor-art', label: 'Sapuan Cat Air', category: 'Seni & Alam', frameStyle: 'watercolor-brush', frameFinish: 'sapphire-metallic', frameTexture: 'none', frameWidth: 18, frameInset: 40, frameRadius: 8, frameGlow: 20, frameGlowColor: '#bae6fd', frameSheen: 32, frameShadow: 24, frameOrnaments: false, accentColor: '#0284c7', secondaryColor: '#d97706', frameColor3: '#bae6fd' },
   { id: 'stained-glass-art', label: 'Mozaik Kaca Patri', category: 'Seni & Alam', frameStyle: 'stained-glass-frame', frameFinish: 'gold-metallic', frameTexture: 'none', frameWidth: 24, frameInset: 36, frameRadius: 0, frameGlow: 26, frameGlowColor: '#fef08a', frameSheen: 54, frameShadow: 48, frameOrnaments: true, accentColor: '#0f766e', secondaryColor: '#f59e0b', frameColor3: '#be123c' },
-  { id: 'mihrab-arch-art', label: 'Kubah Mihrab Emas', category: 'Seni & Alam', frameStyle: 'islamic-mihrab', frameFinish: 'gold-metallic', frameTexture: 'engraved', frameWidth: 22, frameInset: 38, frameRadius: 0, frameGlow: 32, frameGlowColor: '#fde68a', frameSheen: 56, frameShadow: 46, frameOrnaments: true, accentColor: '#065f46', secondaryColor: '#d97706', frameColor3: '#fef08a' }
+  { id: 'mihrab-arch-art', label: 'Kubah Mihrab Emas', category: 'Seni & Alam', frameStyle: 'islamic-mihrab', frameFinish: 'gold-metallic', frameTexture: 'engraved', frameWidth: 22, frameInset: 38, frameRadius: 0, frameGlow: 32, frameGlowColor: '#fde68a', frameSheen: 56, frameShadow: 46, frameOrnaments: true, accentColor: '#065f46', secondaryColor: '#d97706', frameColor3: '#fef08a' },
+
+  // HANGAT & PRO EDITORIAL (20 preset baru eksklusif)
+  { id: 'warm-arch-gallery', label: 'Galeri Lengkungan Emas', category: 'Hangat & Pro', frameStyle: 'arch-gallery-frame', frameFinish: 'satin-champagne', frameTexture: 'double-fillet', frameWidth: 22, frameInset: 36, frameRadius: 0, frameGlow: 24, frameGlowColor: '#fef08a', frameSheen: 48, frameShadow: 36, frameOrnaments: true, accentColor: '#6b3410', secondaryColor: '#d97706', frameColor3: '#fde68a' },
+  { id: 'warm-parchment-wax', label: 'Perkamen Segel Lilin', category: 'Hangat & Pro', frameStyle: 'warm-parchment-seal', frameFinish: 'amber-honey', frameTexture: 'linen-hatch', frameWidth: 20, frameInset: 38, frameRadius: 14, frameGlow: 20, frameGlowColor: '#fde68a', frameSheen: 38, frameShadow: 34, frameOrnaments: true, accentColor: '#78350f', secondaryColor: '#c99b49', frameColor3: '#fef3c7' },
+  { id: 'warm-editorial-asym', label: 'Editorial Asimetris Pro', category: 'Hangat & Pro', frameStyle: 'editorial-asymmetric-ribbon', frameFinish: 'midnight-sapphire', frameTexture: 'brushed', frameWidth: 18, frameInset: 38, frameRadius: 0, frameGlow: 18, frameGlowColor: '#f3e5c8', frameSheen: 42, frameShadow: 32, frameOrnaments: false, accentColor: '#1e3a5f', secondaryColor: '#c8923b', frameColor3: '#f3e5c8' },
+  { id: 'warm-botanical-olive', label: 'Botani Zaitun Hangat', category: 'Hangat & Pro', frameStyle: 'botanical-arch-wreath', frameFinish: 'gold-champagne', frameTexture: 'linen-hatch', frameWidth: 18, frameInset: 38, frameRadius: 10, frameGlow: 18, frameGlowColor: '#dce8d5', frameSheen: 34, frameShadow: 28, frameOrnaments: true, accentColor: '#2f5233', secondaryColor: '#b88a36', frameColor3: '#dce8d5' },
+  { id: 'warm-art-nouveau', label: 'Art Nouveau Emas Seni', category: 'Hangat & Pro', frameStyle: 'art-nouveau-whiplash', frameFinish: 'sogan-bronze', frameTexture: 'engraved', frameWidth: 20, frameInset: 38, frameRadius: 0, frameGlow: 26, frameGlowColor: '#fde68a', frameSheen: 50, frameShadow: 42, frameOrnaments: true, accentColor: '#5c3d2e', secondaryColor: '#d97706', frameColor3: '#f5e6ca' },
+  { id: 'warm-terracotta-tile', label: 'Mozaik Terakota Hangat', category: 'Hangat & Pro', frameStyle: 'mosaic-tile-terracotta', frameFinish: 'warm-terracotta', frameTexture: 'batik-engrave', frameWidth: 22, frameInset: 36, frameRadius: 0, frameGlow: 20, frameGlowColor: '#fed7aa', frameSheen: 38, frameShadow: 38, frameOrnaments: true, accentColor: '#9a3412', secondaryColor: '#d97706', frameColor3: '#fed7aa' },
+  { id: 'warm-bookmark-royal', label: 'Pita Pembatas Mahkota', category: 'Hangat & Pro', frameStyle: 'ribbon-bookmark-crest', frameFinish: 'gold-metallic', frameTexture: 'double-fillet', frameWidth: 20, frameInset: 38, frameRadius: 0, frameGlow: 26, frameGlowColor: '#fef08a', frameSheen: 52, frameShadow: 40, frameOrnaments: true, accentColor: '#7c1d32', secondaryColor: '#d97706', frameColor3: '#f7d9df' },
+  { id: 'warm-celestial-gold', label: 'Cakrawala Bintang Emas', category: 'Hangat & Pro', frameStyle: 'celestial-arc-luxury', frameFinish: 'satin-champagne', frameTexture: 'pearl-border', frameWidth: 18, frameInset: 38, frameRadius: 0, frameGlow: 28, frameGlowColor: '#fef08a', frameSheen: 54, frameShadow: 34, frameOrnaments: true, accentColor: '#2e2a5b', secondaryColor: '#d9822b', frameColor3: '#f8d5a8' },
+  { id: 'warm-songket-linen', label: 'Tenun Songket Emas', category: 'Hangat & Pro', frameStyle: 'woven-linen-border', frameFinish: 'sogan-bronze', frameTexture: 'songket-weave', frameWidth: 24, frameInset: 36, frameRadius: 0, frameGlow: 22, frameGlowColor: '#fde68a', frameSheen: 46, frameShadow: 44, frameOrnaments: true, accentColor: '#6b3410', secondaryColor: '#eab308', frameColor3: '#fef3c7' },
+  { id: 'warm-sunset-waves', label: 'Gelombang Senja Berlapis', category: 'Hangat & Pro', frameStyle: 'layered-wave-sunset', frameFinish: 'warm-terracotta', frameTexture: 'aurora-sheen', frameWidth: 18, frameInset: 38, frameRadius: 0, frameGlow: 24, frameGlowColor: '#fed7aa', frameSheen: 46, frameShadow: 36, frameOrnaments: false, accentColor: '#7c2d12', secondaryColor: '#e08e2b', frameColor3: '#fde4b8' },
+  { id: 'warm-pillar-suite', label: 'Pilar Ganda Arsitektur', category: 'Hangat & Pro', frameStyle: 'monogram-pillar-suite', frameFinish: 'bronze-antique', frameTexture: 'fluted-3d', frameWidth: 22, frameInset: 36, frameRadius: 0, frameGlow: 22, frameGlowColor: '#fde68a', frameSheen: 48, frameShadow: 46, frameOrnaments: true, accentColor: '#4a3228', secondaryColor: '#d4a259', frameColor3: '#efe0cc' },
+  { id: 'warm-octagram-jewel', label: 'Oktagram Permata Emas', category: 'Hangat & Pro', frameStyle: 'jewel-cut-octagram', frameFinish: 'gold-metallic', frameTexture: 'pearl-border', frameWidth: 22, frameInset: 38, frameRadius: 0, frameGlow: 32, frameGlowColor: '#fef08a', frameSheen: 60, frameShadow: 44, frameOrnaments: true, accentColor: '#6d1d46', secondaryColor: '#d97706', frameColor3: '#fce7f3' },
+  { id: 'pro-ribbon-sash', label: 'Selempang Diagonal Royal', category: 'Hangat & Pro', frameStyle: 'ribbon-sash-top', frameFinish: 'midnight-sapphire', frameTexture: 'double-fillet', frameWidth: 18, frameInset: 38, frameRadius: 0, frameGlow: 24, frameGlowColor: '#fef08a', frameSheen: 48, frameShadow: 38, frameOrnaments: false, accentColor: '#0f172a', secondaryColor: '#d97706', frameColor3: '#fef08a' },
+  { id: 'pro-split-column', label: 'Pilar Samping Eksekutif', category: 'Hangat & Pro', frameStyle: 'split-column-luxe', frameFinish: 'emerald-metallic', frameTexture: 'brushed', frameWidth: 18, frameInset: 36, frameRadius: 0, frameGlow: 18, frameGlowColor: '#a7f3d0', frameSheen: 42, frameShadow: 36, frameOrnaments: false, accentColor: '#065f46', secondaryColor: '#d97706', frameColor3: '#fef3c7' },
+  { id: 'pro-royal-crest-arch', label: 'Kubah Mahkota Istana', category: 'Hangat & Pro', frameStyle: 'royal-crest-arch', frameFinish: 'gold-metallic', frameTexture: 'engraved', frameWidth: 22, frameInset: 38, frameRadius: 0, frameGlow: 30, frameGlowColor: '#fde68a', frameSheen: 56, frameShadow: 46, frameOrnaments: true, accentColor: '#7c1d32', secondaryColor: '#f59e0b', frameColor3: '#fef9c3' },
+  { id: 'pro-scallop-baroque', label: 'Kerang Baroque Mutiara', category: 'Hangat & Pro', frameStyle: 'scallop-wave-frame', frameFinish: 'velvet-plum', frameTexture: 'pearl-border', frameWidth: 18, frameInset: 38, frameRadius: 0, frameGlow: 24, frameGlowColor: '#e9d5ff', frameSheen: 48, frameShadow: 38, frameOrnaments: true, accentColor: '#5b21b6', secondaryColor: '#d97706', frameColor3: '#e9d5ff' },
+  { id: 'pro-diamond-lattice', label: 'Rantai Berlian Keliling', category: 'Hangat & Pro', frameStyle: 'diamond-lattice-border', frameFinish: 'amber-honey', frameTexture: 'diamond-mesh', frameWidth: 24, frameInset: 36, frameRadius: 0, frameGlow: 28, frameGlowColor: '#fef08a', frameSheen: 56, frameShadow: 44, frameOrnaments: true, accentColor: '#78350f', secondaryColor: '#eab308', frameColor3: '#fef9c3' },
+  { id: 'pro-sunburst-deco', label: 'Sinar Matahari Art Deco', category: 'Hangat & Pro', frameStyle: 'sunburst-corner-rays', frameFinish: 'gold-metallic', frameTexture: 'fluted-3d', frameWidth: 20, frameInset: 38, frameRadius: 0, frameGlow: 34, frameGlowColor: '#fde68a', frameSheen: 62, frameShadow: 42, frameOrnaments: true, accentColor: '#1e293b', secondaryColor: '#f59e0b', frameColor3: '#fef08a' },
+  { id: 'pro-tazhib-panel', label: 'Panel Tazhib Kaligrafi', category: 'Islami', frameStyle: 'calligraphy-panel-frame', frameFinish: 'emerald-metallic', frameTexture: 'songket-weave', frameWidth: 22, frameInset: 38, frameRadius: 0, frameGlow: 28, frameGlowColor: '#a7f3d0', frameSheen: 52, frameShadow: 44, frameOrnaments: true, accentColor: '#065f46', secondaryColor: '#d97706', frameColor3: '#fef08a' },
+  { id: 'pro-floating-matte', label: 'Matte Card Timbul Elegan', category: 'Modern', frameStyle: 'floating-card-matte', frameFinish: 'satin-champagne', frameTexture: 'linen-hatch', frameWidth: 16, frameInset: 42, frameRadius: 14, frameGlow: 16, frameGlowColor: '#fef9c3', frameSheen: 36, frameShadow: 48, frameOrnaments: false, accentColor: '#334155', secondaryColor: '#c8923b', frameColor3: '#f1f5f9' }
 ]);
 
 export const CERTIFICATE_BG_PATTERNS = Object.freeze([
@@ -296,6 +412,7 @@ export const CERTIFICATE_BG_PATTERNS = Object.freeze([
   { id: 'batik-parang', label: 'Batik Parang Rusak' },
   { id: 'batik-mega-mendung', label: 'Batik Mega Mendung' },
   { id: 'batik-truntum', label: 'Batik Truntum Bintang' },
+  { id: 'batik-sekar-jagad', label: 'Batik Sekar Jagad' },
   { id: 'botanical-leaves', label: 'Corak Daun & Botani' },
   { id: 'sakura-floral', label: 'Bunga Sakura / Floral' },
   { id: 'tropical-fern', label: 'Daun Tropis & Pakis' },
@@ -307,18 +424,65 @@ export const CERTIFICATE_BG_PATTERNS = Object.freeze([
   { id: 'tenun-songket', label: 'Tenun Songket Nusantara' },
   { id: 'warm-linen-weave', label: 'Anyaman Linen Hangat' },
   { id: 'celestial-arcs', label: 'Busur Cakrawala Halus' },
-  { id: 'art-nouveau-fan', label: 'Kipas Art Nouveau Elegan' }
+  { id: 'art-nouveau-fan', label: 'Kipas Art Nouveau Elegan' },
+  { id: 'soft-marble', label: 'Marmer Halus Mewah' },
+  { id: 'silk-waves', label: 'Sutra Gelombang Halus' },
+  { id: 'honeycomb-hex', label: 'Sarang Lebah Heksagon' },
+  { id: 'islamic-octagram', label: 'Kisi Bintang 8 Islami' },
+  { id: 'lotus-bloom', label: 'Kelopak Teratai Klasik' }
+]);
+
+export const CERTIFICATE_BG_PRESET_CATEGORIES = Object.freeze([
+  'Semua',
+  'Hangat & Krem',
+  'Pastel & Botani',
+  'Batik & Klasik',
+  'Modern & Cerah',
+  'VIP Gelap'
 ]);
 
 export const CERTIFICATE_BG_PRESETS = Object.freeze([
-  { id: 'ivory-classic', label: 'Krem Gading', bgMode: 'radial', bgColor1: '#fffdf7', bgColor2: '#fef3c7', bgColor3: '#fde68a', bgAngle: 135, bgLightGlow: 35, bgLightColor: '#ffffff', bgShimmer: 18, bgVignette: 12, bgPattern: 'guilloche' },
-  { id: 'pearl-white', label: 'Putih Mutiara', bgMode: 'linear', bgColor1: '#ffffff', bgColor2: '#f1f5f9', bgColor3: '#e2e8f0', bgAngle: 135, bgLightGlow: 28, bgLightColor: '#ffffff', bgShimmer: 22, bgVignette: 8, bgPattern: 'diagonal-lines' },
-  { id: 'champagne-gold', label: 'Emas Sampanye', bgMode: 'silk', bgColor1: '#fef9c3', bgColor2: '#fde68a', bgColor3: '#fffbeb', bgAngle: 125, bgLightGlow: 45, bgLightColor: '#fffbeb', bgShimmer: 42, bgVignette: 18, bgPattern: 'sunburst' },
-  { id: 'sky-formal', label: 'Biru Langit', bgMode: 'linear', bgColor1: '#f0f9ff', bgColor2: '#e0f2fe', bgColor3: '#ffffff', bgAngle: 150, bgLightGlow: 38, bgLightColor: '#ffffff', bgShimmer: 24, bgVignette: 10, bgPattern: 'dots-luxury' },
-  { id: 'mint-alhawari', label: 'Zamrud Lembut', bgMode: 'radial', bgColor1: '#f0fdf4', bgColor2: '#dcfce7', bgColor3: '#fef9c3', bgAngle: 135, bgLightGlow: 32, bgLightColor: '#ffffff', bgShimmer: 20, bgVignette: 12, bgPattern: 'islamic-geo' },
-  { id: 'royal-midnight', label: 'Navy Malam VIP', bgMode: 'radial', bgColor1: '#1e3a8a', bgColor2: '#0f172a', bgColor3: '#020617', bgAngle: 135, bgLightGlow: 40, bgLightColor: '#fde68a', bgShimmer: 48, bgVignette: 35, bgPattern: 'sunburst', textColor: '#f8fafc', accentColor: '#f59e0b', secondaryColor: '#fde047' },
-  { id: 'obsidian-gold', label: 'Hitam Emas VIP', bgMode: 'silk', bgColor1: '#18181b', bgColor2: '#27272a', bgColor3: '#09090b', bgAngle: 135, bgLightGlow: 36, bgLightColor: '#fef08a', bgShimmer: 55, bgVignette: 42, bgPattern: 'guilloche', textColor: '#fef9c3', accentColor: '#eab308', secondaryColor: '#fef08a' },
-  { id: 'maroon-royal', label: 'Marun Elegan', bgMode: 'radial', bgColor1: '#fff1f2', bgColor2: '#ffe4e6', bgColor3: '#fef3c7', bgAngle: 135, bgLightGlow: 30, bgLightColor: '#ffffff', bgShimmer: 24, bgVignette: 14, bgPattern: 'paper-grain' }
+  // HANGAT & KREM (8)
+  { id: 'ivory-classic', label: 'Krem Gading', category: 'Hangat & Krem', bgMode: 'radial', bgColor1: '#fffdf7', bgColor2: '#fef3c7', bgColor3: '#fde68a', bgAngle: 135, bgLightGlow: 35, bgLightColor: '#ffffff', bgShimmer: 18, bgVignette: 12, bgPattern: 'guilloche' },
+  { id: 'champagne-gold', label: 'Emas Sampanye', category: 'Hangat & Krem', bgMode: 'silk', bgColor1: '#fef9c3', bgColor2: '#fde68a', bgColor3: '#fffbeb', bgAngle: 125, bgLightGlow: 45, bgLightColor: '#fffbeb', bgShimmer: 42, bgVignette: 18, bgPattern: 'sunburst' },
+  { id: 'warm-linen-honey', label: 'Linen Madu Hangat', category: 'Hangat & Krem', bgMode: 'radial', bgColor1: '#fffef9', bgColor2: '#fef3c7', bgColor3: '#f5e6c8', bgAngle: 130, bgLightGlow: 30, bgLightColor: '#fffdf5', bgShimmer: 16, bgVignette: 12, bgPattern: 'warm-linen-weave' },
+  { id: 'sand-walnut-cream', label: 'Pasir Kenari Hangat', category: 'Hangat & Krem', bgMode: 'linear', bgColor1: '#fdfbf5', bgColor2: '#f6efe0', bgColor3: '#e9d8bc', bgAngle: 135, bgLightGlow: 28, bgLightColor: '#ffffff', bgShimmer: 14, bgVignette: 14, bgPattern: 'paper-grain' },
+  { id: 'apricot-silk-warm', label: 'Aprikot Sutra Lembut', category: 'Hangat & Krem', bgMode: 'aurora', bgColor1: '#fffcf8', bgColor2: '#ffedd5', bgColor3: '#fde68a', bgAngle: 140, bgLightGlow: 32, bgLightColor: '#fff7ed', bgShimmer: 20, bgVignette: 10, bgPattern: 'silk-waves' },
+  { id: 'terracotta-cream', label: 'Terakota Gading', category: 'Hangat & Krem', bgMode: 'radial', bgColor1: '#fffcf7', bgColor2: '#ffedd5', bgColor3: '#fed7aa', bgAngle: 135, bgLightGlow: 28, bgLightColor: '#ffffff', bgShimmer: 18, bgVignette: 14, bgPattern: 'art-nouveau-fan' },
+  { id: 'mocha-latte-cream', label: 'Moka Latte Elegan', category: 'Hangat & Krem', bgMode: 'linear', bgColor1: '#fdfaf6', bgColor2: '#f4ece2', bgColor3: '#e7d5bc', bgAngle: 145, bgLightGlow: 26, bgLightColor: '#fffbeb', bgShimmer: 16, bgVignette: 14, bgPattern: 'celestial-arcs' },
+  { id: 'wheat-gold-parchment', label: 'Perkamen Gandum', category: 'Hangat & Krem', bgMode: 'radial', bgColor1: '#fefef7', bgColor2: '#f7efd2', bgColor3: '#eedba4', bgAngle: 135, bgLightGlow: 32, bgLightColor: '#ffffff', bgShimmer: 20, bgVignette: 16, bgPattern: 'paper-grain' },
+
+  // PASTEL & BOTANI (6)
+  { id: 'mint-alhawari', label: 'Zamrud Lembut', category: 'Pastel & Botani', bgMode: 'radial', bgColor1: '#f0fdf4', bgColor2: '#dcfce7', bgColor3: '#fef9c3', bgAngle: 135, bgLightGlow: 32, bgLightColor: '#ffffff', bgShimmer: 20, bgVignette: 12, bgPattern: 'islamic-geo' },
+  { id: 'sage-botanical', label: 'Sage Botani Alami', category: 'Pastel & Botani', bgMode: 'radial', bgColor1: '#fcfdf9', bgColor2: '#ecf5e5', bgColor3: '#dce8d5', bgAngle: 135, bgLightGlow: 28, bgLightColor: '#ffffff', bgShimmer: 14, bgVignette: 10, bgPattern: 'botanical-leaves' },
+  { id: 'sakura-pastel-blush', label: 'Sakura Mawar Pastel', category: 'Pastel & Botani', bgMode: 'aurora', bgColor1: '#fffdfd', bgColor2: '#fdf2f8', bgColor3: '#fce7f3', bgAngle: 135, bgLightGlow: 30, bgLightColor: '#ffffff', bgShimmer: 22, bgVignette: 8, bgPattern: 'sakura-floral' },
+  { id: 'olive-linen-fresh', label: 'Zaitun Linen Segar', category: 'Pastel & Botani', bgMode: 'linear', bgColor1: '#fefef9', bgColor2: '#f5f8ea', bgColor3: '#e7f0ce', bgAngle: 140, bgLightGlow: 26, bgLightColor: '#ffffff', bgShimmer: 14, bgVignette: 10, bgPattern: 'tropical-fern' },
+  { id: 'lavender-pearl-soft', label: 'Lavender Mutiara', category: 'Pastel & Botani', bgMode: 'radial', bgColor1: '#ffffff', bgColor2: '#f5f3ff', bgColor3: '#ede9fe', bgAngle: 135, bgLightGlow: 30, bgLightColor: '#ffffff', bgShimmer: 18, bgVignette: 8, bgPattern: 'lotus-bloom' },
+  { id: 'watercolor-aqua', label: 'Cat Air Aqua Halus', category: 'Pastel & Botani', bgMode: 'aurora', bgColor1: '#ffffff', bgColor2: '#ecfeff', bgColor3: '#f0fdf4', bgAngle: 145, bgLightGlow: 30, bgLightColor: '#ffffff', bgShimmer: 16, bgVignette: 8, bgPattern: 'watercolor-wash' },
+
+  // BATIK & KLASIK (6)
+  { id: 'maroon-royal', label: 'Marun Elegan', category: 'Batik & Klasik', bgMode: 'radial', bgColor1: '#fff1f2', bgColor2: '#ffe4e6', bgColor3: '#fef3c7', bgAngle: 135, bgLightGlow: 30, bgLightColor: '#ffffff', bgShimmer: 24, bgVignette: 14, bgPattern: 'paper-grain' },
+  { id: 'batik-sogan-classic', label: 'Batik Sogan Keraton', category: 'Batik & Klasik', bgMode: 'radial', bgColor1: '#fdf8ee', bgColor2: '#f5e6c8', bgColor3: '#e5caa0', bgAngle: 135, bgLightGlow: 26, bgLightColor: '#fffbeb', bgShimmer: 16, bgVignette: 16, bgPattern: 'batik-kawung' },
+  { id: 'tenun-songket-warm', label: 'Tenun Songket Emas', category: 'Batik & Klasik', bgMode: 'silk', bgColor1: '#fffdf7', bgColor2: '#fef3c7', bgColor3: '#f5e1b8', bgAngle: 135, bgLightGlow: 30, bgLightColor: '#fffbeb', bgShimmer: 24, bgVignette: 14, bgPattern: 'tenun-songket' },
+  { id: 'batik-mega-sky', label: 'Mega Mendung Klasik', category: 'Batik & Klasik', bgMode: 'linear', bgColor1: '#ffffff', bgColor2: '#eff6ff', bgColor3: '#dbeafe', bgAngle: 135, bgLightGlow: 28, bgLightColor: '#ffffff', bgShimmer: 18, bgVignette: 10, bgPattern: 'batik-mega-mendung' },
+  { id: 'sekar-jagad-ivory', label: 'Sekar Jagad Gading', category: 'Batik & Klasik', bgMode: 'radial', bgColor1: '#fffdf8', bgColor2: '#fef3c7', bgColor3: '#fde68a', bgAngle: 135, bgLightGlow: 26, bgLightColor: '#ffffff', bgShimmer: 16, bgVignette: 12, bgPattern: 'batik-sekar-jagad' },
+  { id: 'islamic-emerald-silk', label: 'Syahadah Arabesque', category: 'Batik & Klasik', bgMode: 'radial', bgColor1: '#f7fcfb', bgColor2: '#dcfce7', bgColor3: '#fef3c7', bgAngle: 135, bgLightGlow: 30, bgLightColor: '#ffffff', bgShimmer: 20, bgVignette: 12, bgPattern: 'islamic-octagram' },
+
+  // MODERN & CERAH (6)
+  { id: 'pearl-white', label: 'Putih Mutiara', category: 'Modern & Cerah', bgMode: 'linear', bgColor1: '#ffffff', bgColor2: '#f1f5f9', bgColor3: '#e2e8f0', bgAngle: 135, bgLightGlow: 28, bgLightColor: '#ffffff', bgShimmer: 22, bgVignette: 8, bgPattern: 'diagonal-lines' },
+  { id: 'sky-formal', label: 'Biru Langit', category: 'Modern & Cerah', bgMode: 'linear', bgColor1: '#f0f9ff', bgColor2: '#e0f2fe', bgColor3: '#ffffff', bgAngle: 150, bgLightGlow: 38, bgLightColor: '#ffffff', bgShimmer: 24, bgVignette: 10, bgPattern: 'dots-luxury' },
+  { id: 'soft-marble-luxury', label: 'Marmer Putih Emas', category: 'Modern & Cerah', bgMode: 'radial', bgColor1: '#ffffff', bgColor2: '#f8fafc', bgColor3: '#f1f5f9', bgAngle: 135, bgLightGlow: 26, bgLightColor: '#ffffff', bgShimmer: 20, bgVignette: 8, bgPattern: 'soft-marble' },
+  { id: 'ocean-pearl-cyan', label: 'Pirus Samudra Cerah', category: 'Modern & Cerah', bgMode: 'duotone', bgColor1: '#ffffff', bgColor2: '#ecfeff', bgColor3: '#cffafe', bgAngle: 135, bgLightGlow: 30, bgLightColor: '#ffffff', bgShimmer: 20, bgVignette: 8, bgPattern: 'honeycomb-hex' },
+  { id: 'rosegold-satin-white', label: 'Putih Rose Satin', category: 'Modern & Cerah', bgMode: 'silk', bgColor1: '#ffffff', bgColor2: '#fff1f2', bgColor3: '#fef9c3', bgAngle: 135, bgLightGlow: 32, bgLightColor: '#ffffff', bgShimmer: 24, bgVignette: 8, bgPattern: 'silk-waves' },
+  { id: 'cobalt-clean-pro', label: 'Kobalt Bersih Pro', category: 'Modern & Cerah', bgMode: 'linear', bgColor1: '#ffffff', bgColor2: '#eff6ff', bgColor3: '#e0e7ff', bgAngle: 140, bgLightGlow: 28, bgLightColor: '#ffffff', bgShimmer: 18, bgVignette: 8, bgPattern: 'origami-facets' },
+
+  // VIP GELAP (6)
+  { id: 'royal-midnight', label: 'Navy Malam VIP', category: 'VIP Gelap', bgMode: 'radial', bgColor1: '#1e3a8a', bgColor2: '#0f172a', bgColor3: '#020617', bgAngle: 135, bgLightGlow: 40, bgLightColor: '#fde68a', bgShimmer: 48, bgVignette: 35, bgPattern: 'sunburst', textColor: '#f8fafc', accentColor: '#f59e0b', secondaryColor: '#fde047' },
+  { id: 'obsidian-gold', label: 'Hitam Emas VIP', category: 'VIP Gelap', bgMode: 'silk', bgColor1: '#18181b', bgColor2: '#27272a', bgColor3: '#09090b', bgAngle: 135, bgLightGlow: 36, bgLightColor: '#fef08a', bgShimmer: 55, bgVignette: 42, bgPattern: 'guilloche', textColor: '#fef9c3', accentColor: '#eab308', secondaryColor: '#fef08a' },
+  { id: 'espresso-gold-dark', label: 'Espresso Emas VIP', category: 'VIP Gelap', bgMode: 'radial', bgColor1: '#3b2416', bgColor2: '#1f130c', bgColor3: '#0e0805', bgAngle: 135, bgLightGlow: 38, bgLightColor: '#fde68a', bgShimmer: 46, bgVignette: 38, bgPattern: 'tenun-songket', textColor: '#fef9c3', accentColor: '#f59e0b', secondaryColor: '#fde68a' },
+  { id: 'emerald-night-vip', label: 'Zamrud Malam VIP', category: 'VIP Gelap', bgMode: 'radial', bgColor1: '#065f46', bgColor2: '#064e3b', bgColor3: '#022c22', bgAngle: 135, bgLightGlow: 36, bgLightColor: '#a7f3d0', bgShimmer: 44, bgVignette: 36, bgPattern: 'islamic-octagram', textColor: '#ecfdf5', accentColor: '#10b981', secondaryColor: '#fde047' },
+  { id: 'burgundy-velvet-vip', label: 'Marun Beludru VIP', category: 'VIP Gelap', bgMode: 'radial', bgColor1: '#881337', bgColor2: '#4c0519', bgColor3: '#1f030d', bgAngle: 135, bgLightGlow: 36, bgLightColor: '#fde68a', bgShimmer: 46, bgVignette: 38, bgPattern: 'art-nouveau-fan', textColor: '#fef9c3', accentColor: '#f59e0b', secondaryColor: '#fde047' },
+  { id: 'plum-star-vip', label: 'Plum Bintang VIP', category: 'VIP Gelap', bgMode: 'aurora', bgColor1: '#4c1d95', bgColor2: '#2e1065', bgColor3: '#1e1b4b', bgAngle: 135, bgLightGlow: 38, bgLightColor: '#fef08a', bgShimmer: 48, bgVignette: 36, bgPattern: 'constellation', textColor: '#faf5ff', accentColor: '#c084fc', secondaryColor: '#fde047' }
 ]);
 
 export const CERTIFICATE_CATEGORIES = Object.freeze([
