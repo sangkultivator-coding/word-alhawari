@@ -7,6 +7,7 @@ import {
   CERTIFICATE_ASSET_LIBRARY,
   CERTIFICATE_BG_PATTERNS,
   CERTIFICATE_BG_PRESETS,
+  CERTIFICATE_CATEGORIES,
   CERTIFICATE_FONTS,
   CERTIFICATE_FRAME_FINISHES,
   CERTIFICATE_FRAME_PRESETS,
@@ -17,10 +18,12 @@ import {
   SAMPLE_CERTIFICATE_ROWS,
   buildCertificateBatchItems,
   buildCertificateVerificationRecord,
+  buildConfigFromTemplate,
   buildHeuristicCertificateCopy,
   createDefaultCertificateConfig,
   createDefaultCertificateElements,
   formatCertificateNomor,
+  getCertificateTemplateById,
   guessCertificateColumnMapping,
   parseCertificateSpreadsheet
 } from '../js/letters/certificates.js';
@@ -28,7 +31,7 @@ import { buildSampleXlsxBytes } from '../js/letters/mailMerge.js';
 import { getDefaultSchoolProfileForUnit } from '../js/letters/schoolProfile.js';
 import { handleVerifyRequest } from '../netlify/functions/verify-letter.mjs';
 
-test('createDefaultCertificateConfig, 8 template, 11 font sertifikat & formatCertificateNomor resmi', () => {
+test('createDefaultCertificateConfig, 37 template premium, 11 font sertifikat & formatCertificateNomor resmi', () => {
   const smk = getDefaultSchoolProfileForUnit('smk');
   const smp = getDefaultSchoolProfileForUnit('smp');
 
@@ -36,8 +39,38 @@ test('createDefaultCertificateConfig, 8 template, 11 font sertifikat & formatCer
   assert.equal(cfgSmk.unitId, 'smk');
   assert.equal(cfgSmk.showQr, false, 'Barcode Cap Legal tidak boleh muncul default sebelum disahkan');
   assert.match(cfgSmk.nomorSertifikat, /SERT\.SMKITA/);
-  assert.equal(CERTIFICATE_TEMPLATES.length, 8);
+  assert.ok(CERTIFICATE_TEMPLATES.length >= 36, `Harus ada >= 36 template premium, saat ini ${CERTIFICATE_TEMPLATES.length}`);
   assert.ok(CERTIFICATE_FONTS.length >= 10);
+
+  // Pastikan ID unik & semua kategori penting tersedia
+  const uniqueIds = new Set(CERTIFICATE_TEMPLATES.map(t => t.id));
+  assert.equal(uniqueIds.size, CERTIFICATE_TEMPLATES.length, 'Semua ID template harus unik');
+  for (const cat of ['Pendidikan', 'Peringkat', 'Keagamaan', 'Penghargaan', 'Kompetisi', 'Pelatihan', 'Seminar', 'Kustom']) {
+    assert.ok(CERTIFICATE_CATEGORIES.includes(cat), `Kategori ${cat} harus ada`);
+    assert.ok(CERTIFICATE_TEMPLATES.some(t => t.category === cat), `Minimal 1 template pada kategori ${cat}`);
+  }
+
+  // Pastikan style/finish/texture/pattern yang dipakai template terdaftar di katalog engine
+  const validStyles = new Set(CERTIFICATE_FRAME_STYLES.map(s => s.id));
+  const validFinishes = new Set(CERTIFICATE_FRAME_FINISHES.map(f => f.id));
+  const validTextures = new Set(CERTIFICATE_FRAME_TEXTURES.map(t => t.id));
+  const validPatterns = new Set(CERTIFICATE_BG_PATTERNS.map(p => p.id));
+  for (const tpl of CERTIFICATE_TEMPLATES) {
+    if (tpl.frameStyle) assert.ok(validStyles.has(tpl.frameStyle), `Invalid frameStyle on ${tpl.id}: ${tpl.frameStyle}`);
+    if (tpl.frameFinish) assert.ok(validFinishes.has(tpl.frameFinish), `Invalid frameFinish on ${tpl.id}: ${tpl.frameFinish}`);
+    if (tpl.frameTexture) assert.ok(validTextures.has(tpl.frameTexture), `Invalid frameTexture on ${tpl.id}: ${tpl.frameTexture}`);
+    if (tpl.bgPattern) assert.ok(validPatterns.has(tpl.bgPattern), `Invalid bgPattern on ${tpl.id}: ${tpl.bgPattern}`);
+  }
+
+  // Pastikan buildConfigFromTemplate menerapkan tema terang & gelap kontras tinggi
+  const darkTpl = getCertificateTemplateById('bintang-kelas-vip');
+  const darkCfg = buildConfigFromTemplate(cfgSmk, darkTpl, { applySampleCopy: true });
+  assert.equal(darkCfg.isDark, true);
+  assert.equal(darkCfg.frameStyle, 'bevel-3d');
+  assert.equal(darkCfg.title, darkTpl.sampleTitle);
+  assert.equal(darkCfg.elements.subtitle.color, darkTpl.mutedColor);
+  assert.equal(darkCfg.elements.nomor.color, '#cbd5e1');
+
   assert.ok(cfgSmk.elements?.recipientName?.fontFamily?.includes('Great Vibes'));
   const els = createDefaultCertificateElements(CERTIFICATE_TEMPLATES[0]);
   assert.equal(els.logoLeft.visible, true);

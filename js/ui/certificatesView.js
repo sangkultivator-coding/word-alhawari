@@ -81,6 +81,7 @@ import {
   SAMPLE_CERTIFICATE_ROWS,
   buildCertificateBatchItems,
   buildCertificateVerificationRecord,
+  buildConfigFromTemplate,
   createCertificateImageElement,
   createCertificateShapeElement,
   createDefaultCertificateConfig,
@@ -1836,13 +1837,22 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
   const isF4 = config.paperSize === 'f4';
   const W = isF4 ? 1949 : 1754;
   const H = isF4 ? 1270 : 1240;
-  if (canvas.width !== W) canvas.width = W;
-  if (canvas.height !== H) canvas.height = H;
+  const rScale = (!options.interactive && Number(options.renderScale) > 0 && Number(options.renderScale) < 1)
+    ? Number(options.renderScale)
+    : 1;
+  const targetW = Math.round(W * rScale);
+  const targetH = Math.round(H * rScale);
+  if (canvas.width !== targetW) canvas.width = targetW;
+  if (canvas.height !== targetH) canvas.height = targetH;
 
   const ctx = canvas.getContext('2d');
   if (!ctx) return [];
+  ctx.save();
+  if (rScale !== 1) ctx.scale(rScale, rScale);
+  try {
 
   const tpl = getCertificateTemplateById(config.templateId);
+  const isDarkTheme = Boolean(config.isDark || tpl?.isDark);
   const elements = config.elements || createDefaultCertificateElements(tpl);
   const hitBoxes = [];
 
@@ -1981,7 +1991,7 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     ctx.fillText(instName, hx, hy);
     const instW = ctx.measureText(instName).width;
     const addr = String(schoolProfile?.address ? `${schoolProfile.address}, ${schoolProfile.city || ''}` : 'Garut, Jawa Barat');
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = isDarkTheme ? (config.mutedColor || '#cbd5e1') : '#64748b';
     ctx.font = `italic ${Math.round(hSize * 0.56)}px "Cormorant Garamond", Georgia, serif`;
     ctx.fillText(addr, hx, hy + hSize * 0.95);
     ctx.restore();
@@ -2078,7 +2088,7 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     ctx.beginPath(); ctx.moveTo(sx - sw / 2, nameY + sSize * 0.6); ctx.lineTo(sx + sw / 2, nameY + sSize * 0.6); ctx.stroke();
     const nip = String(config.signerNip || '').trim();
     if (nip && nip !== '-') {
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = isDarkTheme ? (config.mutedColor || '#cbd5e1') : '#475569';
       ctx.font = `400 ${Math.round(sSize * 0.8)}px "Montserrat", sans-serif`;
       ctx.fillText(`NIP. ${nip}`, sx, nameY + sSize * 1.45);
     }
@@ -2179,6 +2189,9 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
   // Separated Interactive Overlay Layer (handles, marquee, smart guides, crop, vector edit — NEVER exported!)
   drawInteractiveOverlays(ctx, W, H, hitBoxes, config, options);
   return hitBoxes;
+  } finally {
+    ctx.restore();
+  }
 }
 
 function loadSavedProjects() {
@@ -2410,36 +2423,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
 
   const applyTemplateToConfig = (tplId) => {
     const tpl = getCertificateTemplateById(tplId);
-    config.templateId = tpl.id;
-    config.accentColor = tpl.accentColor;
-    config.secondaryColor = tpl.secondaryColor;
-    config.textColor = tpl.textColor;
-    config.bgMode = 'solid';
-    config.bgColor1 = tpl.bgColor || '#fffdf7';
-    config.bgColor2 = '#fef3c7';
-    config.bgColor3 = '#ffffff';
-    config.bgAngle = 135;
-    config.bgLightGlow = 0;
-    config.bgShimmer = 0;
-    config.bgVignette = 0;
-    config.bgPattern = 'auto';
-    config.bgPatternOpacity = 10;
-    config.bgBrightness = 100;
-    config.bgContrast = 100;
-    config.frameColor3 = '#fef08a';
-    config.frameStyle = 'auto';
-    config.frameFinish = 'solid';
-    config.frameTexture = 'none';
-    config.frameWidth = 16;
-    config.frameInset = 38;
-    config.frameRadius = 0;
-    config.frameGlow = 0;
-    config.frameGlowColor = '#fde68a';
-    config.frameSheen = 0;
-    config.frameShadow = 0;
-    config.frameOrnaments = true;
-    config.fontFamily = tpl.titleFont;
-    config.elements = createDefaultCertificateElements(tpl);
+    config = buildConfigFromTemplate(config, tpl, { applySampleCopy: false });
     persistConfig();
   };
 
@@ -3009,8 +2993,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         <!-- HEADER & KATEGORI -->
         <div class="cpro-section-head">
           <div>
-            <h2>Template Sertifikat</h2>
-            <p>Pilih template terbaik untuk kebutuhan sekolah, lomba, pelatihan, atau upload desain sendiri.</p>
+            <h2>Template Sertifikat (${list.length})</h2>
+            <p>${CERTIFICATE_TEMPLATES.length} desain premium siap pakai untuk pendidikan, peringkat, keagamaan, kompetisi, pelatihan, seminar, atau upload sendiri.</p>
           </div>
           <button type="button" id="btn-cpro-new-blank" class="btn btn-primary">${uiIcon('plus', 15)} <span>Buat Baru</span></button>
         </div>
@@ -3038,8 +3022,11 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                 </div>
               </div>
               <div class="cpro-tpl-card-foot">
-                <strong title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</strong>
-                <span class="cpro-tpl-badge ${t.badge === 'Unggulan' ? 'is-gold' : ''}">${escapeHtml(t.badge || t.category)}</span>
+                <div style="min-width:0;">
+                  <strong title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</strong>
+                  <small style="display:block;font-size:10.5px;color:#64748b;">${escapeHtml(t.category)}</small>
+                </div>
+                <span class="cpro-tpl-badge ${['Unggulan', 'VIP', 'Premium'].includes(t.badge) ? 'is-gold' : ''}">${escapeHtml(t.badge || t.category)}</span>
               </div>
             </article>
           `).join('')}
@@ -3047,26 +3034,30 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       </div>
     `;
 
-    // Render Hero Preview & Semua Thumbnail Template Secara Asinkron
+    // Render Hero Preview & Semua Thumbnail Template Secara Bertahap (Cepat & Ringan)
     const school = getActiveUnitSchool();
     const heroCanvas = host.querySelector('#cpro-hero-canvas');
     if (heroCanvas) {
-      const heroCfg = { ...createDefaultCertificateConfig(school, 1), templateId: 'piagam-emas-klasik' };
-      void renderCertificateToCanvas(heroCanvas, heroCfg, { recipientName: 'Ahmad Fauzi', roleBadge: 'JUARA I' }, school, { interactive: false });
+      const heroCfg = buildConfigFromTemplate(createDefaultCertificateConfig(school, 1), 'peringkat-juara-emas', { applySampleCopy: true });
+      void renderCertificateToCanvas(heroCanvas, heroCfg, { recipientName: 'Ahmad Fauzi', roleBadge: 'PERINGKAT 1 TERBAIK' }, school, { interactive: false, renderScale: 0.45 });
     }
-    host.querySelectorAll('[data-thumb-tpl]').forEach((cv) => {
-      const tid = cv.dataset.thumbTpl;
-      const tpl = getCertificateTemplateById(tid);
-      const tCfg = {
-        ...createDefaultCertificateConfig(school, 1),
-        templateId: tpl.id,
-        accentColor: tpl.accentColor,
-        secondaryColor: tpl.secondaryColor,
-        textColor: tpl.textColor,
-        elements: createDefaultCertificateElements(tpl)
-      };
-      void renderCertificateToCanvas(cv, tCfg, { recipientName: 'Budi Santoso', roleBadge: 'PESERTA TERBAIK' }, school, { interactive: false });
-    });
+    const thumbQueue = [...host.querySelectorAll('[data-thumb-tpl]')];
+    const renderNextThumbChunk = () => {
+      if (!host.isConnected || thumbQueue.length === 0) return;
+      const chunk = thumbQueue.splice(0, 6);
+      for (const cv of chunk) {
+        if (!cv.isConnected) continue;
+        const tid = cv.dataset.thumbTpl;
+        const tpl = getCertificateTemplateById(tid);
+        const tCfg = buildConfigFromTemplate(createDefaultCertificateConfig(school, 1), tpl, { applySampleCopy: true });
+        void renderCertificateToCanvas(cv, tCfg, {
+          recipientName: tpl.sampleRecipient || 'Budi Santoso',
+          roleBadge: tpl.sampleRole || 'PESERTA TERBAIK'
+        }, school, { interactive: false, renderScale: 0.32 });
+      }
+      if (thumbQueue.length > 0) requestAnimationFrame(renderNextThumbChunk);
+    };
+    requestAnimationFrame(renderNextThumbChunk);
 
     host.querySelector('#btn-cpro-hero-start')?.addEventListener('click', () => {
       previewTemplateId = config.templateId || 'piagam-emas-klasik';
@@ -3185,17 +3176,10 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       </div>
     `;
 
-    const previewCfg = {
-      ...createDefaultCertificateConfig(school, nextSeq),
-      templateId: tpl.id,
-      accentColor: tpl.accentColor,
-      secondaryColor: tpl.secondaryColor,
-      textColor: tpl.textColor,
-      elements: createDefaultCertificateElements(tpl)
-    };
-    const sampleItem = { recipientName: 'Budi Santoso', roleBadge: 'JUARA I' };
+    const previewCfg = buildConfigFromTemplate(createDefaultCertificateConfig(school, nextSeq), tpl, { applySampleCopy: true });
+    const sampleItem = { recipientName: tpl.sampleRecipient || 'Budi Santoso', roleBadge: tpl.sampleRole || 'JUARA I' };
     void renderCertificateToCanvas(host.querySelector('#cpro-prev-large-canvas'), previewCfg, sampleItem, school, { interactive: false });
-    void renderCertificateToCanvas(host.querySelector('#cpro-info-mini-canvas'), previewCfg, sampleItem, school, { interactive: false });
+    void renderCertificateToCanvas(host.querySelector('#cpro-info-mini-canvas'), previewCfg, sampleItem, school, { interactive: false, renderScale: 0.25 });
 
     host.querySelector('#btn-cpro-prev-back')?.addEventListener('click', () => { activeScreen = 'gallery'; renderApp(); });
     const prevBox = host.querySelector('#cpro-prev-canvas-box');
