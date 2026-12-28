@@ -109,6 +109,11 @@ import {
   sanitizeCertificateFilename,
   serializeCertProjectPayload
 } from '../letters/certificates.js';
+import {
+  AI_COPILOT_QUICK_PROMPTS,
+  applyCertificateAiPlan,
+  runCertificateAiCopilot
+} from '../letters/certAiCopilot.js';
 
 const CERT_PREFS_KEY = 'ai_docbuilder_cert_config_v4';
 const CERT_PROJECTS_KEY = 'ai_docbuilder_cert_projects_v1';
@@ -4644,6 +4649,12 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   };
 
   let activeScreen = 'gallery'; // 'gallery' | 'preview' | 'editor' | 'projects' | 'history'
+  let editorMode = 'studio'; // 'studio' | 'ai'
+  let aiPaneOpen = true;
+  let aiChatMessages = [];
+  let aiComposerMode = 'auto'; // 'auto' | 'scratch' | 'edit' | 'batch'
+  let aiSelectedApiId = ''; // '' | '__local__' | apiId
+  let aiSending = false;
   let activeCategory = 'Semua';
   let searchQuery = '';
   let sortMode = 'pro-warm';
@@ -4715,9 +4726,13 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   const historyMgr = createHistoryManager(60);
   const snapshotConfigState = () => JSON.stringify({
     templateId: config.templateId,
+    paperSize: config.paperSize || 'A4',
+    orientation: config.orientation || 'landscape',
     accentColor: config.accentColor,
     secondaryColor: config.secondaryColor,
     textColor: config.textColor,
+    rolePillStyle: Boolean(config.rolePillStyle),
+    showQr: Boolean(config.showQr),
     bgMode: config.bgMode,
     bgColor1: config.bgColor1,
     bgColor2: config.bgColor2,
@@ -4729,6 +4744,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     bgVignette: config.bgVignette,
     bgPattern: config.bgPattern,
     bgPatternOpacity: config.bgPatternOpacity,
+    bgPatternColor: config.bgPatternColor,
     bgBrightness: config.bgBrightness,
     bgContrast: config.bgContrast,
     frameColor3: config.frameColor3,
@@ -4743,6 +4759,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     frameSheen: config.frameSheen,
     frameShadow: config.frameShadow,
     frameOrnaments: config.frameOrnaments,
+    frameBlueprint: config.frameBlueprint ?? null,
     foundationText: config.foundationText,
     schoolNameText: config.schoolNameText,
     schoolAddressText: config.schoolAddressText,
@@ -4757,6 +4774,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     signerTitle: config.signerTitle,
     signerName: config.signerName,
     signerNip: config.signerNip,
+    backPage: config.backPage || null,
     elements: config.elements,
     customTexts: config.customTexts,
     customShapes: config.customShapes,
@@ -5533,7 +5551,10 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
             <button type="button" class="cpro-nav-item ${activeScreen === 'gallery' ? 'is-active' : ''}" data-cpro-nav="gallery" title="Galeri Template">
               ${uiIcon('grid', 15)} <span>Template</span>
             </button>
-            <button type="button" class="cpro-nav-item ${activeScreen === 'editor' ? 'is-active' : ''}" data-cpro-nav="editor" title="Editor Studio">
+            <button type="button" class="cpro-nav-item ${activeScreen === 'editor' && editorMode === 'ai' ? 'is-active' : ''}" id="btn-cpro-open-ai-mode" title="Mode AI + Kanvas Cerdas (Buat dari 0 & Paste Mail Merge)">
+              ${uiIcon('sparkle', 15)} <span>Mode AI</span>
+            </button>
+            <button type="button" class="cpro-nav-item ${activeScreen === 'editor' && editorMode === 'studio' ? 'is-active' : ''}" data-cpro-nav="editor" title="Editor Studio">
               ${uiIcon('edit', 15)} <span>Editor Studio</span>
             </button>
             <button type="button" class="cpro-nav-item ${activeScreen === 'projects' ? 'is-active' : ''}" data-cpro-nav="projects" title="Proyek Saya">
@@ -5551,9 +5572,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
 
           <div class="cpro-ai-promo-card">
             <div class="cpro-ai-promo-icon">${uiIcon('sparkle', 17)}</div>
-            <strong>AI &amp; QR SAH</strong>
-            <p>Redaksi otomatis &amp; cetak massal ber-QR.</p>
-            <button type="button" id="btn-cpro-quick-ai" class="cpro-gold-btn">Buat AI →</button>
+            <strong>Mode AI Cerdas</strong>
+            <p>Buat dari 0 pakai bahasa santai &amp; paste daftar nama massal.</p>
+            <button type="button" id="btn-cpro-quick-ai" class="cpro-gold-btn">Buka Mode AI →</button>
           </div>
 
           ${onExitToWord ? `
@@ -5572,6 +5593,10 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               <button type="button" id="btn-cpro-mobile-nav" class="btn btn-xs btn-secondary cpro-mobile-only" aria-label="Menu">${uiIcon('list', 14)}</button>
               ${isEditorScreen ? `
                 <button type="button" id="btn-cpro-ed-back" class="btn btn-xs btn-secondary" title="Kembali ke Galeri Template">← Kembali</button>
+                <div class="cpro-mode-switch" role="tablist" aria-label="Pilih Mode Editor">
+                  <button type="button" id="btn-cpro-mode-ai" class="cpro-mode-sw-btn ${editorMode === 'ai' ? 'is-active' : ''}" title="Mode AI + Kanvas Cerdas (Buat dari 0, Edit Bahasa Santai & Paste Massal)">${uiIcon('sparkle', 13)} <span>Mode AI</span></button>
+                  <button type="button" id="btn-cpro-mode-studio" class="cpro-mode-sw-btn ${editorMode === 'studio' ? 'is-active' : ''}" title="Editor Studio Manual 3-Panel">${uiIcon('sliders', 13)} <span>Studio</span></button>
+                </div>
                 <div class="cpro-topbar-ed-title" title="${escapeHtml(activeTpl.name)}">
                   <strong>${escapeHtml(activeTpl.name)}</strong>
                   <span id="cpro-autosave-pill" class="cpro-autosave-pill" title="Draft tersimpan otomatis di perangkat ini">${escapeHtml(lastSavedTimeLabel || 'Auto-save aktif')}</span>
@@ -5645,25 +5670,43 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     container.querySelectorAll('[data-cpro-nav]').forEach(btn => {
       btn.addEventListener('click', () => {
         activeScreen = btn.dataset.cproNav;
-        if (activeScreen === 'editor') sidebarCollapsed = true;
+        if (activeScreen === 'editor') {
+          editorMode = 'studio';
+          sidebarCollapsed = true;
+        }
         renderApp();
       });
     });
+    const openAiModeScreen = () => {
+      editorMode = 'ai';
+      aiPaneOpen = true;
+      edRightOpen = false;
+      sidebarCollapsed = true;
+      activeScreen = 'editor';
+      renderApp();
+      setTimeout(() => container.querySelector('#cpro-ai-chat-input')?.focus(), 100);
+    };
+    container.querySelector('#btn-cpro-open-ai-mode')?.addEventListener('click', openAiModeScreen);
+    container.querySelector('#btn-cpro-mode-ai')?.addEventListener('click', () => {
+      if (editorMode === 'ai') return;
+      openAiModeScreen();
+    });
+    container.querySelector('#btn-cpro-mode-studio')?.addEventListener('click', () => {
+      if (editorMode === 'studio') return;
+      editorMode = 'studio';
+      edLeftOpen = true;
+      edRightOpen = true;
+      renderApp();
+    });
     container.querySelector('#btn-cpro-open-batch')?.addEventListener('click', () => {
+      editorMode = 'studio';
       leftTab = 'batch';
       sidebarCollapsed = true;
       edLeftOpen = true;
       activeScreen = 'editor';
       renderApp();
     });
-    container.querySelector('#btn-cpro-quick-ai')?.addEventListener('click', () => {
-      leftTab = 'batch';
-      sidebarCollapsed = true;
-      edLeftOpen = true;
-      activeScreen = 'editor';
-      renderApp();
-      setTimeout(() => container.querySelector('#cpro-ai-prompt')?.focus(), 100);
-    });
+    container.querySelector('#btn-cpro-quick-ai')?.addEventListener('click', openAiModeScreen);
     container.querySelector('#btn-cpro-back-word')?.addEventListener('click', () => onExitToWord?.());
     container.querySelector('#btn-cpro-back-word-side')?.addEventListener('click', () => onExitToWord?.());
     container.querySelector('#btn-cpro-mobile-nav')?.addEventListener('click', () => {
@@ -5720,7 +5763,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
             <h1>Buat Sertifikat <span>Profesional</span><br>dengan <span>Mudah &amp; Cepat</span></h1>
             <p>Pilih template mewah, sesuaikan posisi &amp; font bebas seperti Canva, generate massal dari Excel &amp; terbitkan Barcode QR SAH dalam hitungan menit.</p>
             <div class="cpro-hero-actions">
-              <button type="button" id="btn-cpro-hero-start" class="cpro-gold-btn">Mulai Sekarang →</button>
+              <button type="button" id="btn-cpro-hero-ai" class="cpro-gold-btn">${uiIcon('sparkle', 14)} Mode AI (Buat dari 0)</button>
+              <button type="button" id="btn-cpro-hero-start" class="btn btn-sm cpro-hero-ghost-btn">Mulai dari Template →</button>
               <button type="button" id="btn-cpro-hero-batch" class="btn btn-sm cpro-hero-ghost-btn">${uiIcon('spreadsheet', 14)} Massal Excel + QR</button>
             </div>
           </div>
@@ -5836,6 +5880,15 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     };
     requestAnimationFrame(renderNextThumbChunk);
 
+    host.querySelector('#btn-cpro-hero-ai')?.addEventListener('click', () => {
+      editorMode = 'ai';
+      aiPaneOpen = true;
+      edRightOpen = false;
+      sidebarCollapsed = true;
+      activeScreen = 'editor';
+      renderApp();
+      setTimeout(() => container.querySelector('#cpro-ai-chat-input')?.focus(), 100);
+    });
     host.querySelector('#btn-cpro-hero-start')?.addEventListener('click', () => {
       previewTemplateId = config.templateId || 'piagam-emas-klasik';
       activeScreen = 'preview';
@@ -6110,13 +6163,87 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     let spacePanHeld = false;
     let panStart = { clientX: 0, clientY: 0, scrollLeft: 0, scrollTop: 0 };
     let renderSeq = 0;
+    const isAiMode = editorMode === 'ai';
+    const apiVault = (store.getApiVault?.() || []).filter(v => (v.apiKey && v.apiKey.trim()) || String(v.provider || '').toLowerCase() === 'ollama');
 
     host.innerHTML = `
-      <div class="cpro-editor-page">
-        <!-- 3-PANEL STUDIO BODY (FULL HEIGHT, TANPA HEADER/FOOTER BOROS) -->
-        <div class="cpro-studio-3col ${!edLeftOpen ? 'is-left-closed' : ''} ${!edRightOpen ? 'is-right-closed' : ''}" id="cpro-studio-3col">
+      <div class="cpro-editor-page ${isAiMode ? 'is-ai-workspace' : ''}">
+        <!-- 3-PANEL STUDIO / MODE AI WORKSPACE BODY -->
+        <div class="cpro-studio-3col ${isAiMode ? 'is-ai-mode' : ''} ${isAiMode && !aiPaneOpen ? 'is-ai-closed' : ''} ${!isAiMode && !edLeftOpen ? 'is-left-closed' : ''} ${!edRightOpen ? 'is-right-closed' : ''}" id="cpro-studio-3col">
+          ${isAiMode ? `
+            <!-- CORA-STYLE AI COPILOT LEFT PANE -->
+            <aside class="cpro-ai-pane ${aiPaneOpen ? '' : 'is-collapsed'}" id="cpro-ai-pane" aria-label="Asisten Desain AI CertiPro">
+              <div class="cpro-ai-pane-head">
+                <div class="cpro-ai-pane-brand">
+                  <span class="cpro-ai-brand-dot">${uiIcon('sparkle', 14)}</span>
+                  <strong>AI CertiPro</strong>
+                  <span class="cpro-ai-engine-pill" id="cpro-ai-engine-pill">${aiSelectedApiId === '__local__' ? 'Cepat Lokal' : 'Cerdas'}</span>
+                </div>
+                <div class="cpro-ai-pane-head-acts">
+                  <button type="button" id="btn-cpro-ai-newchat" class="cpro-ai-icon-btn" title="Mulai Obrolan Baru" aria-label="Obrolan Baru">${uiIcon('rotateCcw', 14)}</button>
+                  <button type="button" id="btn-cpro-ai-to-studio" class="cpro-ai-icon-btn" title="Buka Panel Manual (Studio)" aria-label="Buka Studio Manual">${uiIcon('sliders', 14)}</button>
+                </div>
+              </div>
+
+              <!-- SCROLLABLE CONVERSATION FEED / WELCOME HERO -->
+              <div class="cpro-ai-feed" id="cpro-ai-feed"></div>
+
+              <!-- BOTTOM CORA-STYLE COMPOSER -->
+              <div class="cpro-ai-composer-wrap">
+                <!-- ACTIVE SELECTION & BATCH CONTEXT CHIPS -->
+                <div class="cpro-ai-context-row" id="cpro-ai-context-row">
+                  <div class="cpro-ai-ctx-chip hidden" id="cpro-ai-sel-chip">
+                    <span class="cpro-ai-ctx-ico">${uiIcon('edit', 12)}</span>
+                    <span class="cpro-ai-ctx-lbl" id="cpro-ai-sel-lbl">Nama Penerima</span>
+                    <button type="button" id="btn-cpro-ai-clear-sel" class="cpro-ai-ctx-x" title="Batal pilih (terapkan ke seluruh sertifikat)" aria-label="Batal pilih elemen">×</button>
+                  </div>
+                  <div class="cpro-ai-ctx-chip is-batch ${batchRows.length > 0 ? '' : 'hidden'}" id="cpro-ai-batch-chip">
+                    <span class="cpro-ai-ctx-ico">${uiIcon('users', 12)}</span>
+                    <span class="cpro-ai-ctx-lbl" id="cpro-ai-batch-lbl">Massal: ${batchRows.length} peserta</span>
+                    <button type="button" id="btn-cpro-ai-clear-batch" class="cpro-ai-ctx-x" title="Kosongkan daftar peserta massal" aria-label="Hapus daftar massal">×</button>
+                  </div>
+                </div>
+
+                <!-- PLUS QUICK MENU POPOVER -->
+                <div class="cpro-ai-plus-menu hidden" id="cpro-ai-plus-menu" role="menu">
+                  <button type="button" data-ai-quick="paste-sample">${uiIcon('users', 14)} Tempel Contoh Daftar Nama (Mail Merge)</button>
+                  <button type="button" data-ai-quick="scratch-blank">${uiIcon('sparkle', 14)} Buat Sertifikat Baru dari 0</button>
+                  <button type="button" data-ai-quick="upload-img">${uiIcon('upload', 14)} Sisipkan Gambar / Logo ke Kanvas</button>
+                  <button type="button" data-ai-quick="open-studio">${uiIcon('sliders', 14)} Beralih ke Panel Manual (Studio)</button>
+                </div>
+
+                <div class="cpro-ai-composer-box">
+                  <textarea id="cpro-ai-chat-input" class="cpro-ai-textarea" rows="2" placeholder="Edit desain pakai bahasa sendiri, buat dari 0, atau paste langsung daftar nama peserta..."></textarea>
+                  <div class="cpro-ai-composer-bar">
+                    <div class="cpro-ai-bar-left">
+                      <button type="button" id="btn-cpro-ai-plus" class="cpro-ai-bar-btn" title="Aksi Cepat (Paste Contoh, Upload Gambar)" aria-label="Menu Tambah">${uiIcon('plus', 16)}</button>
+                      <select id="cpro-ai-mode-sel" class="cpro-ai-mini-sel" title="Mode Pemrosesan AI" aria-label="Mode Pemrosesan AI">
+                        <option value="auto" ${aiComposerMode === 'auto' ? 'selected' : ''}>Otomatis</option>
+                        <option value="scratch" ${aiComposerMode === 'scratch' ? 'selected' : ''}>Buat dari 0</option>
+                        <option value="edit" ${aiComposerMode === 'edit' ? 'selected' : ''}>Edit Desain</option>
+                        <option value="batch" ${aiComposerMode === 'batch' ? 'selected' : ''}>Mail Merge</option>
+                      </select>
+                      <select id="cpro-ai-model-sel" class="cpro-ai-mini-sel" title="Pilih Mesin AI" aria-label="Pilih Mesin AI">
+                        <option value="" ${aiSelectedApiId === '' ? 'selected' : ''}>Standar AI</option>
+                        ${apiVault.map(api => `<option value="${escapeHtml(api.id)}" ${aiSelectedApiId === api.id ? 'selected' : ''}>${escapeHtml((api.label || api.model || api.provider).slice(0, 22))}</option>`).join('')}
+                        <option value="__local__" ${aiSelectedApiId === '__local__' ? 'selected' : ''}>Cepat Lokal</option>
+                      </select>
+                    </div>
+                    <button type="button" id="btn-cpro-ai-send" class="cpro-ai-send-btn" title="Kirim Perintah (Enter)" aria-label="Kirim ke AI">
+                      ${uiIcon('arrowUp', 16)}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </aside>
+            <button type="button" id="btn-cpro-ai-collapse" class="cpro-ai-grip-toggle ${aiPaneOpen ? '' : 'is-closed'}" title="${aiPaneOpen ? 'Sembunyikan Panel AI' : 'Tampilkan Panel AI'}" aria-label="Buka/Tutup Panel AI">
+              <span class="cpro-ai-grip-dots">⋮⋮</span>
+              ${uiIcon(aiPaneOpen ? 'chevronLeft' : 'chevronRight', 13)}
+            </button>
+          ` : ''}
+
           <!-- LEFT PANEL: ELEMEN | ASET | LATAR | MASSAL | ATUR -->
-          <aside class="cpro-ed-left ${!edLeftOpen ? 'hidden' : ''}" id="cpro-ed-left">
+          <aside class="cpro-ed-left ${isAiMode || !edLeftOpen ? 'hidden' : ''}" id="cpro-ed-left">
             <div class="cpro-panel-tabs">
               <button type="button" class="cpro-ptab ${leftTab === 'elements' ? 'is-active' : ''}" data-ltab="elements" title="Tambah Elemen">Elemen</button>
               <button type="button" class="cpro-ptab ${leftTab === 'assets' ? 'is-active' : ''}" data-ltab="assets" title="Piala, Pita, Medali & Ornamen">Aset</button>
@@ -7120,6 +7247,21 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       }
       const primaryId = selectedId || activeIds[0] || '';
       const cur = getElementRefById(primaryId);
+
+      // Sinkronkan context chip Mode AI agar selalu menampilkan elemen aktif di kanvas
+      const aiSelChip = host.querySelector('#cpro-ai-sel-chip');
+      const aiSelLbl = host.querySelector('#cpro-ai-sel-lbl');
+      if (aiSelChip && aiSelLbl) {
+        if (isMulti) {
+          aiSelLbl.textContent = `${activeIds.length} elemen dipilih`;
+          aiSelChip.classList.remove('hidden');
+        } else if (cur) {
+          aiSelLbl.textContent = cur.label || cur.text || cur.id;
+          aiSelChip.classList.remove('hidden');
+        } else {
+          aiSelChip.classList.add('hidden');
+        }
+      }
 
       // Update action strip states
       const hasGroup = activeIds.some(id => Boolean(getElementRefById(id)?.groupId));
@@ -8626,6 +8768,19 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
 
     // Icon-only Panel & Tool buttons
     host.querySelector('#btn-ed-toggle-left')?.addEventListener('click', (e) => {
+      if (isAiMode) {
+        aiPaneOpen = !aiPaneOpen;
+        host.querySelector('#cpro-ai-pane')?.classList.toggle('is-collapsed', !aiPaneOpen);
+        studio3Col?.classList.toggle('is-ai-closed', !aiPaneOpen);
+        const grip = host.querySelector('#btn-cpro-ai-collapse');
+        if (grip) {
+          grip.classList.toggle('is-closed', !aiPaneOpen);
+          grip.innerHTML = `<span class="cpro-ai-grip-dots">⋮⋮</span>${uiIcon(aiPaneOpen ? 'chevronLeft' : 'chevronRight', 13)}`;
+        }
+        e.currentTarget.classList.toggle('is-active', aiPaneOpen);
+        requestAnimationFrame(() => applyEditorZoom(editorZoom));
+        return;
+      }
       edLeftOpen = !edLeftOpen;
       leftPanelEl?.classList.toggle('hidden', !edLeftOpen);
       studio3Col?.classList.toggle('is-left-closed', !edLeftOpen);
@@ -10282,6 +10437,382 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       void document.fonts.ready.then(() => { void redrawEditor(); });
     }
+
+    // =========================================================================
+    // MODE AI COPILOT CONTROLLER (CORA-STYLE CHAT + LIVE CANVAS + PASTE MERGE)
+    // =========================================================================
+    if (isAiMode) {
+      const aiFeedEl = host.querySelector('#cpro-ai-feed');
+      const aiInputEl = host.querySelector('#cpro-ai-chat-input');
+      const aiSendBtn = host.querySelector('#btn-cpro-ai-send');
+      const aiPlusBtn = host.querySelector('#btn-cpro-ai-plus');
+      const aiPlusMenu = host.querySelector('#cpro-ai-plus-menu');
+      const aiGripBtn = host.querySelector('#btn-cpro-ai-collapse');
+      const aiPaneEl = host.querySelector('#cpro-ai-pane');
+
+      const formatAiBubbleHtml = (text = '') =>
+        escapeHtml(String(text || ''))
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+          .replace(/\n/g, '<br>');
+
+      const syncBatchUiAfterAiPaste = () => {
+        const hasBatch = batchRows.length > 0;
+        const dockEl = host.querySelector('#cpro-batch-dock');
+        const bNavEl = host.querySelector('#cpro-batch-nav');
+        const aiBatchChip = host.querySelector('#cpro-ai-batch-chip');
+        const aiBatchLbl = host.querySelector('#cpro-ai-batch-lbl');
+        const topBatchBtn = container.querySelector('#btn-cpro-top-batch');
+        const dlPdfBtn = container.querySelector('#act-cpro-dl-pdf');
+
+        if (dockEl) dockEl.classList.toggle('hidden', !hasBatch);
+        if (bNavEl) bNavEl.classList.toggle('hidden', !hasBatch);
+        if (aiBatchChip) aiBatchChip.classList.toggle('hidden', !hasBatch);
+        if (aiBatchLbl) aiBatchLbl.textContent = `Massal: ${batchRows.length} peserta`;
+        if (topBatchBtn) {
+          const sp = topBatchBtn.querySelector('span');
+          if (sp) sp.textContent = hasBatch ? `Massal (${batchRows.length})` : 'Massal';
+        }
+        if (dlPdfBtn) {
+          dlPdfBtn.innerHTML = `${uiIcon('filePdf', 14)} Unduh PDF Gabungan (${hasBatch ? `${batchRows.length} Hal` : '1 Hal'})`;
+        }
+
+        // Perbarui datalist pencarian peserta di dock bawah
+        const dl = host.querySelector('#cpro-dock-datalist');
+        if (dl && hasBatch) {
+          const items = resolveItemsForOutput(getActiveUnitSchool());
+          dl.innerHTML = items.slice(0, 300).map((it, idx) => `<option value="${idx + 1}. ${escapeHtml(it.recipientName)}"></option>`).join('');
+        }
+        syncBatchSelectOptions();
+      };
+
+      const renderAiFeed = () => {
+        if (!aiFeedEl) return;
+        if (aiChatMessages.length === 0) {
+          aiFeedEl.innerHTML = `
+            <div class="cpro-ai-welcome">
+              <h2 class="cpro-ai-welcome-title">Hai, <span class="cpro-ai-wave">👋</span>. Aku AI CertiPro</h2>
+              <p class="cpro-ai-welcome-sub">Asisten desain sertifikat cerdas &amp; Mail Merge instan.<br><strong>Cukup ketik pakai bahasa sendiri</strong> — buat dari 0, edit desain langsung, atau tempel daftar nama peserta tanpa upload Excel.</p>
+              <div class="cpro-ai-starter-list">
+                ${AI_COPILOT_QUICK_PROMPTS.map(qp => `
+                  <button type="button" class="cpro-ai-starter-chip" data-ai-starter="${escapeHtml(qp.id)}">
+                    <span class="cpro-ai-starter-ico">${qp.id === 'sample-batch' ? uiIcon('users', 13) : uiIcon('sparkle', 13)}</span>
+                    <span>${escapeHtml(qp.label)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          `;
+          aiFeedEl.querySelectorAll('[data-ai-starter]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const qp = AI_COPILOT_QUICK_PROMPTS.find(q => q.id === btn.dataset.aiStarter);
+              if (!qp) return;
+              if (aiInputEl) {
+                aiInputEl.value = qp.prompt;
+                autoResizeAiTextarea();
+              }
+              void submitAiPrompt(qp.prompt);
+            });
+          });
+          return;
+        }
+
+        aiFeedEl.innerHTML = `
+          <div class="cpro-ai-msg-list">
+            ${aiChatMessages.map(msg => {
+              if (msg.role === 'user') {
+                const lines = String(msg.text || '').split('\n');
+                const isLongPaste = lines.length >= 5;
+                const displayHtml = isLongPaste
+                  ? `<div class="cpro-ai-paste-summary">${uiIcon('users', 13)} <strong>${lines.length} baris ditempel</strong></div><div class="cpro-ai-paste-preview">${escapeHtml(lines.slice(0, 4).join('\n'))}${lines.length > 4 ? `\n… (+${lines.length - 4} baris lainnya)` : ''}</div>`
+                  : formatAiBubbleHtml(msg.text);
+                return `<div class="cpro-ai-msg is-user"><div class="cpro-ai-bubble is-user">${displayHtml}</div></div>`;
+              }
+              return `
+                <div class="cpro-ai-msg is-assistant">
+                  <div class="cpro-ai-bubble is-assistant">
+                    <div class="cpro-ai-bubble-meta">
+                      <span class="cpro-ai-src-tag ${msg.source === 'llm' ? 'is-llm' : ''}">${msg.source === 'llm' ? '✦ AI Cloud' : '⚡ Cerdas Lokal'}</span>
+                      ${msg.beforeSnapshot && !msg.undone ? `<button type="button" class="cpro-ai-undo-btn" data-ai-undo="${escapeHtml(msg.id)}" title="Batalkan perubahan dari pesan AI ini">${uiIcon('undo', 12)} Batalkan</button>` : ''}
+                      ${msg.undone ? `<span class="cpro-ai-undone-tag">Dibatalkan</span>` : ''}
+                    </div>
+                    <div class="cpro-ai-bubble-text">${formatAiBubbleHtml(msg.text)}</div>
+                    ${Array.isArray(msg.changes) && msg.changes.length > 0 ? `
+                      <div class="cpro-ai-change-tags">
+                        ${msg.changes.slice(0, 5).map(c => `<span class="cpro-ai-chg-pill">${escapeHtml(c)}</span>`).join('')}
+                      </div>
+                    ` : ''}
+                    ${msg.batchCount > 0 ? `
+                      <div class="cpro-ai-batch-card">
+                        <div class="cpro-ai-batch-card-head">
+                          <strong>${uiIcon('users', 13)} Mail Merge Siap (${msg.batchCount} Peserta)</strong>
+                          <small>${escapeHtml((msg.batchPreviewNames || []).slice(0, 3).join(', '))}${msg.batchCount > 3 ? `, +${msg.batchCount - 3} lainnya` : ''}</small>
+                        </div>
+                        <div class="cpro-ai-batch-actions">
+                          <button type="button" class="btn btn-xs btn-primary" data-ai-bact="pdf">${uiIcon('filePdf', 12)} PDF Massal</button>
+                          <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="zip-pdf">${uiIcon('packageZip', 12)} ZIP PDF</button>
+                          <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="zip-png">${uiIcon('packageZip', 12)} ZIP PNG</button>
+                          <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="recap">${uiIcon('spreadsheet', 12)} Rekap .xlsx</button>
+                          <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="sahkan">${uiIcon('shieldCheck', 12)} Sahkan QR</button>
+                        </div>
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+            ${aiSending ? `
+              <div class="cpro-ai-msg is-assistant">
+                <div class="cpro-ai-bubble is-assistant is-thinking">
+                  <span class="cpro-ai-dots"><span></span><span></span><span></span></span>
+                  <span>Merancang desain di kanvas...</span>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+
+        // Scroll ke pesan terbaru
+        aiFeedEl.scrollTop = aiFeedEl.scrollHeight;
+
+        // Bind Undo per-pesan AI
+        aiFeedEl.querySelectorAll('[data-ai-undo]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const target = aiChatMessages.find(m => m.id === btn.dataset.aiUndo);
+            if (!target || !target.beforeSnapshot || target.undone) return;
+            pushUndo();
+            Object.assign(config, JSON.parse(target.beforeSnapshot));
+            ensureLayerOrder(config);
+            target.undone = true;
+            persistConfig();
+            syncRightInspector();
+            renderRulers();
+            void redrawEditor().then(() => applyEditorZoom(editorZoom));
+            renderAiFeed();
+            showToast('Perubahan AI dibatalkan.', 'info');
+          });
+        });
+
+        // Bind aksi Mail Merge instan di dalam bubble AI
+        aiFeedEl.querySelectorAll('[data-ai-bact]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (batchRows.length === 0) {
+              showToast('Daftar peserta massal sudah kosong. Tempel daftar nama lagi di chat AI.', 'warning');
+              return;
+            }
+            const act = btn.dataset.aiBact;
+            if (act === 'pdf') void exportPdfAction();
+            else if (act === 'zip-pdf') void exportBatchZipAction('pdf');
+            else if (act === 'zip-png') void exportBatchZipAction('png');
+            else if (act === 'recap') void exportBatchRecapAction('xlsx');
+            else if (act === 'sahkan') void authorizeCapLegalOnlyAction();
+          });
+        });
+      };
+
+      const autoResizeAiTextarea = () => {
+        if (!aiInputEl) return;
+        aiInputEl.style.height = 'auto';
+        aiInputEl.style.height = `${Math.min(140, Math.max(44, aiInputEl.scrollHeight))}px`;
+      };
+
+      const submitAiPrompt = async (overrideText = '') => {
+        if (aiSending) return;
+        const text = String(overrideText || aiInputEl?.value || '').trim();
+        if (!text) return;
+
+        if (aiInputEl) {
+          aiInputEl.value = '';
+          autoResizeAiTextarea();
+        }
+        aiPlusMenu?.classList.add('hidden');
+
+        aiChatMessages.push({
+          id: `u_${Date.now().toString(36)}`,
+          role: 'user',
+          text
+        });
+        aiSending = true;
+        if (aiSendBtn) aiSendBtn.disabled = true;
+        renderAiFeed();
+
+        try {
+          const school = getActiveUnitSchool();
+          const plan = await runCertificateAiCopilot(text, {
+            config,
+            schoolProfile: school,
+            selectedIds: getActiveSelectedIds(),
+            modeHint: aiComposerMode,
+            preferredApiId: aiSelectedApiId && aiSelectedApiId !== '__local__' ? aiSelectedApiId : '',
+            preferOffline: aiSelectedApiId === '__local__',
+            conversationHistory: aiChatMessages.slice(-8)
+          });
+
+          const beforeSnapshot = snapshotConfigState();
+          const prevOrient = config.orientation;
+          const prevPaper = config.paperSize;
+          const prevBackEnabled = Boolean(config.backPage?.enabled);
+
+          const applied = applyCertificateAiPlan(config, plan, school);
+          const didMutateDesign = plan.mode !== 'chat' || applied.changesSummary.length > 0;
+
+          if (didMutateDesign) {
+            pushUndo();
+            const preservedLogoL = config.customLogoLeftUrl;
+            const preservedLogoR = config.customLogoRightUrl;
+            const preservedBg = plan.mode === 'scratch' ? '' : config.customBgDataUrl;
+            Object.assign(config, applied.nextConfig);
+            if (preservedLogoL && !config.customLogoLeftUrl) config.customLogoLeftUrl = preservedLogoL;
+            if (preservedLogoR && !config.customLogoRightUrl) config.customLogoRightUrl = preservedLogoR;
+            if (preservedBg && !config.customBgDataUrl) config.customBgDataUrl = preservedBg;
+            ensureLayerOrder(config);
+            if (applied.focusElementId) setSingleSelection(applied.focusElementId);
+          }
+
+          if (applied.batchData?.detected) {
+            batchHeaders = applied.batchData.headers;
+            batchRows = applied.batchData.rows;
+            batchMapping = applied.batchData.mapping;
+            batchPreviewIdx = 0;
+            batchFileName = 'Paste-Chat-AI';
+            activeAuthorizedBatchItems = null;
+            syncBatchUiAfterAiPaste();
+          }
+
+          aiChatMessages.push({
+            id: `a_${Date.now().toString(36)}`,
+            role: 'assistant',
+            text: plan.reply || 'Perubahan sudah diterapkan ke kanvas.',
+            source: plan.source || 'local',
+            changes: applied.changesSummary || [],
+            batchCount: applied.batchData?.count || 0,
+            batchPreviewNames: applied.batchData?.previewNames || [],
+            beforeSnapshot: didMutateDesign ? beforeSnapshot : null,
+            undone: false
+          });
+
+          persistConfig();
+          syncRightInspector();
+          renderRulers();
+          await redrawEditor();
+
+          const layoutSizeChanged = prevOrient !== config.orientation || prevPaper !== config.paperSize;
+          if (layoutSizeChanged) {
+            applyEditorZoom(editorZoom);
+          }
+          // Jika halaman belakang baru diaktifkan/dinonaktifkan atau batch baru dimuat, sinkronkan switcher halaman / menu unduh
+          if (prevBackEnabled !== Boolean(config.backPage?.enabled)) {
+            if (config.backPage?.enabled) activeCertSide = 'front';
+            renderApp();
+            return;
+          }
+        } catch (err) {
+          aiChatMessages.push({
+            id: `e_${Date.now().toString(36)}`,
+            role: 'assistant',
+            text: `Maaf, terjadi kendala: ${err?.message || 'Gagal memproses perintah'}. Coba lagi atau pilih mesin "Cepat Lokal".`,
+            source: 'local',
+            changes: []
+          });
+        } finally {
+          aiSending = false;
+          if (aiSendBtn) aiSendBtn.disabled = false;
+          renderAiFeed();
+          aiInputEl?.focus();
+        }
+      };
+
+      // Bind AI Composer Events
+      aiInputEl?.addEventListener('input', autoResizeAiTextarea);
+      aiInputEl?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          void submitAiPrompt();
+        }
+      });
+      aiSendBtn?.addEventListener('click', () => { void submitAiPrompt(); });
+
+      host.querySelector('#btn-cpro-ai-newchat')?.addEventListener('click', () => {
+        aiChatMessages = [];
+        renderAiFeed();
+        aiInputEl?.focus();
+      });
+      host.querySelector('#btn-cpro-ai-to-studio')?.addEventListener('click', () => {
+        editorMode = 'studio';
+        edLeftOpen = true;
+        edRightOpen = true;
+        renderApp();
+      });
+      host.querySelector('#cpro-ai-mode-sel')?.addEventListener('change', (e) => {
+        aiComposerMode = e.target.value;
+      });
+      host.querySelector('#cpro-ai-model-sel')?.addEventListener('change', (e) => {
+        aiSelectedApiId = e.target.value;
+        const pill = host.querySelector('#cpro-ai-engine-pill');
+        if (pill) pill.textContent = aiSelectedApiId === '__local__' ? 'Cepat Lokal' : 'Cerdas';
+      });
+      host.querySelector('#btn-cpro-ai-clear-sel')?.addEventListener('click', () => {
+        setSingleSelection('');
+        syncRightInspector();
+        void redrawEditor();
+      });
+      host.querySelector('#btn-cpro-ai-clear-batch')?.addEventListener('click', () => {
+        batchRows = [];
+        batchHeaders = [];
+        batchMapping = { nameCol: '', roleCol: '', extraCol: '', nomorCol: '' };
+        batchPreviewIdx = 0;
+        activeAuthorizedBatchItems = null;
+        syncBatchUiAfterAiPaste();
+        void redrawEditor();
+        showToast('Daftar peserta massal dikosongkan.', 'info');
+      });
+
+      aiPlusBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        aiPlusMenu?.classList.toggle('hidden');
+      });
+      aiPlusMenu?.querySelectorAll('[data-ai-quick]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          aiPlusMenu.classList.add('hidden');
+          const q = btn.dataset.aiQuick;
+          if (q === 'paste-sample') {
+            const sample = AI_COPILOT_QUICK_PROMPTS.find(p => p.id === 'sample-batch');
+            if (sample && aiInputEl) {
+              aiInputEl.value = sample.prompt;
+              autoResizeAiTextarea();
+              aiInputEl.focus();
+            }
+          } else if (q === 'scratch-blank') {
+            if (aiInputEl) {
+              aiInputEl.value = 'Buat dari 0 sertifikat penghargaan tema hangat mewah untuk ';
+              autoResizeAiTextarea();
+              aiInputEl.focus();
+            }
+          } else if (q === 'upload-img') {
+            host.querySelector('#cpro-upload-img')?.click();
+          } else if (q === 'open-studio') {
+            editorMode = 'studio';
+            edLeftOpen = true;
+            edRightOpen = true;
+            renderApp();
+          }
+        });
+      });
+
+      aiGripBtn?.addEventListener('click', () => {
+        aiPaneOpen = !aiPaneOpen;
+        aiPaneEl?.classList.toggle('is-collapsed', !aiPaneOpen);
+        studio3Col?.classList.toggle('is-ai-closed', !aiPaneOpen);
+        aiGripBtn.classList.toggle('is-closed', !aiPaneOpen);
+        aiGripBtn.title = aiPaneOpen ? 'Sembunyikan Panel AI' : 'Tampilkan Panel AI';
+        aiGripBtn.innerHTML = `<span class="cpro-ai-grip-dots">⋮⋮</span>${uiIcon(aiPaneOpen ? 'chevronLeft' : 'chevronRight', 13)}`;
+        host.querySelector('#btn-ed-toggle-left')?.classList.toggle('is-active', aiPaneOpen);
+        requestAnimationFrame(() => applyEditorZoom(editorZoom));
+      });
+
+      renderAiFeed();
+    }
+
     renderRulers();
     syncRightInspector();
     void redrawEditor();

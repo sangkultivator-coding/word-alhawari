@@ -43,6 +43,12 @@ import {
 import { buildPdfFromJpegPages } from '../js/utils/pdfExport.js';
 import { buildSampleXlsxBytes } from '../js/letters/mailMerge.js';
 import { getJSZip } from '../js/utils/zip.js';
+import {
+  applyCertificateAiPlan,
+  findMatchingAssetsForText,
+  parsePastedParticipantsText,
+  planCertificateAiHeuristic
+} from '../js/letters/certAiCopilot.js';
 import { getDefaultSchoolProfileForUnit } from '../js/letters/schoolProfile.js';
 import { handleVerifyRequest } from '../netlify/functions/verify-letter.mjs';
 
@@ -450,4 +456,79 @@ test('1.800 template unik (tepat 200 per kategori desain + 1 Kustom = 1.801) ter
   assert.equal(ids.size, 1801, 'Semua ID template harus unik');
   assert.equal(names.size, 1801, 'Semua nama template harus unik');
   assert.equal(shapeSigs.size, 1800, 'Semua 1.800 template desain wajib memiliki bentuk bingkai (shapeSignature) 100% unik tanpa pengulangan');
+});
+
+test('Mode AI Paste-to-Mail-Merge mem-parse daftar bernomor, TSV Excel, dan kalimat inline tanpa upload file', () => {
+  // 1. Daftar bernomor ala WhatsApp + instruksi desain sekaligus
+  const waPaste = `Buatkan sertifikat lomba tahfidz tema hijau emas dari 0 untuk peserta berikut:
+1. Ahmad Fauzi Ramadhan - Juara 1 - XI TKJ 1
+2. Siti Aisyah Putri (Juara 2)
+3. Budi Santoso | Juara 3 | X RPL 2 | 421.4/003/SERT/2026`;
+  const r1 = parsePastedParticipantsText(waPaste);
+  assert.equal(r1.detected, true);
+  assert.equal(r1.count, 3);
+  assert.equal(r1.rows[0].Nama, 'Ahmad Fauzi Ramadhan');
+  assert.equal(r1.rows[0].Predikat, 'Juara 1');
+  assert.equal(r1.rows[0]['Kelas / Asal'], 'XI TKJ 1');
+  assert.equal(r1.rows[1].Nama, 'Siti Aisyah Putri');
+  assert.equal(r1.rows[1].Predikat, 'Juara 2');
+  assert.equal(r1.rows[2]['Nomor Sertifikat'], '421.4/003/SERT/2026');
+  assert.match(r1.promptWithoutList, /tahfidz/i);
+
+  // 2. Copy-paste langsung dari Excel / Google Sheets (Tab-separated dengan header)
+  const tsvPaste = `Nama\tPredikat\tKelas\nDewi Lestari\tPeserta Terbaik\tXII AKL 1\nHendra Wijaya\tPeserta Aktif\tXI TKJ 2`;
+  const r2 = parsePastedParticipantsText(tsvPaste);
+  assert.equal(r2.detected, true);
+  assert.equal(r2.count, 2);
+  assert.equal(r2.mapping.nameCol, 'Nama');
+  assert.equal(r2.mapping.roleCol, 'Predikat');
+  assert.equal(r2.mapping.extraCol, 'Kelas');
+  assert.equal(r2.rows[1].Nama, 'Hendra Wijaya');
+
+  // 3. Kalimat inline dalam satu baris
+  const inlinePaste = 'Buatkan massal untuk Rina Putri (Juara 1), Dimas Pratama (Juara 2), dan Fajar Nugroho (Juara 3)';
+  const r3 = parsePastedParticipantsText(inlinePaste);
+  assert.equal(r3.detected, true);
+  assert.equal(r3.count, 3);
+  assert.equal(r3.rows[0].Nama, 'Rina Putri');
+  assert.equal(r3.rows[2].Nama, 'Fajar Nugroho');
+  assert.equal(r3.rows[2].Predikat, 'Juara 3');
+});
+
+test('Mode AI Copilot membuat sertifikat dari 0 dan melakukan edit bahasa santai + transkrip halaman belakang secara atomik', () => {
+  const baseCfg = createDefaultCertificateConfig();
+
+  // 1. Buat dari 0 + paste peserta sekaligus
+  const scratchPrompt = `Buat dari 0 sertifikat lomba tahfidz nuansa hijau emas hangat portrait dengan gambar masjid dan piala untuk:
+1. Ahmad Fauzi - Juara 1
+2. Siti Aisyah - Juara 2`;
+  const plan1 = planCertificateAiHeuristic(scratchPrompt, { config: baseCfg, selectedIds: [] });
+  assert.equal(plan1.mode, 'mixed');
+  assert.ok(plan1.scratchRecipe);
+  assert.equal(plan1.scratchRecipe.orientation, 'portrait');
+  assert.ok(plan1.batchData?.detected && plan1.batchData.count === 2);
+
+  const applied1 = applyCertificateAiPlan(baseCfg, plan1);
+  assert.equal(applied1.nextConfig.orientation, 'portrait');
+  assert.equal(applied1.nextConfig.recipientName, 'Ahmad Fauzi');
+  assert.equal(applied1.nextConfig.roleBadge, 'Juara 1');
+  assert.ok(applied1.nextConfig.customImages.length >= 1, 'Harus otomatis memasang aset SVG masjid/piala');
+
+  // 2. Edit bahasa awam (geser naik, perbesar, efek emas, aktifkan transkrip belakang)
+  const prevY = applied1.nextConfig.elements.recipientName.yPct;
+  const prevSize = applied1.nextConfig.elements.recipientName.fontSize;
+  const editPrompt = 'Geser namanya naik dikit, gedein hurufnya, kasih efek emas, dan aktifkan halaman belakang materi Tajwid 8 JP nilai 95, Tahfidz 12 JP nilai 92';
+  const plan2 = planCertificateAiHeuristic(editPrompt, { config: applied1.nextConfig, selectedIds: ['recipientName'] });
+  assert.equal(plan2.mode, 'edit');
+  const applied2 = applyCertificateAiPlan(applied1.nextConfig, plan2);
+  assert.ok(applied2.nextConfig.elements.recipientName.yPct < prevY, 'Posisi Y nama harus bergeser ke atas');
+  assert.ok(applied2.nextConfig.elements.recipientName.fontSize > prevSize, 'Ukuran font nama harus membesar');
+  assert.equal(applied2.nextConfig.elements.recipientName.textEffect, 'gold-foil');
+  assert.equal(applied2.nextConfig.backPage.enabled, true);
+  assert.equal(applied2.nextConfig.backPage.rows.length, 2);
+  assert.equal(applied2.nextConfig.backPage.rows[0].materi, 'Tajwid');
+
+  // 3. Pencarian aset dengan sinonim awam
+  const trophyHits = findMatchingAssetsForText('tambahin gambar piala emas dan pita', 2);
+  assert.ok(trophyHits.length >= 2);
 });
