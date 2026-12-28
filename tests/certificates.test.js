@@ -45,9 +45,19 @@ import { buildSampleXlsxBytes } from '../js/letters/mailMerge.js';
 import { getJSZip } from '../js/utils/zip.js';
 import {
   applyCertificateAiPlan,
+  auditAndFixCertificateLayout,
+  buildRankMedalSvgDataUrl,
+  describeCanvasScene,
+  detectSurgicalPromptScope,
+  sanitizeSurgicalEditPlan,
+  extractStructuredBriefSpecs,
+  findBestTemplatesForPrompt,
   findMatchingAssetsForText,
+  inspectRenderedHitBoxes,
   parsePastedParticipantsText,
-  planCertificateAiHeuristic
+  planCertificateAiHeuristic,
+  sanitizeAndEncodeAiSvg,
+  synthesizeBespokeSvgArt
 } from '../js/letters/certAiCopilot.js';
 import { getDefaultSchoolProfileForUnit } from '../js/letters/schoolProfile.js';
 import { handleVerifyRequest } from '../netlify/functions/verify-letter.mjs';
@@ -531,4 +541,395 @@ test('Mode AI Copilot membuat sertifikat dari 0 dan melakukan edit bahasa santai
   // 3. Pencarian aset dengan sinonim awam
   const trophyHits = findMatchingAssetsForText('tambahin gambar piala emas dan pita', 2);
   assert.ok(trophyHits.length >= 2);
+});
+
+test('Mode AI Benchmark: Brief lengkap Peringkat Akademik SMK IT AL-HAWARI (Orange-Putih Geometris + 3 Kelas / 9 Siswa) & Auto-Template Terbaik', () => {
+  const benchmarkPrompt = `Buat desain dan sistem pembuatan **SERTIFIKAT PERINGKAT AKADEMIK SISWA** untuk sekolah **SMK IT AL-HAWARI**, mencakup 3 kelas:
+
+1. X DPIB
+2. X DKV
+3. X ATPH
+
+### 1. KONSEP DESAIN
+Buat sertifikat dengan gaya modern, elegan, minimalis, dan profesional.
+
+Tema warna:
+- Orange sebagai warna utama.
+- Putih sebagai warna dasar.
+- Abu-abu muda sebagai warna pendukung.
+- Sedikit aksen orange tua untuk memperkuat kesan premium.
+
+Karakter desain:
+- Bersih, tidak terlalu ramai.
+- Memiliki ornamen geometris tipis berwarna orange.
+- Tambahkan corak transparan yang artistik di bagian tengah sertifikat.
+- Gunakan garis tepi atau frame elegan.
+- Tambahkan elemen visual medali atau simbol penghargaan.
+- Tipografi tegas, formal, dan mudah dibaca.
+
+### 2. FORMAT SERTIFIKAT
+Ukuran kertas A4 Landscape.
+- Logo sekolah di bagian atas.
+- Nama sekolah: SMK IT AL-HAWARI.
+- Judul utama: SERTIFIKAT PENGHARGAAN.
+- Subjudul: PERINGKAT PRESTASI AKADEMIK.
+- Peringkat yang diperoleh dengan angka besar dan menonjol.
+- Tahun pelajaran 2026/2027.
+
+### 3. CONTOH DATA SISWA
+**KELAS X DPIB**
+- Peringkat 1: Ahmad Rizky Pratama
+- Peringkat 2: Siti Nur Aisyah
+- Peringkat 3: Muhammad Fajar Ramadhan
+
+**KELAS X DKV**
+- Peringkat 1: Nabila Putri Amelia
+- Peringkat 2: Dimas Aditya Saputra
+- Peringkat 3: Zahra Aulia Rahman
+
+**KELAS X ATPH**
+- Peringkat 1: Rafi Alfarizi
+- Peringkat 2: Intan Permatasari
+- Peringkat 3: Bagas Setiawan
+
+### 4. KALIMAT PENGHARGAAN
+"Atas prestasi dan pencapaian akademik yang telah diraih sebagai bentuk apresiasi atas semangat belajar, kedisiplinan, serta dedikasi dalam menuntut ilmu."`;
+
+  // 1. Cek ekstraksi spesifikasi brief
+  const specs = extractStructuredBriefSpecs(benchmarkPrompt);
+  assert.equal(specs.schoolName, 'SMK IT AL-HAWARI');
+  assert.equal(specs.explicitTitle, 'SERTIFIKAT PENGHARGAAN');
+  assert.equal(specs.explicitSubtitle, 'PERINGKAT PRESTASI AKADEMIK');
+  assert.equal(specs.academicYear, 'Tahun Pelajaran 2026/2027');
+  assert.equal(specs.primaryColor?.hex, '#ea580c');
+  assert.equal(specs.baseColor?.hex, '#ffffff');
+  assert.equal(specs.darkAccentColor?.hex, '#9a3412');
+  assert.match(specs.explicitBody, /semangat belajar, kedisiplinan, serta dedikasi/);
+
+  // 2. Cek parsing tepat 9 siswa terkelompok per kelas (X DPIB, X DKV, X ATPH)
+  const parsedBatch = parsePastedParticipantsText(benchmarkPrompt);
+  assert.equal(parsedBatch.detected, true);
+  assert.equal(parsedBatch.count, 9, `Harus tepat 9 siswa, ditemukan ${parsedBatch.count}`);
+  assert.equal(parsedBatch.rows[0].Nama, 'Ahmad Rizky Pratama');
+  assert.equal(parsedBatch.rows[0].Predikat, 'PERINGKAT 1');
+  assert.equal(parsedBatch.rows[0]['Kelas / Asal'], 'Kelas X DPIB');
+  assert.equal(parsedBatch.rows[3].Nama, 'Nabila Putri Amelia');
+  assert.equal(parsedBatch.rows[3]['Kelas / Asal'], 'Kelas X DKV');
+  assert.equal(parsedBatch.rows[8].Nama, 'Bagas Setiawan');
+  assert.equal(parsedBatch.rows[8]['Kelas / Asal'], 'Kelas X ATPH');
+
+  // 3. Cek komposisi desain & Mail Merge utuh pada kanvas
+  const baseCfg = createDefaultCertificateConfig();
+  const plan = planCertificateAiHeuristic(benchmarkPrompt, { config: baseCfg, selectedIds: [] });
+  assert.equal(plan.mode, 'mixed');
+  assert.equal(plan.batchData.count, 9);
+  const applied = applyCertificateAiPlan(baseCfg, plan);
+  assert.equal(applied.nextConfig.paperSize, 'A4');
+  assert.equal(applied.nextConfig.orientation, 'landscape');
+  assert.equal(applied.nextConfig.schoolNameText, 'SMK IT AL-HAWARI');
+  assert.equal(applied.nextConfig.title, 'SERTIFIKAT PENGHARGAAN');
+  assert.equal(applied.nextConfig.subtitle, 'PERINGKAT PRESTASI AKADEMIK');
+  assert.equal(applied.nextConfig.accentColor, '#ea580c');
+  assert.equal(applied.nextConfig.bgColor1, '#ffffff');
+  assert.equal(applied.nextConfig.bgPattern, 'honeycomb-hex');
+  assert.equal(applied.nextConfig.bgPatternColor, '#ea580c');
+  assert.equal(applied.nextConfig.frameStyle, 'modern-minimal');
+  assert.match(applied.nextConfig.bodyText, /semangat belajar, kedisiplinan, serta dedikasi/);
+  assert.ok(applied.nextConfig.customShapes.length >= 1, 'Harus menyusun elemen aksen vektor bersih');
+  assert.ok(applied.nextConfig.customImages.length >= 3, 'Harus mensintesis grafis SVG kustom (watermark tengah, sudut geometris, medali serasi oranye)');
+  assert.ok(applied.nextConfig.customImages.some(im => im.behindText === true && im.src.startsWith('data:image/svg+xml')), 'Watermark & sudut SVG AI harus di belakang teks (behindText: true)');
+  assert.ok(applied.nextConfig.customTexts.some(ct => /\{\{\s*kelas\s*\}\}/.test(ct.text)), 'Harus menempatkan blok dinamis {{kelas}} bebas untuk Mail Merge');
+  assert.ok(applied.presetName, 'AI harus menamai preset kustom ciptaannya sendiri');
+  // Anti tabrak warna: tidak boleh ada aset navy/biru/hijau pada tema oranye-putih
+  for (const img of applied.nextConfig.customImages) {
+    assert.doesNotMatch(`${img.label} ${img.src}`, /navy|blue|biru|green|hijau|emerald/i, 'Aset harus harmonis dengan tema oranye-putih');
+  }
+  assert.equal(applied.nextConfig.elements.logoLeft.xPct, 50, 'Logo sekolah di posisi atas tengah sesuai brief');
+  // Anti label undefined
+  for (const note of applied.changesSummary) {
+    assert.doesNotMatch(note, /undefined/i);
+  }
+  // Verifikasi ketat: urutan vertikal strictly increasing (nol tumpang tindih dari logo sampai NIP!)
+  const el = applied.nextConfig.elements;
+  const givenTo = applied.nextConfig.customTexts.find(ct => /diberikan/i.test(ct.text));
+  assert.ok(givenTo, 'Harus ada teks pengantar "Diberikan dengan hormat kepada:" di atas nama siswa');
+  const yOrder = [
+    el.logoLeft.yPct,
+    el.headerFoundation.yPct,
+    el.headerSchool.yPct,
+    el.headerAddress.yPct,
+    el.title.yPct,
+    el.subtitle.yPct,
+    el.nomor.yPct,
+    givenTo.yPct,
+    el.recipientName.yPct,
+    el.preRole.yPct,
+    el.roleBadge.yPct,
+    el.bodyText.yPct,
+    el.sigDate.yPct,
+    el.sigTitle.yPct,
+    el.sigName.yPct,
+    el.sigNip.yPct
+  ];
+  for (let i = 1; i < yOrder.length; i += 1) {
+    assert.ok(yOrder[i] > yOrder[i - 1], `Elemen urutan ${i} (${yOrder[i]}%) harus di bawah elemen sebelumnya (${yOrder[i - 1]}%) tanpa tumpang tindih`);
+  }
+  assert.ok(el.sigNip.yPct <= 90.5, 'Area tanda tangan wajib berada di dalam area aman bingkai bawah');
+  assert.ok(applied.recommendedTemplates.length === 3, 'Harus menyertakan 3 rekomendasi template terbaik');
+
+  // Uji Collision Solver: paksa judul menimpa nama sekolah -> harus diperbaiki otomatis
+  const brokenCfg = JSON.parse(JSON.stringify(applied.nextConfig));
+  brokenCfg.elements.title.yPct = brokenCfg.elements.headerSchool.yPct;
+  const fixRes = auditAndFixCertificateLayout(brokenCfg);
+  assert.ok(fixRes.fixedCollisions >= 1, 'Collision solver harus mendeteksi & memperbaiki tabrakan');
+  assert.ok(brokenCfg.elements.title.yPct > brokenCfg.elements.headerSchool.yPct + 2, 'Judul tidak boleh menimpa nama sekolah');
+
+  // 4. Cek pembuatan 9 sertifikat individual siap cetak PDF
+  const batchItems = buildCertificateBatchItems(applied.nextConfig, plan.batchData.rows, plan.batchData.mapping);
+  assert.equal(batchItems.length, 9);
+  assert.equal(batchItems[0].recipientName, 'Ahmad Rizky Pratama');
+  assert.match(batchItems[0].extraInfo, /Kelas X DPIB/);
+  assert.match(batchItems[0].extraInfo, /2026\/2027/);
+  assert.equal(batchItems[8].recipientName, 'Bagas Setiawan');
+  assert.match(batchItems[8].extraInfo, /Kelas X ATPH/);
+
+  // 5. Cek perintah "pake template yang paling bagus" mencari dari 1.801 katalog
+  const bestTpls = findBestTemplatesForPrompt('Pake template yang paling bagus untuk sertifikat tahfidz hijau emas mewah', 3);
+  assert.equal(bestTpls.length, 3);
+  assert.equal(bestTpls[0].category, 'Keagamaan');
+  const tplPlan = planCertificateAiHeuristic('Pake template yang paling bagus untuk sertifikat tahfidz hijau emas mewah', { config: baseCfg });
+  assert.equal(tplPlan.scratchRecipe.useMatchedTemplateDesign, true);
+  assert.equal(tplPlan.recommendedTemplates.length, 3);
+
+  // 6. Cek Sanitasi SVG AI, Sintesis SVG Kustom, Editorial Asimetris Bebas, & Pixel HitBox Inspector
+  const dirtySvg = `<svg viewBox="0 0 100 100" onclick="alert(1)"><script>alert(1)</script><circle cx="50" cy="50" r="40" fill="#ea580c"/></svg>`;
+  const cleanDataUrl = sanitizeAndEncodeAiSvg(dirtySvg);
+  assert.ok(cleanDataUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
+  assert.doesNotMatch(decodeURIComponent(cleanDataUrl), /<script|onclick=/i);
+
+  const bespoke = synthesizeBespokeSvgArt({ primaryColor: '#ea580c', darkAccent: '#9a3412' });
+  assert.equal(bespoke.length, 4, 'Harus mensintesis watermark tengah + 2 sudut geometris + medali serasi oranye');
+  assert.equal(bespoke[0].behindText, true);
+
+  const asymPlan = planCertificateAiHeuristic('Buat desain bebas editorial asimetris rata kiri tanpa yayasan tanpa nomor tema toska untuk Sertifikat Bootcamp UI/UX', { config: baseCfg });
+  const asymApplied = applyCertificateAiPlan(baseCfg, asymPlan);
+  assert.equal(asymApplied.nextConfig.elements.headerFoundation.visible, false, 'AI bebas menyembunyikan Yayasan bila diminta');
+  assert.equal(asymApplied.nextConfig.elements.nomor.visible, false, 'AI bebas menyembunyikan Nomor bila diminta');
+  assert.equal(asymApplied.nextConfig.elements.title.align, 'left', 'AI bebas merancang layout rata kiri asimetris');
+
+  const hitAudit = inspectRenderedHitBoxes([
+    { id: 'headerSchool', x: 500, y: 200, w: 600, h: 40 },
+    { id: 'title', x: 450, y: 215, w: 700, h: 60 }
+  ], 1754, 1240, applied.nextConfig);
+  assert.equal(hitAudit.collisions.length, 1, 'Pixel HitBox Inspector harus mendeteksi tabrakan nyata');
+  const sceneDesc = describeCanvasScene(applied.nextConfig, []);
+  assert.ok(sceneDesc.visibleElements.length >= 8);
+});
+
+test('Mode AI Regresi Ketat: Brief Marun-Oranye-Putih Premium Award + Gold Metallic + 9 Siswa Tanpa Bocor Teks Perintah', () => {
+  const maroonBrief = `Lakukan desain ulang sertifikat penghargaan peringkat akademik siswa SMK IT AL-HAWARI dengan konsep PREMIUM SCHOOL AWARD CERTIFICATE.
+
+Desain harus memiliki karakter elegan, megah, formal, dan berkelas seperti sertifikat penghargaan institusi pendidikan profesional.
+
+### 1. KONSEP WARNA UTAMA
+Gunakan hanya tiga warna utama untuk keseluruhan template:
+- MERAH MARUN: sebagai warna dasar ornamen, aksen sudut, dan elemen dekoratif.
+- ORANYE: sebagai warna transisi, garis pemisah, serta aksen geometris.
+- PUTIH: sebagai warna dasar utama bidang sertifikat.
+
+### 2. DESAIN BACKGROUND
+Detail background:
+- Dasar putih bersih dengan tekstur kertas premium yang sangat halus.
+- Tambahkan ornamen watermark geometris transparan pada bagian tengah.
+
+### 3. BINGKAI SERTIFIKAT
+Ketentuan bingkai:
+- Gunakan kombinasi merah marun, oranye, dan putih.
+- Buat bingkai berlapis (double atau triple border).
+- Berikan detail garis lengkung dan aksen dekoratif di sisi kiri dan kanan.
+
+### 4. TIPOGRAFI DAN NAMA JUARA
+Terapkan:
+- Nama siswa menggunakan efek GOLD METALLIC.
+- Gunakan tipografi serif elegan atau font premium yang mudah dibaca.
+
+Judul:
+SERTIFIKAT PENGHARGAAN
+
+Subjudul:
+PRESTASI PERINGKAT AKADEMIK SISWA
+
+### 5. DESAIN PERINGKAT
+- PERINGKAT 1: simbol medali emas.
+- PERINGKAT 2: simbol medali perak.
+- PERINGKAT 3: simbol medali perunggu.
+
+### 6. FORMAT SERTIFIKAT
+- Ukuran A4 Landscape.
+- Logo sekolah di bagian atas.
+- Nama sekolah: SMK IT AL-HAWARI.
+- Tahun pelajaran 2026/2027.
+
+### 7. DATA CONTOH SISWA
+
+Kelas X DPIB:
+1. Ahmad Rizky Pratama
+2. Siti Nur Aisyah
+3. Muhammad Fajar Ramadhan
+
+Kelas X DKV:
+1. Nabila Putri Amelia
+2. Dimas Aditya Saputra
+3. Zahra Aulia Rahman
+
+Kelas X ATPH:
+1. Rafi Alfarizi
+2. Intan Permatasari
+3. Bagas Setiawan
+
+Setiap nama sesuai dengan urutan peringkat 1, 2, dan 3 pada masing-masing kelas.
+
+### 8. KETENTUAN HASIL AKHIR
+- Buat 9 sertifikat individual.
+
+PRIORITAS UTAMA:
+Bingkai merah-oranye-putih yang mewah, background artistik transparan, dan nama juara dengan efek emas metallic yang menonjol.`;
+
+  // 1. Parser wajib HANYA menangkap 9 siswa nyata (NOL teks instruksi seperti "Desain harus memiliki...")
+  const parsed = parsePastedParticipantsText(maroonBrief);
+  assert.equal(parsed.detected, true);
+  assert.equal(parsed.count, 9, `Harus tepat 9 siswa, bukan ${parsed.count}`);
+  assert.equal(parsed.rows[0].Nama, 'Ahmad Rizky Pratama');
+  assert.equal(parsed.rows[0].Predikat, 'PERINGKAT 1');
+  assert.equal(parsed.rows[0]['Kelas / Asal'], 'Kelas X DPIB');
+  assert.equal(parsed.rows[1].Predikat, 'PERINGKAT 2');
+  assert.equal(parsed.rows[2].Predikat, 'PERINGKAT 3');
+  assert.equal(parsed.rows[8].Nama, 'Bagas Setiawan');
+  assert.equal(parsed.rows[8]['Kelas / Asal'], 'Kelas X ATPH');
+  for (const r of parsed.rows) {
+    assert.doesNotMatch(r.Nama, /desain|background|bingkai|prioritas|terapkan|ketentuan/i);
+  }
+
+  // 2. Ekstraksi judul/subjudul multiline & 3 warna & Gold Metallic
+  const specs = extractStructuredBriefSpecs(maroonBrief);
+  assert.equal(specs.explicitTitle, 'SERTIFIKAT PENGHARGAAN');
+  assert.equal(specs.explicitSubtitle, 'PRESTASI PERINGKAT AKADEMIK SISWA');
+  assert.equal(specs.primaryColor?.hex, '#881337');
+  assert.equal(specs.secondaryAccentColor?.hex, '#ea580c');
+  assert.equal(specs.baseColor?.hex, '#ffffff');
+  assert.equal(specs.wantsGoldMetallicName, true);
+  assert.equal(specs.wantsDynamicRankMedal, true);
+
+  // 3. Terapkan rencana (bahkan bila config sebelumnya sempat berisi halusinasi Sukabumi/Ahmad Zaelani!)
+  const dirtyPrevCfg = { ...createDefaultCertificateConfig(), signerName: 'Ustadz H. Ahmad Zaelani', eventDatePlace: 'Sukabumi, 15 Juni 2027' };
+  const realSchool = { schoolName: 'SMK IT Al-Hawari', city: 'Garut', principalName: 'Dian Nurhamdani, S.Pd.', principalTitle: 'Kepala Sekolah', principalNip: '-' };
+  const plan = planCertificateAiHeuristic(maroonBrief, { config: dirtyPrevCfg, schoolProfile: realSchool });
+  const applied = applyCertificateAiPlan(dirtyPrevCfg, plan, realSchool);
+
+  assert.equal(applied.nextConfig.accentColor, '#881337');
+  assert.equal(applied.nextConfig.secondaryColor, '#ea580c');
+  assert.equal(applied.nextConfig.bgColor1, '#ffffff');
+  assert.equal(applied.nextConfig.frameStyle, 'double-3d');
+  assert.equal(applied.nextConfig.elements.recipientName.textEffect, 'gold-foil');
+  assert.match(applied.nextConfig.elements.recipientName.fontFamily, /Playfair Display/);
+  assert.equal(applied.nextConfig.signerName, 'Dian Nurhamdani, S.Pd.', 'Harus memulihkan nama kepala sekolah asli dari profil');
+  assert.match(applied.nextConfig.eventDatePlace, /Garut/, 'Harus memakai kota asli sekolah, bukan halusinasi');
+  assert.doesNotMatch(applied.nextConfig.bodyText, /desain harus|detail background|ketentuan bingkai|prioritas utama/i);
+  assert.ok(applied.nextConfig.customImages.some(im => im.rankDynamicMedal === true), 'Harus memasang medali dinamis Emas/Perak/Perunggu');
+
+  // 4. Medali SVG dinamis Emas/Perak/Perunggu menghasilkan 3 SVG valid berbeda
+  const m1 = buildRankMedalSvgDataUrl({ tier: 'gold', rankNumber: '1' });
+  const m2 = buildRankMedalSvgDataUrl({ tier: 'silver', rankNumber: '2' });
+  const m3 = buildRankMedalSvgDataUrl({ tier: 'bronze', rankNumber: '3' });
+  assert.notEqual(m1, m2);
+  assert.notEqual(m2, m3);
+});
+
+test('Surgical Focus Mode: AI hanya mengubah bagian yang diminta & Chat AI tidak menampilkan daftar template', () => {
+  const baseCfg = createDefaultCertificateConfig();
+  baseCfg.accentColor = '#881337';
+  baseCfg.secondaryColor = '#ea580c';
+  baseCfg.bgColor1 = '#fffdf7';
+  baseCfg.frameStyle = 'double-3d';
+  baseCfg.title = 'SERTIFIKAT PENGHARGAAN';
+  baseCfg.recipientName = 'Ahmad Rizky Pratama';
+  const origNameY = baseCfg.elements.recipientName.yPct;
+  const origTitleFont = baseCfg.elements.title.fontSize;
+
+  // 1. Simulasikan respons LLM yang terlalu melebar saat pengguna HANYA minta ubah ukuran font nama
+  const prompt = 'ubah ukuran font nama penerima jadi 72';
+  const scope = detectSurgicalPromptScope(prompt, []);
+  assert.equal(scope.asksSize, true);
+  assert.equal(scope.asksBg, false);
+  assert.equal(scope.asksFrame, false);
+  assert.equal(scope.asksMove, false);
+  assert.equal(scope.asksStyleOnly, true);
+
+  const overEagerLlmPlan = {
+    mode: 'scratch',
+    source: 'llm',
+    presetName: 'Preset Nyasar',
+    scratchRecipe: { baseTemplateId: 'tpl-classic-gold' },
+    recommendedTemplates: [{ id: 'tpl-1', name: 'Template Nyasar', category: 'Pendidikan' }],
+    configPatch: {
+      bgColor1: '#000000',
+      frameStyle: 'batik-border',
+      accentColor: '#123456',
+      title: 'JUDUL NYASAR',
+      recipientName: 'NAMA NYASAR'
+    },
+    elementOps: [
+      { id: 'recipientName', fontSize: 72, yPct: 33, color: '#00ff00', fontFamily: "'Montserrat', sans-serif" },
+      { id: 'title', fontSize: 99, color: '#ff0000' }
+    ],
+    customShapeAdds: [{ kind: 'rect', xPct: 50, yPct: 50, wPx: 100, hPx: 20 }],
+    customSvgAdds: [{ label: 'Nyasar', src: 'data:image/svg+xml;utf8,<svg/>' }],
+    assetAdds: [{ assetId: 'gold-ribbon', slot: 'ribbon' }],
+    customTextAdds: [{ text: 'Teks Nyasar', xPct: 50, yPct: 80 }]
+  };
+
+  const cleanPlan = sanitizeSurgicalEditPlan(prompt, overEagerLlmPlan, { selectedIds: [], allowScratch: false });
+  assert.equal(cleanPlan.mode, 'edit', 'Edit fokus tidak boleh dinaikkan ke scratch');
+  assert.equal(cleanPlan.scratchRecipe, null);
+  assert.equal(cleanPlan.needsVisualReview, false, 'Edit fokus tidak boleh memicu Pass-2 Vision overwrite');
+  assert.equal(cleanPlan.recommendedTemplates.length, 0);
+  assert.equal(cleanPlan.configPatch, null, 'Background, frame, warna tema & judul harus diblokir');
+  assert.equal(cleanPlan.elementOps.length, 1, 'Hanya recipientName yang boleh disentuh');
+  assert.deepEqual(cleanPlan.elementOps[0], { id: 'recipientName', fontSize: 72 }, 'Hanya fontSize yang boleh diubah (posisi/warna/font tidak boleh ikut berubah)');
+  assert.equal(cleanPlan.customShapeAdds.length, 0);
+  assert.equal(cleanPlan.customSvgAdds.length, 0);
+  assert.equal(cleanPlan.assetAdds.length, 0);
+  assert.equal(cleanPlan.customTextAdds.length, 0);
+
+  const applied = applyCertificateAiPlan(baseCfg, cleanPlan);
+  assert.equal(applied.nextConfig.elements.recipientName.fontSize, 72);
+  assert.equal(applied.nextConfig.elements.recipientName.yPct, origNameY, 'Posisi Y nama harus tetap sama');
+  assert.equal(applied.nextConfig.elements.title.fontSize, origTitleFont, 'Ukuran judul tidak boleh berubah');
+  assert.equal(applied.nextConfig.title, 'SERTIFIKAT PENGHARGAAN', 'Teks judul tidak boleh berubah');
+  assert.equal(applied.nextConfig.bgColor1, '#fffdf7', 'Background tidak boleh berubah');
+  assert.equal(applied.nextConfig.frameStyle, 'double-3d', 'Bingkai tidak boleh berubah');
+  assert.equal(applied.nextConfig.accentColor, '#881337', 'Warna aksen tidak boleh berubah');
+
+  // 2. Uji parser lokal untuk perintah ukuran font langsung
+  const localSizePlan = planCertificateAiHeuristic('ubah ukuran font nama penerima jadi 72', { config: baseCfg, selectedIds: [] });
+  assert.equal(localSizePlan.mode, 'edit');
+  assert.equal(localSizePlan.needsVisualReview, false);
+  assert.equal(localSizePlan.elementOps[0]?.id, 'recipientName');
+  assert.equal(localSizePlan.elementOps[0]?.fontSize, 72);
+
+  // 3. Uji perintah ubah teks fokus: hanya mengubah teks judul tanpa mengubah desain lainnya
+  const textPrompt = 'ubah judul jadi PIAGAM PRESTASI AKADEMIK';
+  const textPlan = sanitizeSurgicalEditPlan(textPrompt, {
+    mode: 'edit',
+    configPatch: { title: 'PIAGAM PRESTASI AKADEMIK', bgColor1: '#111111', frameStyle: 'none' },
+    elementOps: [{ id: 'title', yPct: 10, fontSize: 80 }]
+  }, { selectedIds: [], allowScratch: false });
+  assert.deepEqual(textPlan.configPatch, { title: 'PIAGAM PRESTASI AKADEMIK' });
+  assert.equal(textPlan.elementOps.length, 0);
+
+  // 4. Pastikan panel Chat AI tidak lagi merender strip "Pilihan Template Terbaik"
+  const viewSrc = fs.readFileSync(path.resolve(process.cwd(), 'js/ui/certificatesView.js'), 'utf8');
+  assert.equal(viewSrc.includes('Pilihan Template Terbaik (1.801 Katalog)'), false, 'Daftar template tidak boleh tampil di bubble chat AI');
+  assert.equal(viewSrc.includes('cpro-ai-tpl-strip'), false, 'Markup cpro-ai-tpl-strip harus dihapus dari chat AI');
+  assert.equal(viewSrc.includes('if (didMutateDesign && plan.needsVisualReview)'), true, 'Pass-2 visual review wajib digerbang oleh plan.needsVisualReview');
 });

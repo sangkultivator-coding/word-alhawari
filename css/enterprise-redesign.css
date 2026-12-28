@@ -11522,6 +11522,34 @@ textarea:focus-visible {
   background: #EEF2FF;
 }
 
+.cpro-ai-score-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: #B45309;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+.cpro-ai-critique-note {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #F8FAFC;
+  border-left: 2.5px solid #3B5BFF;
+  font-size: 11px;
+  color: #475569;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.4;
+}
+
+.cpro-ai-save-preset-row {
+  margin-top: 7px;
+}
+
 .cpro-ai-undo-btn {
   display: inline-flex;
   align-items: center;
@@ -11562,6 +11590,277 @@ textarea:focus-visible {
   border: 1px solid #CCFBF1;
   padding: 2px 7px;
   border-radius: 999px;
+}
+
+.cpro-ai-tpl-strip {
+  margin-top: 8px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.cpro-ai-tpl-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 5px;
+}
+
+.cpro-ai-tpl-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cpro-ai-tpl-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #1E293B;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cpro-ai-tpl-chip small {
+  font-size: 10px;
+  font-weight: 500;
+  color: #64748B;
+  flex-shrink: 0;
+}
+
+.cpro-ai-tpl-chip:hover {
+  border-color: #93C5FD;
+  background: #EFF6FF;
+  color: #1D4ED8;
+}
+
+.cpro-ai-tpl-chip.is-active {
+  border-color: #3B5BFF;
+  background: #EEF2FF;
+  color: #1D4ED8;
+}
+
+/* ==========================================================================
+   MULTI-PAGE MAIL MERGE GRID VIEW (SEMUA HALAMAN SERTIFIKAT ALA CANVA)
+   ========================================================================== */
+
+.cpro-ed-center {
+  position: relative;
+}
+
+.cpro-dock-chip.is-accent {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+  font-weight: 700;
+}
+
+.cpro-dock-chip.is-accent:hover {
+  background: #DBEAFE;
+}
+
+.cpro-pages-grid-overlay {
+  position: absolute;
+  top: 46px;
+  left: 0;
+  right: 0;
+  bottom: 48px;
+  z-index: 28;
+  background: #F1F5F9;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid #E2E8F0;
+}
+
+.cpro-pages-grid-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: #FFFFFF;
+  border-bottom: 1px solid #E2E8F0;
+  flex-shrink: 0;
+}
+
+.cpro-pages-grid-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cpro-pages-grid-title strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #0F172A;
+}
+
+.cpro-pages-grid-title small {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.cpro-pages-grid-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cpro-pages-search {
+  width: 195px;
+  height: 29px;
+  font-size: 11.5px;
+  padding: 0 9px;
+}
+
+.cpro-pages-grid-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+}
+
+.cpro-pages-empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: #64748B;
+  font-size: 13px;
+  background: #FFFFFF;
+  border: 1px dashed #CBD5E1;
+  border-radius: 12px;
+}
+
+.cpro-pages-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+}
+
+.cpro-page-card {
+  background: #FFFFFF;
+  border: 1.5px solid #E2E8F0;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+
+.cpro-page-card:hover {
+  border-color: #93C5FD;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
+}
+
+.cpro-page-card.is-current {
+  border-color: #2563EB;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.cpro-page-thumb-wrap {
+  position: relative;
+  background: #E2E8F0;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  aspect-ratio: 1.414 / 1;
+  overflow: hidden;
+}
+
+.cpro-page-thumb-cv {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  background: #FFFFFF;
+}
+
+.cpro-page-num-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  background: rgba(15, 23, 42, 0.82);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.cpro-page-card-meta {
+  padding: 9px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cpro-page-card-meta strong {
+  font-size: 12.5px;
+  color: #0F172A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cpro-page-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cpro-page-role-pill {
+  font-size: 10px;
+  font-weight: 700;
+  color: #C2410C;
+  background: #FFF7ED;
+  border: 1px solid #FDBA74;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.cpro-page-extra-txt {
+  font-size: 10.5px;
+  color: #64748B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.cpro-page-card-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.cpro-page-card-acts .btn-primary {
+  flex: 1;
+  justify-content: center;
 }
 
 .cpro-ai-batch-card {

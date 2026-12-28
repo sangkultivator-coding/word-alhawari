@@ -112,6 +112,9 @@ import {
 import {
   AI_COPILOT_QUICK_PROMPTS,
   applyCertificateAiPlan,
+  auditAndFixCertificateLayout,
+  buildRankMedalSvgDataUrl,
+  runArtDirectorVisualReview,
   runCertificateAiCopilot
 } from '../letters/certAiCopilot.js';
 
@@ -4218,6 +4221,32 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     drawTemplateBackdrop(ctx, W, H, config);
   }
 
+  // Layer Belakang Teks (behindText: true — Watermark SVG kustom AI, sudut geometris, panel editorial)
+  const behindItems = [];
+  for (const sh of (Array.isArray(config.customShapes) ? config.customShapes : [])) {
+    if (sh && sh.visible !== false && sh.behindText) behindItems.push({ kind: 'shape', obj: sh });
+  }
+  for (const vp of (Array.isArray(config.customPaths) ? config.customPaths : [])) {
+    if (vp && vp.visible !== false && vp.behindText) behindItems.push({ kind: 'path', obj: vp });
+  }
+  for (const ci of (Array.isArray(config.customImages) ? config.customImages : [])) {
+    if (ci && ci.visible !== false && ci.src && ci.behindText) behindItems.push({ kind: 'image', obj: ci });
+  }
+  for (const entry of behindItems) {
+    if (entry.kind === 'shape') {
+      const box = drawShapeGeometry(ctx, entry.obj, W, H);
+      if (box) hitBoxes.push(box);
+    } else if (entry.kind === 'path') {
+      const box = drawVectorPathGeometry(ctx, entry.obj);
+      if (box) hitBoxes.push(box);
+    } else if (entry.kind === 'image') {
+      const cImg = await loadCanvasImage(entry.obj.src);
+      if (!cImg) continue;
+      const box = drawImageObjectOnCanvas(ctx, entry.obj, cImg, W, H);
+      if (box) hitBoxes.push(box);
+    }
+  }
+
   // Optional Alignment Grid Overlay (Editor only)
   if (options.interactive && options.showGrid) {
     ctx.save();
@@ -4286,7 +4315,10 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
       ctx.letterSpacing = `${Number(meta.letterSpacing)}px`;
     }
 
-    const safeWrapW = Math.max(260, W - Math.round(W * 0.16));
+    const wrapFactor = Number(meta.maxWidthPct) > 0
+      ? Math.max(0.35, Math.min(0.92, Number(meta.maxWidthPct) / 100))
+      : (elId === 'bodyText' ? 0.68 : 0.84);
+    const safeWrapW = Math.max(260, Math.round(W * wrapFactor));
     const lines = getWrappedLines(ctx, text, safeWrapW);
     const lineHeight = Math.round(fontSize * 1.28);
     const totalH = lines.length * lineHeight;
@@ -4387,33 +4419,44 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
       if (rMeta.visible !== false) {
         const rx = ((Number(rMeta.xPct) || 50) / 100) * W;
         const ry = ((Number(rMeta.yPct) || 66.2) / 100) * H;
-        const rSize = Number(rMeta.fontSize) || 26;
-        const basePillFont = Math.round(rSize * 0.65);
+        const rSize = Number(rMeta.fontSize) || 28;
+        const basePillFont = Math.round(rSize * 0.78);
         const pillFit = computeAutoFitFontSize({
           text: roleText,
           baseFontSize: basePillFont,
-          maxWidthPx: 620,
-          minFontSize: 13,
+          maxWidthPx: 680,
+          minFontSize: 15,
           minScale: 0.55,
           measureWidthFn: (sz) => {
             ctx.save();
-            ctx.font = `700 ${sz}px "Montserrat", sans-serif`;
+            ctx.font = `800 ${sz}px "Montserrat", sans-serif`;
             const w = ctx.measureText(roleText).width;
             ctx.restore();
             return w;
           }
         });
         ctx.save();
-        ctx.font = `700 ${pillFit.fontSize}px "Montserrat", sans-serif`;
-        const bw = Math.min(720, ctx.measureText(roleText).width + 72);
-        const bh = Math.round(rSize * 1.15) + 12;
+        ctx.font = `800 ${pillFit.fontSize}px "Montserrat", sans-serif`;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
+        const bw = Math.min(760, Math.max(260, ctx.measureText(roleText).width + 92));
+        const bh = Math.round(rSize * 1.24) + 18;
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 4;
         ctx.fillStyle = config.accentColor || tpl.accentColor;
         drawRoundedRect(ctx, rx - bw / 2, ry - bh / 2, bw, bh, bh / 2);
         ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.lineWidth = 2;
+        drawRoundedRect(ctx, rx - bw / 2 + 5, ry - bh / 2 + 5, bw - 10, bh - 10, (bh - 10) / 2);
+        ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(roleText, rx, ry);
+        ctx.fillText(roleText, rx, ry + 1);
         ctx.restore();
         hitBoxes.push({ id: 'roleBadge', x: rx - bw / 2 - 6, y: ry - bh / 2 - 6, w: bw + 12, h: bh + 12 });
       }
@@ -4422,8 +4465,11 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
     }
   }
 
+  const hasCustomClassField = (Array.isArray(config.customTexts) ? config.customTexts : []).some(
+    ct => ct && ct.visible !== false && /\{\{\s*(kelas|asal|keterangan)\s*\}\}/i.test(String(ct.text || ''))
+  );
   const extraLine = String(item?.extraInfo || '').trim();
-  const bodyDisplay = extraLine && !String(item?.bodyText || '').includes(extraLine)
+  const bodyDisplay = extraLine && !hasCustomClassField && !String(item?.bodyText || '').includes(extraLine)
     ? `${extraLine}\n${item?.bodyText ?? config.bodyText ?? ''}`
     : (item?.bodyText ?? config.bodyText ?? '');
   drawTextElement('bodyText', bodyDisplay);
@@ -4490,13 +4536,13 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
   // Layer-ordered Custom Objects (Shapes, Vector Paths, Images, Texts) — Bring Forward / Send Backward bekerja nyata!
   const customRenderList = [];
   for (const sh of (Array.isArray(config.customShapes) ? config.customShapes : [])) {
-    if (sh && sh.visible !== false) customRenderList.push({ kind: 'shape', obj: sh });
+    if (sh && sh.visible !== false && !sh.behindText) customRenderList.push({ kind: 'shape', obj: sh });
   }
   for (const vp of (Array.isArray(config.customPaths) ? config.customPaths : [])) {
-    if (vp && vp.visible !== false) customRenderList.push({ kind: 'path', obj: vp });
+    if (vp && vp.visible !== false && !vp.behindText) customRenderList.push({ kind: 'path', obj: vp });
   }
   for (const ci of (Array.isArray(config.customImages) ? config.customImages : [])) {
-    if (ci && ci.visible !== false && ci.src) customRenderList.push({ kind: 'image', obj: ci });
+    if (ci && ci.visible !== false && ci.src && !ci.behindText) customRenderList.push({ kind: 'image', obj: ci });
   }
   for (const ct of (Array.isArray(config.customTexts) ? config.customTexts : [])) {
     if (ct && ct.visible !== false && String(ct.text || '').trim()) customRenderList.push({ kind: 'text', obj: ct });
@@ -4504,6 +4550,19 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
   const layerOrder = ensureLayerOrder(config);
   const zRank = new Map(layerOrder.map((id, idx) => [id, idx]));
   customRenderList.sort((a, b) => (zRank.get(a.obj.id) ?? 999) - (zRank.get(b.obj.id) ?? 999));
+
+  const resolveCustomPlaceholderText = (rawText = '') => {
+    const rec = String(item?.recipientName || config.recipientName || '').trim();
+    const role = String(item?.roleBadge ?? config.roleBadge ?? '').trim();
+    const extra = String(item?.extraInfo || '').trim();
+    const num = String(item?.nomorSertifikat || config.nomorSertifikat || '').trim();
+    return String(rawText || '')
+      .replace(/\{\{\s*nama\s*\}\}/gi, rec)
+      .replace(/\{\{\s*(predikat|peringkat|peran)\s*\}\}/gi, role)
+      .replace(/\{\{\s*(kelas|asal|keterangan)\s*\}\}/gi, extra)
+      .replace(/\{\{\s*nomor\s*\}\}/gi, num)
+      .trim();
+  };
 
   for (const entry of customRenderList) {
     if (entry.kind === 'shape') {
@@ -4513,12 +4572,28 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
       const box = drawVectorPathGeometry(ctx, entry.obj);
       if (box) hitBoxes.push(box);
     } else if (entry.kind === 'image') {
-      const cImg = await loadCanvasImage(entry.obj.src);
+      let imgSrc = entry.obj.src;
+      if (entry.obj.rankDynamicMedal) {
+        const rTxt = String(item?.roleBadge ?? config.roleBadge ?? '').toUpperCase();
+        const isRank2 = /\b(2|II|KEDUA)\b/.test(rTxt);
+        const isRank3 = /\b(3|III|KETIGA)\b/.test(rTxt);
+        const tier = isRank2 ? 'silver' : (isRank3 ? 'bronze' : 'gold');
+        const num = isRank2 ? '2' : (isRank3 ? '3' : (/\b(1|I|PERTAMA)\b/.test(rTxt) ? '1' : ''));
+        imgSrc = buildRankMedalSvgDataUrl({
+          tier,
+          ribbonPrimary: entry.obj.medalRibbonPrimary || config.accentColor || '#881337',
+          ribbonSecondary: entry.obj.medalRibbonSecondary || config.secondaryColor || '#ea580c',
+          rankNumber: num
+        });
+      }
+      const cImg = await loadCanvasImage(imgSrc);
       if (!cImg) continue;
       const box = drawImageObjectOnCanvas(ctx, entry.obj, cImg, W, H);
       if (box) hitBoxes.push(box);
     } else if (entry.kind === 'text') {
       const ct = entry.obj;
+      const resolvedCtText = resolveCustomPlaceholderText(ct.text);
+      if (!resolvedCtText) continue;
       const cx = ((Number(ct.xPct) || 50) / 100) * W;
       const cy = ((Number(ct.yPct) || 50) / 100) * H;
       const align = ct.align || 'center';
@@ -4534,8 +4609,8 @@ export async function renderCertificateToCanvas(canvas, config, item, schoolProf
       if (ct.letterSpacing && 'letterSpacing' in ctx) {
         ctx.letterSpacing = `${Number(ct.letterSpacing)}px`;
       }
-      drawStyledTextLine(ctx, ct.text, 0, 0, cFontSize, ct, config);
-      const mw = Math.max(60, ctx.measureText(ct.text).width);
+      drawStyledTextLine(ctx, resolvedCtText, 0, 0, cFontSize, ct, config);
+      const mw = Math.max(60, ctx.measureText(resolvedCtText).width);
       if (ct.underline) {
         const ux = align === 'center' ? -mw / 2 : (align === 'right' ? -mw : 0);
         ctx.strokeStyle = ct.color || '#1e293b';
@@ -4655,6 +4730,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   let aiComposerMode = 'auto'; // 'auto' | 'scratch' | 'edit' | 'batch'
   let aiSelectedApiId = ''; // '' | '__local__' | apiId
   let aiSending = false;
+  let aiProgressText = 'Merancang desain di kanvas...';
   let activeCategory = 'Semua';
   let searchQuery = '';
   let sortMode = 'pro-warm';
@@ -4721,6 +4797,9 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
   let batchRows = [];
   let batchMapping = { nameCol: '', roleCol: '', extraCol: '', nomorCol: '' };
   let batchPreviewIdx = 0;
+  let batchPagesGridOpen = false;
+  let batchPagesFilter = '';
+  let batchPagesRenderGen = 0;
 
   // Transaction-Based History Manager (1 drag = 1 entry, 1 resize = 1 entry, 1 rotate = 1 entry)
   const historyMgr = createHistoryManager(60);
@@ -6740,6 +6819,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                   <button type="button" id="btn-cpro-bprev" class="cpro-tb-btn" title="Peserta Sebelumnya" aria-label="Peserta Sebelumnya">${uiIcon('chevronLeft', 16)}</button>
                   <span id="cpro-batch-lbl" class="cpro-batch-counter" title="Nomor Peserta Massal">${batchPreviewIdx + 1}/${Math.max(1, batchRows.length)}</span>
                   <button type="button" id="btn-cpro-bnext" class="cpro-tb-btn" title="Peserta Berikutnya" aria-label="Peserta Berikutnya">${uiIcon('chevronRight', 16)}</button>
+                  <button type="button" id="btn-cpro-pages-grid" class="cpro-tb-btn ${batchPagesGridOpen ? 'is-active' : ''}" title="Lihat Semua Halaman Sertifikat (Grid View)" aria-label="Lihat Semua Halaman">${uiIcon('grid', 16)}</button>
                 </div>
                 <button type="button" id="btn-ed-toggle-right" class="cpro-tb-btn ${edRightOpen ? 'is-active' : ''}" title="Buka/Tutup Panel Properti" aria-label="Buka/Tutup Panel Properti">${uiIcon('panelRight', 17)}</button>
               </div>
@@ -6788,6 +6868,23 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                   <div id="cpro-zoom-hud" class="cpro-zoom-hud hidden">100%</div>
                 </div>
               </div>
+            </div>
+
+            <!-- LIVE MULTI-PAGE MAIL MERGE GRID VIEW (SEMUA HALAMAN SERTIFIKAT ALA CANVA) -->
+            <div id="cpro-pages-grid-overlay" class="cpro-pages-grid-overlay ${batchPagesGridOpen && batchRows.length > 0 ? '' : 'hidden'}" aria-label="Tampilan Semua Halaman Sertifikat">
+              <div class="cpro-pages-grid-head">
+                <div class="cpro-pages-grid-title">
+                  <strong>${uiIcon('grid', 15)} Semua Halaman Sertifikat (<span id="cpro-pages-count">${batchRows.length}</span>)</strong>
+                  <small>Setiap halaman dirender live secara individual — klik kartu mana saja untuk mengedit di kanvas.</small>
+                </div>
+                <div class="cpro-pages-grid-tools">
+                  <input type="search" id="cpro-pages-search" class="form-control cpro-pages-search" placeholder="Filter kelas / nama (cth: X DPIB)..." value="${escapeHtml(batchPagesFilter)}">
+                  <button type="button" id="btn-cpro-pages-pdf" class="btn btn-xs btn-primary">${uiIcon('filePdf', 13)} Unduh PDF (${batchRows.length} Hal)</button>
+                  <button type="button" id="btn-cpro-pages-zip" class="btn btn-xs btn-secondary">${uiIcon('packageZip', 13)} ZIP PDF</button>
+                  <button type="button" id="btn-cpro-pages-close" class="btn btn-xs btn-secondary">${uiIcon('x', 13)} Tutup Grid</button>
+                </div>
+              </div>
+              <div class="cpro-pages-grid-body" id="cpro-pages-grid-body"></div>
             </div>
 
             <!-- CUSTOM CANVAS RIGHT-CLICK CONTEXT MENU (ICON-ONLY, SCOPED TO CANVAS ONLY) -->
@@ -6840,6 +6937,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                 <datalist id="cpro-dock-datalist">
                   ${batchPreviewItems.slice(0, 300).map((it, idx) => `<option value="${idx + 1}. ${escapeHtml(it.recipientName)}"></option>`).join('')}
                 </datalist>
+                <button type="button" id="btn-cpro-dock-pages" class="cpro-dock-chip is-accent" title="Tampilkan semua halaman sertifikat dalam tampilan grid visual">${uiIcon('grid', 13)} <span>Semua (${batchRows.length})</span></button>
                 <button type="button" id="btn-cpro-dock-longest" class="cpro-dock-chip" title="Lompat ke peserta dengan nama terpanjang (${escapeHtml(longestBatchInfo.recipientName)})">${uiIcon('expandText', 13)} <span>Terpanjang</span></button>
                 <button type="button" id="btn-cpro-dock-edit" class="cpro-dock-chip" title="Edit cepat data peserta ini tanpa upload ulang Excel">${uiIcon('edit', 13)} <span>Edit</span></button>
                 <button type="button" id="btn-cpro-dock-wa" class="cpro-dock-chip" title="Salin pesan WhatsApp + link verifikasi QR untuk peserta ini">${uiIcon('copy', 13)} <span>Salin WA</span></button>
@@ -10439,6 +10537,142 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     }
 
     // =========================================================================
+    // MULTI-PAGE MAIL MERGE GRID VIEW CONTROLLER (SEMUA HALAMAN SERTIFIKAT)
+    // =========================================================================
+    const pagesOverlayEl = host.querySelector('#cpro-pages-grid-overlay');
+    const pagesBodyEl = host.querySelector('#cpro-pages-grid-body');
+    const pagesSearchEl = host.querySelector('#cpro-pages-search');
+    const pagesCountEl = host.querySelector('#cpro-pages-count');
+    const pagesPdfBtn = host.querySelector('#btn-cpro-pages-pdf');
+    const pagesToolbarBtn = host.querySelector('#btn-cpro-pages-grid');
+    const dockPagesBtn = host.querySelector('#btn-cpro-dock-pages');
+
+    const renderBatchPagesGrid = () => {
+      if (!pagesOverlayEl || !pagesBodyEl) return;
+      const shouldShow = batchPagesGridOpen && batchRows.length > 0;
+      pagesOverlayEl.classList.toggle('hidden', !shouldShow);
+      pagesToolbarBtn?.classList.toggle('is-active', shouldShow);
+      if (dockPagesBtn) {
+        const sp = dockPagesBtn.querySelector('span');
+        if (sp) sp.textContent = `Semua (${batchRows.length})`;
+      }
+      if (!shouldShow) return;
+
+      const school = getActiveUnitSchool();
+      const allItems = resolveItemsForOutput(school);
+      const q = batchPagesFilter.trim().toLowerCase();
+      const filtered = allItems
+        .map((it, idx) => ({ item: it, origIdx: idx }))
+        .filter(({ item }) => !q || `${item.recipientName} ${item.roleBadge} ${item.extraInfo} ${item.nomorSertifikat}`.toLowerCase().includes(q));
+
+      if (pagesCountEl) pagesCountEl.textContent = String(allItems.length);
+      if (pagesPdfBtn) pagesPdfBtn.innerHTML = `${uiIcon('filePdf', 13)} Unduh PDF (${allItems.length} Hal)`;
+
+      if (filtered.length === 0) {
+        pagesBodyEl.innerHTML = `<div class="cpro-pages-empty">Tidak ada halaman sertifikat yang cocok dengan filter "${escapeHtml(batchPagesFilter)}".</div>`;
+        return;
+      }
+
+      pagesBodyEl.innerHTML = `
+        <div class="cpro-pages-grid">
+          ${filtered.map(({ item, origIdx }) => `
+            <article class="cpro-page-card ${origIdx === batchPreviewIdx ? 'is-current' : ''}" data-page-idx="${origIdx}">
+              <div class="cpro-page-thumb-wrap">
+                <span class="cpro-page-num-pill">Hal ${origIdx + 1}</span>
+                <canvas class="cpro-page-thumb-cv" data-page-cv="${origIdx}"></canvas>
+              </div>
+              <div class="cpro-page-card-meta">
+                <strong title="${escapeHtml(item.recipientName)}">${escapeHtml(item.recipientName)}</strong>
+                <div class="cpro-page-card-sub">
+                  ${item.roleBadge ? `<span class="cpro-page-role-pill">${escapeHtml(item.roleBadge)}</span>` : ''}
+                  ${item.extraInfo ? `<span class="cpro-page-extra-txt" title="${escapeHtml(item.extraInfo)}">${escapeHtml(item.extraInfo)}</span>` : ''}
+                </div>
+                <div class="cpro-page-card-acts">
+                  <button type="button" class="btn btn-xs btn-primary" data-page-open="${origIdx}">${uiIcon('edit', 11)} Edit di Kanvas</button>
+                  <button type="button" class="btn btn-xs btn-secondary" data-page-dl-png="${origIdx}" title="Unduh halaman ini sebagai PNG HD">${uiIcon('download', 11)} PNG</button>
+                </div>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      `;
+
+      // Bind klik kartu / tombol edit & unduh PNG individual
+      pagesBodyEl.querySelectorAll('[data-page-open]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          batchPreviewIdx = Number(btn.dataset.pageOpen) || 0;
+          batchPagesGridOpen = false;
+          renderBatchPagesGrid();
+          void redrawEditor();
+        });
+      });
+      pagesBodyEl.querySelectorAll('.cpro-page-thumb-wrap').forEach(wrap => {
+        wrap.addEventListener('click', () => {
+          const card = wrap.closest('[data-page-idx]');
+          batchPreviewIdx = Number(card?.dataset.pageIdx) || 0;
+          batchPagesGridOpen = false;
+          renderBatchPagesGrid();
+          void redrawEditor();
+        });
+      });
+      pagesBodyEl.querySelectorAll('[data-page-dl-png]').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.dataset.pageDlPng) || 0;
+          const targetItem = allItems[idx];
+          if (!targetItem) return;
+          const off = document.createElement('canvas');
+          await renderCertificateToCanvas(off, config, targetItem, school, { interactive: false, renderScale: 1 });
+          const blob = await new Promise(res => off.toBlob(res, 'image/png'));
+          if (blob) {
+            const fname = buildBatchExportFilename(targetItem, idx, allItems.length, 'png');
+            downloadFile(blob, fname);
+            showToast(`Berhasil mengunduh ${fname}`, 'success');
+          }
+        });
+      });
+
+      // Render thumbnail live secara bertahap (4 kartu per frame agar halus & anti-lag)
+      const myGen = ++batchPagesRenderGen;
+      const queue = [...pagesBodyEl.querySelectorAll('canvas[data-page-cv]')];
+      const renderChunk = () => {
+        if (myGen !== batchPagesRenderGen) return;
+        const batch = queue.splice(0, 4);
+        for (const cv of batch) {
+          if (!cv.isConnected) continue;
+          const idx = Number(cv.dataset.pageCv);
+          const item = allItems[idx];
+          if (!item) continue;
+          void renderCertificateToCanvas(cv, config, item, school, { interactive: false, renderScale: 0.34 });
+        }
+        if (myGen === batchPagesRenderGen && queue.length > 0) {
+          requestAnimationFrame(renderChunk);
+        }
+      };
+      requestAnimationFrame(renderChunk);
+    };
+
+    const openBatchPagesGrid = (open = true) => {
+      if (open && batchRows.length === 0) {
+        showToast('Belum ada daftar peserta Mail Merge. Tempel daftar nama di Mode AI atau unggah Excel terlebih dahulu.', 'info');
+        return;
+      }
+      batchPagesGridOpen = Boolean(open);
+      renderBatchPagesGrid();
+    };
+
+    pagesToolbarBtn?.addEventListener('click', () => openBatchPagesGrid(!batchPagesGridOpen));
+    dockPagesBtn?.addEventListener('click', () => openBatchPagesGrid(!batchPagesGridOpen));
+    host.querySelector('#btn-cpro-pages-close')?.addEventListener('click', () => openBatchPagesGrid(false));
+    pagesSearchEl?.addEventListener('input', (e) => {
+      batchPagesFilter = e.target.value;
+      renderBatchPagesGrid();
+    });
+    pagesPdfBtn?.addEventListener('click', () => { void exportPdfAction(); });
+    host.querySelector('#btn-cpro-pages-zip')?.addEventListener('click', () => { void exportBatchZipAction('pdf'); });
+
+    // =========================================================================
     // MODE AI COPILOT CONTROLLER (CORA-STYLE CHAT + LIVE CANVAS + PASTE MERGE)
     // =========================================================================
     if (isAiMode) {
@@ -10469,6 +10703,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         if (bNavEl) bNavEl.classList.toggle('hidden', !hasBatch);
         if (aiBatchChip) aiBatchChip.classList.toggle('hidden', !hasBatch);
         if (aiBatchLbl) aiBatchLbl.textContent = `Massal: ${batchRows.length} peserta`;
+        const dockPgSp = host.querySelector('#btn-cpro-dock-pages span');
+        if (dockPgSp) dockPgSp.textContent = `Semua (${batchRows.length})`;
         if (topBatchBtn) {
           const sp = topBatchBtn.querySelector('span');
           if (sp) sp.textContent = hasBatch ? `Massal (${batchRows.length})` : 'Massal';
@@ -10532,14 +10768,23 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                 <div class="cpro-ai-msg is-assistant">
                   <div class="cpro-ai-bubble is-assistant">
                     <div class="cpro-ai-bubble-meta">
-                      <span class="cpro-ai-src-tag ${msg.source === 'llm' ? 'is-llm' : ''}">${msg.source === 'llm' ? '✦ AI Cloud' : '⚡ Cerdas Lokal'}</span>
-                      ${msg.beforeSnapshot && !msg.undone ? `<button type="button" class="cpro-ai-undo-btn" data-ai-undo="${escapeHtml(msg.id)}" title="Batalkan perubahan dari pesan AI ini">${uiIcon('undo', 12)} Batalkan</button>` : ''}
-                      ${msg.undone ? `<span class="cpro-ai-undone-tag">Dibatalkan</span>` : ''}
+                      <span class="cpro-ai-src-tag ${msg.source === 'llm' ? 'is-llm' : ''}">${msg.source === 'llm' ? (msg.visionReviewed ? '✦ AI Vision Art Director' : '✦ AI Cloud') : '⚡ Cerdas Lokal'}</span>
+                      <div style="display:inline-flex;align-items:center;gap:5px;">
+                        ${msg.aestheticScore ? `<span class="cpro-ai-score-pill" title="Skor Audit Visual Art Director">★ ${msg.aestheticScore}/100</span>` : ''}
+                        ${msg.beforeSnapshot && !msg.undone ? `<button type="button" class="cpro-ai-undo-btn" data-ai-undo="${escapeHtml(msg.id)}" title="Batalkan perubahan dari pesan AI ini">${uiIcon('undo', 12)} Batalkan</button>` : ''}
+                        ${msg.undone ? `<span class="cpro-ai-undone-tag">Dibatalkan</span>` : ''}
+                      </div>
                     </div>
                     <div class="cpro-ai-bubble-text">${formatAiBubbleHtml(msg.text)}</div>
+                    ${msg.visionCritique ? `<div class="cpro-ai-critique-note">${uiIcon('eye', 12)} <span>${escapeHtml(msg.visionCritique)}</span></div>` : ''}
                     ${Array.isArray(msg.changes) && msg.changes.length > 0 ? `
                       <div class="cpro-ai-change-tags">
-                        ${msg.changes.slice(0, 5).map(c => `<span class="cpro-ai-chg-pill">${escapeHtml(c)}</span>`).join('')}
+                        ${msg.changes.slice(0, 6).map(c => `<span class="cpro-ai-chg-pill">${escapeHtml(c)}</span>`).join('')}
+                      </div>
+                    ` : ''}
+                    ${msg.presetName ? `
+                      <div class="cpro-ai-save-preset-row">
+                        <button type="button" class="btn btn-xs btn-secondary" data-ai-save-preset="${escapeHtml(msg.presetName)}" title="Simpan desain ciptaan AI ini sebagai Preset Pribadi di Galeri Template Saya">${uiIcon('star', 12)} Simpan "${escapeHtml(msg.presetName.slice(0, 28))}" Jadi Preset</button>
                       </div>
                     ` : ''}
                     ${msg.batchCount > 0 ? `
@@ -10549,7 +10794,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
                           <small>${escapeHtml((msg.batchPreviewNames || []).slice(0, 3).join(', '))}${msg.batchCount > 3 ? `, +${msg.batchCount - 3} lainnya` : ''}</small>
                         </div>
                         <div class="cpro-ai-batch-actions">
-                          <button type="button" class="btn btn-xs btn-primary" data-ai-bact="pdf">${uiIcon('filePdf', 12)} PDF Massal</button>
+                          <button type="button" class="btn btn-xs btn-primary" data-ai-bact="pages">${uiIcon('grid', 12)} Lihat Semua ${msg.batchCount} Halaman</button>
+                          <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="pdf">${uiIcon('filePdf', 12)} PDF Massal</button>
                           <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="zip-pdf">${uiIcon('packageZip', 12)} ZIP PDF</button>
                           <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="zip-png">${uiIcon('packageZip', 12)} ZIP PNG</button>
                           <button type="button" class="btn btn-xs btn-secondary" data-ai-bact="recap">${uiIcon('spreadsheet', 12)} Rekap .xlsx</button>
@@ -10565,7 +10811,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               <div class="cpro-ai-msg is-assistant">
                 <div class="cpro-ai-bubble is-assistant is-thinking">
                   <span class="cpro-ai-dots"><span></span><span></span><span></span></span>
-                  <span>Merancang desain di kanvas...</span>
+                  <span id="cpro-ai-progress-lbl">${escapeHtml(aiProgressText || 'Merancang desain di kanvas...')}</span>
                 </div>
               </div>
             ` : ''}
@@ -10593,6 +10839,30 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           });
         });
 
+        // Bind 1-klik simpan desain ciptaan AI sebagai Preset Pribadi di Galeri Template Saya
+        aiFeedEl.querySelectorAll('[data-ai-save-preset]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const pName = btn.dataset.aiSavePreset || 'Preset AI Kustom';
+            const customList = loadCustomTemplates();
+            const { customBgDataUrl: _b, customLogoLeftUrl: _l, customLogoRightUrl: _r, ...cleanCfg } = config;
+            const newTpl = {
+              id: `custom_ai_${Date.now().toString(36)}`,
+              name: pName,
+              category: 'Penghargaan',
+              badge: 'Preset AI',
+              description: 'Preset desain kustom yang dirancang langsung oleh AI CertiPro.',
+              isCustomTemplate: true,
+              accentColor: config.accentColor || '#ea580c',
+              secondaryColor: config.secondaryColor || '#9a3412',
+              bgColor: config.bgColor1 || '#ffffff',
+              config: JSON.parse(JSON.stringify({ ...cleanCfg, showQr: false }))
+            };
+            customList.unshift(newTpl);
+            saveCustomTemplates(customList);
+            showToast(`Preset "${pName}" disimpan ke Galeri → Template Saya!`, 'success');
+          });
+        });
+
         // Bind aksi Mail Merge instan di dalam bubble AI
         aiFeedEl.querySelectorAll('[data-ai-bact]').forEach(btn => {
           btn.addEventListener('click', () => {
@@ -10601,7 +10871,8 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
               return;
             }
             const act = btn.dataset.aiBact;
-            if (act === 'pdf') void exportPdfAction();
+            if (act === 'pages') openBatchPagesGrid(true);
+            else if (act === 'pdf') void exportPdfAction();
             else if (act === 'zip-pdf') void exportBatchZipAction('pdf');
             else if (act === 'zip-png') void exportBatchZipAction('png');
             else if (act === 'recap') void exportBatchRecapAction('xlsx');
@@ -10614,6 +10885,30 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
         if (!aiInputEl) return;
         aiInputEl.style.height = 'auto';
         aiInputEl.style.height = `${Math.min(140, Math.max(44, aiInputEl.scrollHeight))}px`;
+      };
+
+      const captureCanvasVisionBase64 = () => {
+        try {
+          if (!canvas || !canvas.width || !canvas.height) return '';
+          const scale = Math.min(1, 680 / Math.max(canvas.width, canvas.height));
+          const tmp = document.createElement('canvas');
+          tmp.width = Math.max(160, Math.round(canvas.width * scale));
+          tmp.height = Math.max(120, Math.round(canvas.height * scale));
+          const tctx = tmp.getContext('2d');
+          tctx.fillStyle = '#ffffff';
+          tctx.fillRect(0, 0, tmp.width, tmp.height);
+          tctx.drawImage(canvas, 0, 0, tmp.width, tmp.height);
+          const dataUrl = tmp.toDataURL('image/jpeg', 0.72);
+          return dataUrl.split(',')[1] || '';
+        } catch {
+          return '';
+        }
+      };
+
+      const updateAiProgressStatus = (stepText) => {
+        aiProgressText = stepText;
+        const lbl = host.querySelector('#cpro-ai-progress-lbl');
+        if (lbl) lbl.textContent = stepText;
       };
 
       const submitAiPrompt = async (overrideText = '') => {
@@ -10633,19 +10928,27 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           text
         });
         aiSending = true;
+        aiProgressText = '① Menganalisis brief & melihat kondisi kanvas...';
         if (aiSendBtn) aiSendBtn.disabled = true;
         renderAiFeed();
 
         try {
           const school = getActiveUnitSchool();
+          const preferOffline = aiSelectedApiId === '__local__';
+          const preferredApiId = aiSelectedApiId && aiSelectedApiId !== '__local__' ? aiSelectedApiId : '';
+          const beforeCanvasB64 = preferOffline ? '' : captureCanvasVisionBase64();
+
           const plan = await runCertificateAiCopilot(text, {
             config,
             schoolProfile: school,
             selectedIds: getActiveSelectedIds(),
+            hitBoxes: lastHitBoxes,
+            canvasSnapshotBase64: beforeCanvasB64,
             modeHint: aiComposerMode,
-            preferredApiId: aiSelectedApiId && aiSelectedApiId !== '__local__' ? aiSelectedApiId : '',
-            preferOffline: aiSelectedApiId === '__local__',
-            conversationHistory: aiChatMessages.slice(-8)
+            preferredApiId,
+            preferOffline,
+            conversationHistory: aiChatMessages.slice(-8),
+            onProgress: updateAiProgressStatus
           });
 
           const beforeSnapshot = snapshotConfigState();
@@ -10679,11 +10982,48 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
             syncBatchUiAfterAiPaste();
           }
 
+          // Render Pass 1 ke kanvas agar AI Art Director bisa MELIHAT hasil nyatanya!
+          renderRulers();
+          await redrawEditor();
+
+          let visionReview = null;
+          if (didMutateDesign && plan.needsVisualReview) {
+            updateAiProgressStatus('③ Menginspeksi hasil visual di kanvas (AI Art Director)...');
+            const renderedB64 = preferOffline ? '' : captureCanvasVisionBase64();
+            visionReview = await runArtDirectorVisualReview({
+              config,
+              hitBoxes: lastHitBoxes,
+              renderedSnapshotBase64: renderedB64,
+              originalPrompt: text,
+              preferredApiId,
+              preferOffline
+            });
+
+            if (visionReview?.needsRefinement && ((visionReview.elementOps?.length || 0) > 0 || visionReview.configPatch)) {
+              updateAiProgressStatus('④ Menyempurnakan detail visual & proporsi akhir...');
+              const refined = applyCertificateAiPlan(config, {
+                mode: 'edit',
+                configPatch: visionReview.configPatch,
+                elementOps: visionReview.elementOps
+              }, school);
+              Object.assign(config, refined.nextConfig);
+              auditAndFixCertificateLayout(config);
+              ensureLayerOrder(config);
+              await redrawEditor();
+            }
+          }
+
+          if (batchPagesGridOpen) renderBatchPagesGrid();
+
           aiChatMessages.push({
             id: `a_${Date.now().toString(36)}`,
             role: 'assistant',
             text: plan.reply || 'Perubahan sudah diterapkan ke kanvas.',
             source: plan.source || 'local',
+            presetName: applied.presetName || '',
+            aestheticScore: visionReview?.score || 0,
+            visionReviewed: Boolean(visionReview?.inspectedWithVision),
+            visionCritique: visionReview?.critique || applied.designRationale || '',
             changes: applied.changesSummary || [],
             batchCount: applied.batchData?.count || 0,
             batchPreviewNames: applied.batchData?.previewNames || [],
@@ -10693,14 +11033,11 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
 
           persistConfig();
           syncRightInspector();
-          renderRulers();
-          await redrawEditor();
 
           const layoutSizeChanged = prevOrient !== config.orientation || prevPaper !== config.paperSize;
           if (layoutSizeChanged) {
             applyEditorZoom(editorZoom);
           }
-          // Jika halaman belakang baru diaktifkan/dinonaktifkan atau batch baru dimuat, sinkronkan switcher halaman / menu unduh
           if (prevBackEnabled !== Boolean(config.backPage?.enabled)) {
             if (config.backPage?.enabled) activeCertSide = 'front';
             renderApp();
@@ -10815,6 +11152,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
 
     renderRulers();
     syncRightInspector();
+    if (batchPagesGridOpen && batchRows.length > 0) renderBatchPagesGrid();
     void redrawEditor();
   };
 
