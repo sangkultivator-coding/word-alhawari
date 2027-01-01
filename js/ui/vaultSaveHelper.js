@@ -84,16 +84,59 @@ export function openLockedMasterSaveChoiceModal(modalRoot, activeEntry, { clearA
 /**
  * Toolbar ringkas untuk pindai ulang Format Sistem maupun Pindai AI pada modal simpan/catat surat.
  */
-export function buildMetaAutoScanBarHtml({ statusText = 'Penamaan otomatis format sistem siap' } = {}) {
+export function buildMetaAutoScanBarHtml({ statusText = 'Terisi otomatis dari dokumen. Klik nilai untuk mengubah.' } = {}) {
   return `
-    <div class="meta-scan-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 10px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:4px;">
-      <span data-meta-scan-status="true" style="font-size:11px;font-weight:600;color:#334155;">${escapeLocalHtml(statusText)}</span>
-      <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-sm btn-secondary" data-meta-action="system" style="font-size:11px;padding:3px 9px;height:auto;">Format Sistem</button>
-        <button type="button" class="btn btn-sm btn-secondary" data-meta-action="ai" style="font-size:11px;padding:3px 9px;height:auto;border-color:#86efac;color:#156c3b;background:#ecfdf5;font-weight:600;">Pindai AI</button>
+    <div class="meta-scan-bar">
+      <span class="meta-scan-status" data-meta-scan-status="true">${escapeLocalHtml(statusText)}</span>
+      <div class="meta-scan-actions">
+        <button type="button" class="meta-scan-btn" data-meta-action="system">Format sistem</button>
+        <button type="button" class="meta-scan-btn meta-scan-btn-ai" data-meta-action="ai">Pindai ulang</button>
       </div>
     </div>
   `.trim();
+}
+
+export function buildVaultSaveScanBarHtml({ statusText = 'Dipindai & dirapikan oleh AI' } = {}) {
+  const SPARK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.6 4.9L18.5 9.5l-4.9 1.6L12 16l-1.6-4.9-4.9-1.6 4.9-1.6L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>';
+  const SLIDERS_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2" fill="#FFFFFF"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="#FFFFFF"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="11" cy="17" r="2" fill="#FFFFFF"/></svg>';
+  const REFRESH_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+  return `
+    <div class="vault-save-scan-bar">
+      <div class="vault-save-scan-left">
+        <span class="vault-save-scan-status" data-meta-scan-status="true">${escapeLocalHtml(statusText)}</span>
+        <span class="vault-save-scan-spark" aria-hidden="true">${SPARK_SVG}</span>
+      </div>
+      <div class="vault-save-scan-actions">
+        <button type="button" class="vault-save-tool-btn" data-meta-action="system">${SLIDERS_SVG}<span>Format sistem</span></button>
+        <button type="button" class="vault-save-tool-btn" data-meta-action="ai">${REFRESH_SVG}<span>Pindai ulang</span></button>
+      </div>
+    </div>
+  `.trim();
+}
+
+export const VAULT_CATEGORY_PRESETS = Object.freeze([
+  'Surat Pemberitahuan',
+  'Surat Keterangan',
+  'Surat Undangan',
+  'Surat Tugas',
+  'Surat Permohonan',
+  'Surat Keputusan',
+  'Surat Edaran',
+  'Surat Peringatan',
+  'Surat Pengantar',
+  'Surat Rekomendasi',
+  'Berita Acara',
+  'Surat Dinas Umum'
+]);
+
+export function buildVaultCategoryOptionsHtml(selectedCategory = '') {
+  const clean = String(selectedCategory || '').trim() || 'Surat Dinas Umum';
+  const list = VAULT_CATEGORY_PRESETS.includes(clean)
+    ? VAULT_CATEGORY_PRESETS
+    : [clean, ...VAULT_CATEGORY_PRESETS];
+  return list
+    .map((cat) => `<option value="${escapeLocalHtml(cat)}" ${cat === clean ? 'selected' : ''}>${escapeLocalHtml(cat)}</option>`)
+    .join('');
 }
 
 /**

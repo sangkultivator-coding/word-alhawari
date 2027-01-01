@@ -28,7 +28,7 @@ import {
   extractPageSetupFromAiPayload
 } from '../letters/wordFormat.js';
 import { summarizeKnowledgeBaseStats, describeAiMatchFeedback } from '../ai/knowledgeBase.js';
-import { renderCanvasVaultBadge, openLockedMasterSaveChoiceModal, buildMetaAutoScanBarHtml, wireMetaAutoScanBar } from './vaultSaveHelper.js';
+import { renderCanvasVaultBadge, openLockedMasterSaveChoiceModal, buildMetaAutoScanBarHtml, buildVaultSaveScanBarHtml, buildVaultCategoryOptionsHtml, wireMetaAutoScanBar } from './vaultSaveHelper.js';
 import { mountCompactChatDrawer } from './aiChatWorkspace.js';
 import { LETTER_TYPE_CODES, formatSmartNomorSurat } from '../letters/numbering.js';
 import { extractDocumentMetadata, buildDocumentDownloadFilename } from '../letters/smartNaming.js';
@@ -77,6 +77,10 @@ import {
   buildSignerRoleSelectorHtml,
   wireArchiveFormatSelector,
   readArchiveChoiceFromRoot,
+  readSelectedSignerRoleFromRoot,
+  scanDocumentBracketPlaceholders,
+  jumpToFirstBracketPlaceholder,
+  attachAuthorizeModalAccessibility,
   authorizeAndRecordOutgoing,
   issueCanvasQrOnly,
   requestAccForOutgoing,
@@ -1218,59 +1222,76 @@ export function renderWordCanvas(container) {
       </div> <!-- /.word-main-stage -->
 
       <!-- 6. MODAL KONFIRMASI CATAT SURAT KELUAR (ARSIP TETAP TERKUNCI & NOMOR BERURUTAN) -->
-      <div id="modal-record-outgoing" class="modal-overlay hidden">
-        <div class="modal-card authorize-modal-wide">
+      <div id="modal-record-outgoing" class="modal-overlay authorize-overlay-root hidden">
+        <div class="modal-card authorize-modal-wide" role="dialog" aria-modal="true" aria-labelledby="word-auth-modal-title">
           <div class="modal-header">
             <div class="authorize-modal-header-meta">
-              <h3>${ICON_SEND_OUT} <span>Pengesahan &amp; Arsip Surat Keluar</span></h3>
-              <span id="out-modal-status-badge" class="authorize-header-badge">Draf Siap Sahkan</span>
+              <h3 id="word-auth-modal-title">Pengesahan surat keluar</h3>
+              <span id="out-modal-status-badge" class="auth-status-indicator is-draft">Draf</span>
             </div>
-            <button type="button" id="btn-close-outgoing-modal" class="btn-icon" aria-label="Tutup">&times;</button>
+            <div class="authorize-modal-header-right">
+              <span id="word-auth-header-qrid" class="auth-header-qrid hidden" title="ID verifikasi QR"></span>
+              <button type="button" id="btn-close-outgoing-modal" class="auth-close-btn" aria-label="Tutup"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+            </div>
           </div>
           <div class="modal-body">
             <div class="authorize-two-col">
               <div class="authorize-panel-meta">
-                <div class="authorize-panel-heading"><span>📄 Data &amp; Identitas Surat</span></div>
                 <div id="word-out-scan-bar-slot">
                   ${buildMetaAutoScanBarHtml()}
                 </div>
-                <div class="form-group" style="margin: 0;">
-                  <label class="form-label">Nomor Urut &amp; Nomor Surat Resmi:</label>
-                  <div style="display: flex; gap: 8px; align-items: center;">
-                    <span id="out-seq-badge" style="background: #dbeafe; color: #1e40af; font-weight: 800; padding: 6px 10px; border-radius: 6px; font-size: 13px;">#001</span>
-                    <input type="text" id="input-out-nomor" class="form-control" style="font-family: Consolas, monospace; font-weight: 700;">
+                <div class="auth-kv-list">
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="input-out-nomor">Nomor</label>
+                    <div class="auth-kv-val">
+                      <span id="out-seq-badge" class="sr-only">#001</span>
+                      <input type="text" id="input-out-nomor" class="auth-inline-input is-mono" autocomplete="off">
+                    </div>
                   </div>
-                  <div style="margin-top: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                    <label style="font-size: 11px; color: #64748b; margin: 0;">Kode Jenis Surat:</label>
-                    <select id="select-out-type-code" class="form-control" style="width: auto; font-size: 11.5px; padding: 3px 8px; height: auto;">
-                      ${Object.values(LETTER_TYPE_CODES).map(c => `<option value="${c.code}">${c.code} — ${c.label}</option>`).join('')}
-                    </select>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="select-out-type-code">Jenis</label>
+                    <div class="auth-kv-val">
+                      <select id="select-out-type-code" class="auth-inline-select">
+                        ${Object.values(LETTER_TYPE_CODES).map(c => `<option value="${c.code}">${c.code}, ${c.label.replace(/\s*\([^)]+\)$/, '')}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="input-out-title">Judul</label>
+                    <div class="auth-kv-val">
+                      <input type="text" id="input-out-title" class="auth-inline-input" placeholder="Judul surat" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="input-out-recipient">Penerima</label>
+                    <div class="auth-kv-val">
+                      <input type="text" id="input-out-recipient" class="auth-inline-input" placeholder="Nama penerima atau instansi" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="input-out-date">Tanggal</label>
+                    <div class="auth-kv-val">
+                      <input type="text" id="input-out-date" class="auth-inline-input" placeholder="Tanggal surat" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="input-out-perihal">Perihal</label>
+                    <div class="auth-kv-val">
+                      <input type="text" id="input-out-perihal" class="auth-inline-input" placeholder="Perihal surat" autocomplete="off">
+                    </div>
                   </div>
                 </div>
-                <div class="form-group" style="margin: 0;">
-                  <label class="form-label">Judul Surat (Terformat Otomatis):</label>
-                  <input type="text" id="input-out-title" class="form-control" placeholder="Jenis Surat — Nama Penerima — Keperluan (Tanggal)">
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 150px; gap: 8px;">
-                  <div class="form-group" style="margin: 0;">
-                    <label class="form-label">Atas Nama / Penerima:</label>
-                    <input type="text" id="input-out-recipient" class="form-control" placeholder="Nama siswa, guru, atau instansi...">
+                <div id="word-placeholder-warn" class="auth-warn-box hidden" role="alert">
+                  <div class="auth-warn-copy">
+                    <strong id="word-placeholder-heading"></strong>
+                    <span id="word-placeholder-list"></span>
                   </div>
-                  <div class="form-group" style="margin: 0;">
-                    <label class="form-label">Tanggal Surat:</label>
-                    <input type="text" id="input-out-date" class="form-control" placeholder="23 November 2026">
-                  </div>
+                  <button type="button" class="auth-btn-secondary auth-warn-action" id="word-btn-fill-placeholder">Isi data siswa</button>
                 </div>
-                <div class="form-group" style="margin: 0;">
-                  <label class="form-label">Keperluan / Perihal Surat:</label>
-                  <input type="text" id="input-out-perihal" class="form-control" placeholder="Perihal atau keperluan kegiatan...">
-                </div>
-                <div id="word-out-tip-note" class="authorize-tip-note">
-                  <b>Tips Alur Rapi:</b> Surat yang masuk <b>Surat Keluar</b> akan terkunci permanen. Jika masih perlu mengecek letak QR atau mengedit isi surat, pilih tombol <b>Terbitkan QR Dulu</b>.
-                </div>
+                <div id="word-auth-error-box" class="auth-error-box hidden" role="alert"></div>
+                <div id="word-out-tip-note" class="hidden"></div>
               </div>
               <div class="authorize-panel-security">
-                <div class="authorize-panel-heading"><span>🛡️ Otorisasi, Barcode QR &amp; Format Arsip</span></div>
                 <div id="word-outgoing-signer-slot">
                   ${buildSignerRoleSelectorHtml({
                     radioName: 'out-signer-role',
@@ -1285,57 +1306,54 @@ export function renderWordCanvas(container) {
                     school: effectiveDocSchool
                   })}
                 </div>
+                <div class="auth-right-actions">
+                  <button type="button" id="btn-record-qr-only" class="auth-btn-qr">Terbitkan QR</button>
+                  <button type="button" id="btn-record-save-only" class="auth-link-quiet">Simpan tanpa QR (TTD manual)</button>
+                </div>
               </div>
             </div>
           </div>
           <div class="modal-footer">
-            <button type="button" id="btn-cancel-record-outgoing" class="btn btn-secondary">Batal</button>
-            <div class="authorize-footer-actions">
-              <button type="button" id="btn-record-save-only" class="btn-save-only" title="Catat ke Surat Keluar tanpa menerbitkan Barcode QR (TTD manual pulpen)">💾 Simpan Surat Keluar Saja</button>
-              <button type="button" id="btn-record-qr-only" class="btn-qr-only" title="Terbitkan Barcode QR ke kanvas dulu tanpa langsung mengunci ke Surat Keluar">📱 Terbitkan QR Dulu</button>
-              <button type="button" id="btn-confirm-record-outgoing" class="btn btn-primary" style="font-weight: 700;">🛡️ Sahkan QR &amp; Simpan Surat Keluar</button>
+            <div class="auth-footer-main" id="word-auth-footer-main">
+              <button type="button" id="btn-cancel-record-outgoing" class="auth-btn-cancel">Batal</button>
+              <div class="authorize-footer-actions">
+                <span class="auth-lock-reason hidden" id="word-lock-reason">Lengkapi data siswa untuk mengunci</span>
+                <button type="button" id="btn-record-save-vault" class="auth-btn-secondary">Simpan ke Gudang Surat</button>
+                <button type="button" id="btn-confirm-record-outgoing" class="auth-btn-primary">Kunci dan simpan ke Surat Keluar</button>
+              </div>
+            </div>
+            <div class="auth-footer-confirm hidden" id="word-auth-footer-confirm" role="alertdialog" aria-label="Konfirmasi penguncian permanen">
+              <div class="auth-confirm-copy">
+                <strong>Kunci surat ini secara permanen?</strong>
+                <span>Setelah masuk Surat Keluar, nomor dan berkas terkunci permanen.</span>
+              </div>
+              <div class="authorize-footer-actions">
+                <button type="button" class="auth-btn-secondary" id="word-confirm-back">Kembali</button>
+                <button type="button" class="auth-btn-primary" id="word-confirm-lock">Ya, kunci permanen</button>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 7. MODAL KONFIRMASI REFRESH / KOSONGKAN KERTAS -->
-      <div id="modal-refresh-canvas" class="modal-overlay hidden">
-        <div class="modal-box" style="max-width: 490px; width: 92%;">
-          <div class="modal-header">
-            <h3>🔄 Refresh &amp; Kosongkan Lembar Kerja</h3>
-            <button type="button" id="btn-close-refresh-modal" class="btn-icon" aria-label="Tutup">&times;</button>
-          </div>
-          <div class="modal-body">
-            <div style="background: #fffbeb; border: 1px solid #fde68a; color: #92400e; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.5;">
-              <strong>⚠️ Dokumen masih memiliki isi:</strong> Sebelum mengosongkan kanvas menjadi lembaran baru yang bersih, pilih apakah isi surat saat ini ingin disimpan terlebih dahulu:
+      <!-- 7. MODAL KONFIRMASI REFRESH / BUAT LEMBAR BARU (CTRL+N) -->
+      <div id="modal-refresh-canvas" class="modal-overlay win-save-overlay hidden">
+        <div class="win-save-dialog" role="dialog" aria-modal="true" aria-labelledby="word-win-save-msg">
+          <div class="win-save-head">
+            <div class="win-save-brand">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="2.5" fill="#1B4DB8"/><path d="M6.2 8.2h2l1.2 5.4 1.4-5.4h1.6l1.4 5.4 1.2-5.4h2l-2.1 7.8h-1.8l-1.5-5.3-1.5 5.3H8.3L6.2 8.2z" fill="#FFFFFF"/></svg>
+              <span>AI DocBuilder</span>
             </div>
-            <div class="refresh-choice-list">
-              <button type="button" id="btn-refresh-save-vault" class="refresh-choice-btn refresh-choice-vault">
-                <div>
-                  📁 Simpan ke Gudang Surat &amp; Kosongkan
-                  <small>Arsip dapat dibuka/diedit kembali kapan saja dan menjadi referensi gaya AI.</small>
-                </div>
-                <span>&rarr;</span>
-              </button>
-              <button type="button" id="btn-refresh-save-outgoing" class="refresh-choice-btn refresh-choice-outgoing">
-                <div>
-                  📤 Simpan ke Surat Keluar &amp; Kosongkan
-                  <small>Tercatat dengan nomor urut resmi &amp; terkunci di Buku Surat Keluar, lalu kanvas bersih.</small>
-                </div>
-                <span>&rarr;</span>
-              </button>
-              <button type="button" id="btn-refresh-discard" class="refresh-choice-btn refresh-choice-discard">
-                <div>
-                  🗑️ Kosongkan Langsung (Tanpa Simpan)
-                  <small>Hapus seluruh isi di kertas kerja saat ini dan mulai lembar putih kosong baru.</small>
-                </div>
-                <span>&times;</span>
-              </button>
-            </div>
+            <button type="button" id="btn-close-refresh-modal" class="win-save-close" aria-label="Tutup"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
           </div>
-          <div class="modal-footer">
-            <button type="button" id="btn-cancel-refresh-modal" class="btn btn-secondary">Batal</button>
+          <div class="win-save-body">
+            <p id="word-win-save-msg" class="win-save-msg">Apakah Anda ingin menyimpan perubahan pada Dokumen Baru.docx sebelum membuat lembar baru?</p>
+          </div>
+          <div class="win-save-footer">
+            <button type="button" id="btn-refresh-save-vault" class="win-save-btn is-default">Simpan ke Gudang Surat</button>
+            <button type="button" id="btn-refresh-save-outgoing" class="win-save-btn">Simpan ke Surat Keluar</button>
+            <button type="button" id="btn-refresh-discard" class="win-save-btn">Jangan Simpan</button>
+            <button type="button" id="btn-cancel-refresh-modal" class="win-save-btn">Batal</button>
           </div>
         </div>
       </div>
@@ -6757,8 +6775,20 @@ function bindRecordOutgoingModal(container) {
   const btnConfirm = container.querySelector('#btn-confirm-record-outgoing');
   const btnQrOnly = container.querySelector('#btn-record-qr-only');
   const btnSaveOnly = container.querySelector('#btn-record-save-only');
+  const btnSaveVault = container.querySelector('#btn-record-save-vault');
   const statusBadgeEl = container.querySelector('#out-modal-status-badge');
+  const headerQrIdEl = container.querySelector('#word-auth-header-qrid');
   const tipNoteEl = container.querySelector('#word-out-tip-note');
+  const warnBoxEl = container.querySelector('#word-placeholder-warn');
+  const warnHeadingEl = container.querySelector('#word-placeholder-heading');
+  const warnListEl = container.querySelector('#word-placeholder-list');
+  const btnFillPlaceholder = container.querySelector('#word-btn-fill-placeholder');
+  const lockReasonEl = container.querySelector('#word-lock-reason');
+  const errorBoxEl = container.querySelector('#word-auth-error-box');
+  const footerMainEl = container.querySelector('#word-auth-footer-main');
+  const footerConfirmEl = container.querySelector('#word-auth-footer-confirm');
+  const btnConfirmBack = container.querySelector('#word-confirm-back');
+  const btnConfirmLock = container.querySelector('#word-confirm-lock');
   const seqBadge = container.querySelector('#out-seq-badge');
   const inputNomor = container.querySelector('#input-out-nomor');
   const selectType = container.querySelector('#select-out-type-code');
@@ -6767,11 +6797,45 @@ function bindRecordOutgoingModal(container) {
   const inputDate = container.querySelector('#input-out-date');
   const inputPerihal = container.querySelector('#input-out-perihal');
   let cleanupOutScan = null;
+  let cleanupWordA11y = null;
+  let unsubWordStore = null;
+  let isWordModalBusy = false;
+  let isWordConfirmingLock = false;
+  let lastWordPlaceholderScan = { hasPlaceholders: false, items: [] };
+
+  const showWordInlineError = (msg = '') => {
+    if (!errorBoxEl) return;
+    if (msg) {
+      errorBoxEl.textContent = msg;
+      errorBoxEl.classList.remove('hidden');
+    } else {
+      errorBoxEl.textContent = '';
+      errorBoxEl.classList.add('hidden');
+    }
+  };
+
+  const setWordConfirmStep = (open) => {
+    isWordConfirmingLock = Boolean(open);
+    if (footerMainEl) footerMainEl.classList.toggle('hidden', isWordConfirmingLock);
+    if (footerConfirmEl) footerConfirmEl.classList.toggle('hidden', !isWordConfirmingLock);
+    if (isWordConfirmingLock) btnConfirmLock?.focus();
+  };
 
   const closeModal = (resetClearFlag = true) => {
+    if (isWordModalBusy) return;
+    setWordConfirmStep(false);
+    showWordInlineError('');
     if (typeof cleanupOutScan === 'function') {
       cleanupOutScan();
       cleanupOutScan = null;
+    }
+    if (typeof cleanupWordA11y === 'function') {
+      cleanupWordA11y();
+      cleanupWordA11y = null;
+    }
+    if (typeof unsubWordStore === 'function') {
+      unsubWordStore();
+      unsubWordStore = null;
     }
     modal.classList.add('hidden');
     if (resetClearFlag) {
@@ -6780,6 +6844,31 @@ function bindRecordOutgoingModal(container) {
   };
   if (btnClose) btnClose.addEventListener('click', () => closeModal(true));
   if (btnCancel) btnCancel.addEventListener('click', () => closeModal(true));
+  if (btnSaveVault) {
+    btnSaveVault.addEventListener('click', () => {
+      if (isWordModalBusy) return;
+      closeModal(true);
+      performWordSave(container, { clearAfterSave: false });
+    });
+  }
+  if (btnFillPlaceholder) {
+    btnFillPlaceholder.addEventListener('click', () => {
+      const firstRaw = lastWordPlaceholderScan.items?.[0]?.raw || '';
+      closeModal(true);
+      requestAnimationFrame(() => {
+        const jumped = jumpToFirstBracketPlaceholder(container, firstRaw);
+        if (!jumped) {
+          showToast('Silakan lengkapi teks bertanda kurung siku [ ... ] di dokumen.', 'info');
+        }
+      });
+    });
+  }
+  if (btnConfirmBack) {
+    btnConfirmBack.addEventListener('click', () => {
+      setWordConfirmStep(false);
+      btnConfirm?.focus();
+    });
+  }
 
   // Klik di luar area kartu modal untuk menutup
   modal.addEventListener('click', (e) => {
@@ -6889,6 +6978,23 @@ function bindRecordOutgoingModal(container) {
     }
   };
 
+  const refreshWordPlaceholderState = () => {
+    lastWordPlaceholderScan = scanDocumentBracketPlaceholders({
+      rootEl: container,
+      docModel: getActiveSnapshotOrDomModel()
+    });
+    const blocked = lastWordPlaceholderScan.hasPlaceholders;
+    if (warnBoxEl) warnBoxEl.classList.toggle('hidden', !blocked);
+    if (warnHeadingEl) warnHeadingEl.textContent = lastWordPlaceholderScan.headingText;
+    if (warnListEl) warnListEl.textContent = lastWordPlaceholderScan.summaryText;
+    if (lockReasonEl) lockReasonEl.classList.toggle('hidden', !blocked);
+    if (btnConfirm && !isWordModalBusy) {
+      btnConfirm.disabled = blocked;
+      btnConfirm.title = blocked ? `Lengkapi dulu: ${lastWordPlaceholderScan.summaryText}` : '';
+    }
+    if (blocked && isWordConfirmingLock) setWordConfirmStep(false);
+  };
+
   const syncConfirmBtnLabel = () => {
     const existingVer = store.getState().document?.verification || null;
     const hasUnlockedCanvasQr = Boolean(
@@ -6897,24 +7003,27 @@ function bindRecordOutgoingModal(container) {
       && !existingVer?.outgoingId
     );
     const shouldClearAfterSave = Boolean(container.__clearCanvasAfterOutgoing);
-    const checked = modal.querySelector('input[name="out-signer-role"]:checked');
-    const reqAcc = checked?.dataset?.requiresAcc === '1';
+    const { requiresAcc: reqAcc } = readSelectedSignerRoleFromRoot(modal, 'out-signer-role');
     if (btnQrOnly) {
       btnQrOnly.style.display = (shouldClearAfterSave || reqAcc) ? 'none' : 'inline-flex';
       if (!shouldClearAfterSave && !reqAcc) {
-        btnQrOnly.textContent = hasUnlockedCanvasQr ? '🔄 Perbarui QR Kanvas' : '📱 Terbitkan QR Dulu';
+        btnQrOnly.textContent = hasUnlockedCanvasQr ? 'Perbarui QR di kanvas' : 'Terbitkan QR';
       }
     }
     if (btnSaveOnly) {
       btnSaveOnly.style.display = hasUnlockedCanvasQr ? 'none' : 'inline-flex';
-      btnSaveOnly.textContent = shouldClearAfterSave ? '💾 Simpan Saja & Kosongkan' : '💾 Simpan Surat Keluar Saja';
+      btnSaveOnly.textContent = shouldClearAfterSave ? 'Simpan tanpa QR dan kosongkan' : 'Simpan tanpa QR (TTD manual)';
+    }
+    if (btnSaveVault) {
+      btnSaveVault.style.display = shouldClearAfterSave ? 'none' : 'inline-flex';
     }
     if (btnConfirm) {
       btnConfirm.textContent = reqAcc
-        ? (shouldClearAfterSave ? '📨 Ajukan ACC, Catat & Kosongkan' : '📨 Ajukan ACC Kepsek & Catat')
-        : hasUnlockedCanvasQr
-        ? (shouldClearAfterSave ? '📚 Kunci QR, Catat & Kosongkan' : '📚 Kunci & Simpan ke Surat Keluar')
-        : (shouldClearAfterSave ? '🛡️ Sahkan, Catat & Kosongkan' : '🛡️ Sahkan QR & Simpan Surat Keluar');
+        ? (shouldClearAfterSave ? 'Ajukan ACC dan kosongkan' : 'Ajukan ACC Kepala Sekolah')
+        : (shouldClearAfterSave ? 'Kunci, simpan, dan kosongkan' : 'Kunci dan simpan ke Surat Keluar');
+      if (!isWordModalBusy) {
+        btnConfirm.disabled = lastWordPlaceholderScan.hasPlaceholders;
+      }
     }
   };
 
@@ -6933,19 +7042,24 @@ function bindRecordOutgoingModal(container) {
       && existingVer?.outgoingId
     );
     if (statusBadgeEl) {
-      statusBadgeEl.className = `authorize-header-badge ${hasUnlockedCanvasQr ? 'is-qr-ready' : hasLockedOutgoingQr ? 'is-locked' : ''}`;
-      statusBadgeEl.textContent = hasUnlockedCanvasQr
-        ? '✓ QR Aktif di Kanvas'
+      statusBadgeEl.className = `auth-status-indicator ${hasUnlockedCanvasQr || hasLockedOutgoingQr ? 'is-active' : 'is-draft'}`;
+      statusBadgeEl.innerHTML = hasUnlockedCanvasQr
+        ? '<span class="auth-status-dot" aria-hidden="true"></span>QR aktif di kanvas'
         : hasLockedOutgoingQr
-        ? '✓ Tercatat di Surat Keluar'
-        : 'Draf Siap Sahkan';
+        ? '<span class="auth-status-dot" aria-hidden="true"></span>Tercatat di Surat Keluar'
+        : 'Draf';
+    }
+    if (headerQrIdEl) {
+      const qrId = (hasUnlockedCanvasQr || hasLockedOutgoingQr) ? String(existingVer?.verificationId || '').trim() : '';
+      headerQrIdEl.textContent = qrId;
+      headerQrIdEl.classList.toggle('hidden', !qrId);
     }
     if (tipNoteEl) {
-      tipNoteEl.className = `authorize-tip-note ${hasUnlockedCanvasQr ? 'is-ready' : ''}`;
-      tipNoteEl.innerHTML = hasUnlockedCanvasQr
-        ? '<b>✓ Tahap QR Selesai:</b> Silakan periksa hasil akhir di kanvas. Klik <b>Kunci &amp; Simpan ke Surat Keluar</b> bila tata letak dan ukuran QR sudah pas.'
-        : '<b>Tips Alur Rapi:</b> Surat yang masuk <b>Surat Keluar</b> akan terkunci permanen. Jika masih perlu mengecek letak QR atau mengedit isi surat, pilih tombol <b>Terbitkan QR Dulu</b>.';
+      tipNoteEl.className = 'hidden';
+      tipNoteEl.innerHTML = '';
     }
+    setWordConfirmStep(false);
+    showWordInlineError('');
     const rawTitle = extractBestTitle();
     const rawPerihal = extractBestPerihal(rawTitle);
     const rawRecipient = extractBestRecipient();
@@ -6981,7 +7095,7 @@ function bindRecordOutgoingModal(container) {
         existingVerification: existingVer,
         school: docSchool
       });
-      modal.querySelectorAll('input[name="out-signer-role"]').forEach(el => {
+      modal.querySelectorAll('select[name="out-signer-role"], input[name="out-signer-role"]').forEach(el => {
         el.addEventListener('change', syncConfirmBtnLabel);
       });
       wireArchiveFormatSelector(signerSlot, {
@@ -6989,6 +7103,7 @@ function bindRecordOutgoingModal(container) {
         downloadPdfCheckboxId: 'chk-out-dl-pdf',
         qrSizeRadioName: 'out-qr-size'
       });
+      refreshWordPlaceholderState();
       syncConfirmBtnLabel();
     }
 
@@ -7020,6 +7135,23 @@ function bindRecordOutgoingModal(container) {
       });
     }
     modal.classList.remove('hidden');
+    if (typeof unsubWordStore === 'function') unsubWordStore();
+    unsubWordStore = typeof store?.subscribe === 'function' ? store.subscribe(() => {
+      if (!modal.classList.contains('hidden')) refreshWordPlaceholderState();
+    }) : null;
+    if (typeof cleanupWordA11y === 'function') cleanupWordA11y();
+    cleanupWordA11y = attachAuthorizeModalAccessibility(modal, {
+      onClose: () => closeModal(true),
+      isBusy: () => isWordModalBusy,
+      onEscape: () => {
+        if (isWordConfirmingLock) {
+          setWordConfirmStep(false);
+          btnConfirm?.focus();
+          return true;
+        }
+        return false;
+      }
+    });
   };
 
   container.__openOutgoingModal = openOutgoingModal;
@@ -7154,17 +7286,25 @@ function bindRecordOutgoingModal(container) {
 
   if (btnConfirm) {
     syncConfirmBtnLabel();
-    const wordActionButtons = [btnConfirm, btnQrOnly, btnSaveOnly].filter(Boolean);
+    const wordActionButtons = [btnConfirm, btnQrOnly, btnSaveOnly, btnSaveVault, btnConfirmLock, btnConfirmBack].filter(Boolean);
     const setWordModalBusy = (isBusy, busyBtn = null, busyText = '') => {
-      wordActionButtons.forEach(btn => { btn.disabled = isBusy; });
-      if (isBusy && busyBtn && busyText) {
-        busyBtn.textContent = busyText;
-      } else if (!isBusy) {
+      isWordModalBusy = Boolean(isBusy);
+      wordActionButtons.forEach(btn => { btn.disabled = isWordModalBusy; });
+      if (btnCancel) btnCancel.disabled = isWordModalBusy;
+      if (btnClose) btnClose.disabled = isWordModalBusy;
+      if (isWordModalBusy && busyBtn && busyText) {
+        busyBtn.innerHTML = `<span class="auth-btn-spinner" aria-hidden="true"></span><span>${busyText}</span>`;
+      } else if (!isWordModalBusy) {
+        if (btnConfirmLock) btnConfirmLock.textContent = 'Ya, kunci permanen';
+        if (btnConfirmBack) btnConfirmBack.textContent = 'Kembali';
         syncConfirmBtnLabel();
+        refreshWordPlaceholderState();
       }
     };
 
     const runWordModalAction = async (actionMode = 'authorize-and-save') => {
+      if (isWordModalBusy) return;
+      showWordInlineError('');
       const stNow = store.getState();
       const existingVer = stNow.document?.verification || null;
       const hasUnlockedCanvasQr = Boolean(
@@ -7172,11 +7312,14 @@ function bindRecordOutgoingModal(container) {
         && existingVer?.qrDataUrl
         && !existingVer?.outgoingId
       );
-      const selectedRadio = modal.querySelector('input[name="out-signer-role"]:checked');
-      const selectedRole = selectedRadio?.value
-        || resolveDefaultAllowedSignerRole(stNow.authUser, stNow.authPermissions, 'kepala_sekolah');
+      const { role: pickedRole, requiresAcc: pickedReqAcc } = readSelectedSignerRoleFromRoot(
+        modal,
+        'out-signer-role',
+        resolveDefaultAllowedSignerRole(stNow.authUser, stNow.authPermissions, 'kepala_sekolah')
+      );
+      const selectedRole = pickedRole || resolveDefaultAllowedSignerRole(stNow.authUser, stNow.authPermissions, 'kepala_sekolah');
       const roleAllowed = canSignWithRole(stNow.authUser, stNow.authPermissions, selectedRole).allowed;
-      const requiresAcc = (actionMode === 'authorize-and-save') && (selectedRadio?.dataset?.requiresAcc === '1' || !roleAllowed);
+      const requiresAcc = (actionMode === 'authorize-and-save') && (pickedReqAcc || !roleAllowed);
       const shouldClearAfterSave = Boolean(container.__clearCanvasAfterOutgoing);
       const { archiveFormat, downloadPdfAfterSave, qrSizePx } = readArchiveChoiceFromRoot(modal, {
         archiveRadioName: 'out-archive-format',
@@ -7185,14 +7328,14 @@ function bindRecordOutgoingModal(container) {
       });
 
       if (actionMode === 'qr-only') {
-        setWordModalBusy(true, btnQrOnly, 'Menerbitkan QR ke Kanvas...');
+        setWordModalBusy(true, btnQrOnly, hasUnlockedCanvasQr ? 'Memperbarui QR...' : 'Menerbitkan QR...');
       } else if (actionMode === 'save-only') {
-        setWordModalBusy(true, btnSaveOnly, 'Menyimpan ke Surat Keluar...');
+        setWordModalBusy(true, btnSaveOnly, 'Menyimpan...');
       } else {
         setWordModalBusy(
           true,
-          btnConfirm,
-          requiresAcc ? 'Mengirim Antrean ACC Kepsek...' : hasUnlockedCanvasQr ? 'Mengunci Surat & QR...' : 'Mengesahkan & Menyimpan...'
+          isWordConfirmingLock ? btnConfirmLock : btnConfirm,
+          requiresAcc ? 'Mengirim ACC...' : 'Menyimpan...'
         );
       }
 
@@ -7212,13 +7355,11 @@ function bindRecordOutgoingModal(container) {
             existingVerification: existingVer,
             syncActiveDocMode: 'standard'
           });
+          setWordModalBusy(false);
           closeModal(false);
           refreshWordFloatingQrOverlay(container);
           syncWordOutgoingChipLabel();
-          showToast(
-            '📱 Barcode QR SAH sudah terpasang di kanvas! Silakan cek isi atau geser/atur ukuran QR, lalu klik "Simpan ke Surat Keluar" bila sudah pas.',
-            'success'
-          );
+          showToast('Barcode QR aktif di kanvas. Atur posisi bila perlu, lalu kunci ke Surat Keluar.', 'success');
           return;
         }
 
@@ -7232,6 +7373,7 @@ function bindRecordOutgoingModal(container) {
             syncActiveDocMode: 'standard',
             clearAfterSave: shouldClearAfterSave
           });
+          setWordModalBusy(false);
           closeModal(false);
           container.__clearCanvasAfterOutgoing = false;
           if (postPrintBar) postPrintBar.classList.add('hidden');
@@ -7240,10 +7382,7 @@ function bindRecordOutgoingModal(container) {
           } else {
             renderWordCanvas(container);
           }
-          showToast(
-            `⏳ Surat #${String(recorded.sequenceNumber).padStart(3, '0')} (${recorded.nomorSurat}) masuk Antrean ACC Kepala Sekolah! Anda bebas melanjutkan membuat surat lain.`,
-            'info'
-          );
+          showToast(`Surat #${String(recorded.sequenceNumber).padStart(3, '0')} (${recorded.nomorSurat}) masuk antrean ACC Kepala Sekolah.`, 'info');
           return;
         }
 
@@ -7261,34 +7400,47 @@ function bindRecordOutgoingModal(container) {
           clearAfterSave: shouldClearAfterSave
         });
 
+        setWordModalBusy(false);
         closeModal(false);
         container.__clearCanvasAfterOutgoing = false;
         if (postPrintBar) postPrintBar.classList.add('hidden');
-        const fmtTag = recorded.hasArchivedPdf ? ' • PDF 1:1' : '';
+        const fmtTag = recorded.hasArchivedPdf ? ' • PDF terkunci' : '';
 
         if (shouldClearAfterSave) {
           resetWordCanvasToBlank(container);
-          showToast(
-            `✓ Surat #${String(recorded.sequenceNumber).padStart(3, '0')} (${recorded.nomorSurat}) atas nama "${recorded.recipientName}" tersimpan${authorizeSah ? ' & DISAHKAN' : ''}${fmtTag} lalu kanvas dikosongkan!`,
-            'success'
-          );
+          showToast(`Surat ${recorded.nomorSurat} tersimpan${fmtTag} dan kanvas dikosongkan.`, 'success');
         } else {
           showToast(
-            `✓ Surat #${String(recorded.sequenceNumber).padStart(3, '0')} (${recorded.nomorSurat})${authorizeSah ? (cloudResult.ok ? ` DISAHKAN (QR Cloud Aktif${fmtTag})` : ` DISAHKAN (Lokal${fmtTag})`) : ` tersimpan${fmtTag}`} di Surat Keluar!`,
+            `Tercatat: ${recorded.nomorSurat}${authorizeSah ? (cloudResult.ok ? ` (QR aktif${fmtTag})` : ` (Lokal${fmtTag})`) : fmtTag}.`,
             'success'
           );
           renderWordCanvas(container);
         }
       } catch (err) {
-        showToast(err?.message || 'Gagal mencatat Surat Keluar.', err?.isPreFlightCancelled ? 'info' : 'error');
+        const msg = err?.message || 'Gagal mencatat Surat Keluar. Periksa koneksi lalu coba lagi.';
+        if (!err?.isPreFlightCancelled) {
+          showWordInlineError(msg);
+          setWordConfirmStep(false);
+        }
+        showToast(msg, err?.isPreFlightCancelled ? 'info' : 'error');
       } finally {
-        setWordModalBusy(false);
+        if (isWordModalBusy) setWordModalBusy(false);
       }
     };
 
     if (btnQrOnly) btnQrOnly.addEventListener('click', () => runWordModalAction('qr-only'));
     if (btnSaveOnly) btnSaveOnly.addEventListener('click', () => runWordModalAction('save-only'));
-    btnConfirm.addEventListener('click', () => runWordModalAction('authorize-and-save'));
+    if (btnConfirmLock) btnConfirmLock.addEventListener('click', () => runWordModalAction('authorize-and-save'));
+    btnConfirm.addEventListener('click', () => {
+      refreshWordPlaceholderState();
+      if (lastWordPlaceholderScan.hasPlaceholders) return;
+      const { requiresAcc: reqAcc } = readSelectedSignerRoleFromRoot(modal, 'out-signer-role');
+      if (reqAcc) {
+        runWordModalAction('authorize-and-save');
+        return;
+      }
+      setWordConfirmStep(true);
+    });
   }
 }
 
@@ -7651,44 +7803,76 @@ async function openWordSaveVaultModal(container, { mode = 'save', clearAfterSave
     ? `Salinan - ${activeEntry?.title || payload.title}`
     : payload.title;
 
+  const currentCategory = String(activeEntry?.category || payload.category || 'Surat Dinas Umum').trim();
+  const SAVE_FLOPPY_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>';
+  const CLOSE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+  const SPARK_INPUT_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.6 4.9L18.5 9.5l-4.9 1.6L12 16l-1.6-4.9-4.9-1.6 4.9-1.6L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>';
+  const CAL_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+
   modalRoot.innerHTML = `
-    <div class="modal-overlay">
-      <div class="modal-box" style="max-width: 480px; width: 92%;">
-        <div class="modal-header">
-          <h3>${isSaveAs ? ICON_COPY_DOC : ICON_SAVE} ${clearAfterSave ? 'Simpan ke Gudang Sebelum Mengosongkan' : (isSaveAs ? 'Save As / Duplikat ke Gudang Surat' : 'Simpan Dokumen Baru ke Gudang Surat')}</h3>
-          <button type="button" class="btn-icon" id="w-save-modal-close">&times;</button>
+    <div class="modal-overlay vault-save-overlay">
+      <div class="modal-box vault-save-dialog" role="dialog" aria-modal="true" aria-labelledby="w-vault-modal-title">
+        <div class="vault-save-head">
+          <h3 id="w-vault-modal-title">${isSaveAs ? ICON_COPY_DOC : SAVE_FLOPPY_SVG}<span>${clearAfterSave ? 'Simpan ke Gudang Sebelum Mengosongkan' : (isSaveAs ? 'Simpan Salinan Baru ke Gudang Surat' : 'Simpan Dokumen Baru ke Gudang Surat')}</span></h3>
+          <button type="button" class="vault-save-close" id="w-save-modal-close" aria-label="Tutup">${CLOSE_SVG}</button>
         </div>
-        <div class="modal-body" style="display: grid; gap: 10px;">
-          ${isSaveAs && activeEntry ? `<div class="auth-alert" style="background:#eff6ff; border-color:#bfdbfe; color:#1e3a8a; font-size:12px;">Membuat salinan independen baru dari <strong>${escapeHtml(activeEntry.title)}</strong> agar file acuan asli tetap terjaga.</div>` : ''}
-          <div id="w-vault-scan-slot">${buildMetaAutoScanBarHtml()}</div>
-          <div>
-            <label class="form-label">Judul Arsip (Rapih Otomatis)</label>
-            <input id="w-v-title" class="form-input" value="${escapeHtml(defaultTitle)}" />
-            <div id="w-v-dup-warn" class="hidden" style="margin-top:6px; padding:7px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; font-size:11.5px; color:#92400e;"></div>
+        <div class="vault-save-body">
+          ${isSaveAs && activeEntry ? `<div class="vault-save-notice">Membuat salinan baru dari <strong>${escapeHtml(activeEntry.title)}</strong> agar file acuan asli tetap terjaga.</div>` : ''}
+          <div id="w-vault-scan-slot">${buildVaultSaveScanBarHtml()}</div>
+          <div class="vault-save-field">
+            <label class="vault-save-label" for="w-v-title">Judul Arsip (Terformat Otomatis)</label>
+            <div class="vault-save-input-wrap is-ai-tinted">
+              <input id="w-v-title" class="vault-save-input has-icon-right" value="${escapeHtml(defaultTitle)}" autocomplete="off" />
+              <span class="vault-save-input-icon is-ai" aria-hidden="true">${SPARK_INPUT_SVG}</span>
+            </div>
+            <div id="w-v-dup-warn" class="vault-save-warn hidden" role="alert"></div>
           </div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-            <div><label class="form-label">Kategori</label><input id="w-v-cat" class="form-input" value="${escapeHtml(activeEntry?.category || payload.category)}" /></div>
-            <div><label class="form-label">Tanggal Surat</label><input id="w-v-date" class="form-input" value="${escapeHtml(payload.tanggalSurat || '')}" /></div>
+          <div class="vault-save-grid-2">
+            <div class="vault-save-field">
+              <label class="vault-save-label" for="w-v-cat">Kategori</label>
+              <select id="w-v-cat" class="vault-save-select">
+                ${buildVaultCategoryOptionsHtml(currentCategory)}
+              </select>
+            </div>
+            <div class="vault-save-field">
+              <label class="vault-save-label" for="w-v-date">Tanggal Surat</label>
+              <div class="vault-save-input-wrap">
+                <input id="w-v-date" class="vault-save-input has-icon-right" value="${escapeHtml(payload.tanggalSurat || '')}" autocomplete="off" />
+                <span class="vault-save-input-icon" aria-hidden="true">${CAL_SVG}</span>
+              </div>
+            </div>
           </div>
-          <div><label class="form-label">Atas Nama / Pihak Terkait</label><input id="w-v-person" class="form-input" value="${escapeHtml(payload.targetPerson || '')}" /></div>
-          <div><label class="form-label">Nomor Surat</label><input id="w-v-nomor" class="form-input" value="${escapeHtml(payload.nomorSurat)}" /></div>
-          <div><label class="form-label">Perihal / Keperluan</label><input id="w-v-hal" class="form-input" value="${escapeHtml(payload.perihal)}" /></div>
+          <div class="vault-save-field">
+            <label class="vault-save-label" for="w-v-person">Atas Nama / Pihak Terkait</label>
+            <input id="w-v-person" class="vault-save-input" value="${escapeHtml(payload.targetPerson || '')}" autocomplete="off" />
+          </div>
+          <div class="vault-save-field">
+            <label class="vault-save-label" for="w-v-nomor">Nomor Surat</label>
+            <input id="w-v-nomor" class="vault-save-input is-mono" value="${escapeHtml(payload.nomorSurat)}" autocomplete="off" />
+          </div>
+          <div class="vault-save-field">
+            <label class="vault-save-label" for="w-v-hal">Keperluan / Perihal</label>
+            <input id="w-v-hal" class="vault-save-input" value="${escapeHtml(payload.perihal)}" autocomplete="off" />
+          </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" id="w-save-modal-cancel">Batal</button>
-          <button type="button" class="btn btn-secondary hidden" id="w-save-overwrite-btn">Timpa File Sama</button>
-          <button type="button" class="btn btn-primary" id="w-save-modal-ok">${clearAfterSave ? 'Simpan &amp; Kosongkan Kertas' : (isSaveAs ? 'Save As (Simpan Duplikat)' : 'Simpan ke Gudang')}</button>
+        <div class="vault-save-footer">
+          <button type="button" class="vault-save-btn-secondary" id="w-save-modal-cancel">Batal</button>
+          <button type="button" class="vault-save-btn-secondary hidden" id="w-save-overwrite-btn">Timpa File Sama</button>
+          <button type="button" class="vault-save-btn-primary" id="w-save-modal-ok">${clearAfterSave ? 'Simpan &amp; Kosongkan' : (isSaveAs ? 'Simpan Salinan' : 'Simpan ke Gudang')}</button>
         </div>
       </div>
     </div>`;
 
+  const overlayEl = modalRoot.querySelector('.vault-save-overlay');
   const titleInput = modalRoot.querySelector('#w-v-title');
+  const catSelect = modalRoot.querySelector('#w-v-cat');
   const dupWarnEl = modalRoot.querySelector('#w-v-dup-warn');
   const overwriteBtn = modalRoot.querySelector('#w-save-overwrite-btn');
+  const saveOkBtn = modalRoot.querySelector('#w-save-modal-ok');
   let matchedDup = null;
 
   const cleanupVaultScan = wireMetaAutoScanBar({
-    rootEl: modalRoot.querySelector('.modal-body'),
+    rootEl: modalRoot.querySelector('.vault-save-body'),
     getContext: () => ({
       docModel: payload.document || buildModelFromCanvas(container),
       uploadedDocx: payload.uploadedDocx || null,
@@ -7696,29 +7880,53 @@ async function openWordSaveVaultModal(container, { mode = 'save', clearAfterSave
     }),
     fields: {
       titleEl: titleInput,
-      categoryEl: modalRoot.querySelector('#w-v-cat'),
+      categoryEl: catSelect,
       dateEl: modalRoot.querySelector('#w-v-date'),
       recipientEl: modalRoot.querySelector('#w-v-person'),
       perihalEl: modalRoot.querySelector('#w-v-hal')
     },
     forTemplate: false,
-    autoAiOnOpen: !isSaveAs
+    autoAiOnOpen: !isSaveAs,
+    onMetaApplied: (meta) => {
+      if (catSelect && meta?.category) {
+        const catVal = String(meta.category).trim();
+        if (catVal && ![...catSelect.options].some((o) => o.value === catVal)) {
+          const opt = document.createElement('option');
+          opt.value = catVal;
+          opt.textContent = catVal;
+          catSelect.prepend(opt);
+        }
+        if (catVal) catSelect.value = catVal;
+      }
+    }
   });
+  let cleanupWordSaveA11y = () => {};
   const closeModal = () => {
+    cleanupWordSaveA11y();
     cleanupVaultScan();
     modalRoot.innerHTML = '';
   };
+  cleanupWordSaveA11y = attachAuthorizeModalAccessibility(overlayEl, { onClose: closeModal });
+  overlayEl?.addEventListener('click', (e) => {
+    if (e.target === overlayEl) closeModal();
+  });
+  modalRoot.querySelector('.vault-save-body')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+      e.preventDefault();
+      saveOkBtn?.click();
+    }
+  });
 
   const checkDup = () => {
     const val = titleInput?.value.trim() || '';
     matchedDup = store.findLetterVaultByTitle(val);
     if (matchedDup) {
       if (matchedDup.isLockedTemplate || matchedDup.isMasterTemplate) {
-        dupWarnEl.textContent = `🔒 "${matchedDup.title}" berstatus ⭐ Master Terkunci dan dilindungi agar tidak tertimpa. Ubah judul untuk menyimpan Salinan Baru.`;
+        dupWarnEl.textContent = `"${matchedDup.title}" berstatus Master Terkunci agar tidak tertimpa. Ubah judul untuk menyimpan salinan baru.`;
         dupWarnEl.classList.remove('hidden');
         overwriteBtn?.classList.add('hidden');
       } else {
-        dupWarnEl.textContent = `⚠️ Judul "${matchedDup.title}" sudah ada di Gudang Surat. Ubah judul untuk duplikat terpisah, atau klik "Timpa File Sama".`;
+        dupWarnEl.textContent = `Judul "${matchedDup.title}" sudah ada di Gudang Surat. Ubah judul untuk file terpisah, atau klik "Timpa File Sama".`;
         dupWarnEl.classList.remove('hidden');
         overwriteBtn?.classList.remove('hidden');
       }
@@ -7836,15 +8044,39 @@ function resetWordCanvasToBlank(container) {
 function bindRefreshCanvasModal(container) {
   const btnRefresh = container.querySelector('#btn-refresh-canvas');
   const modal = container.querySelector('#modal-refresh-canvas');
+  const msgEl = container.querySelector('#word-win-save-msg');
   const btnClose = container.querySelector('#btn-close-refresh-modal');
   const btnCancel = container.querySelector('#btn-cancel-refresh-modal');
   const btnSaveVault = container.querySelector('#btn-refresh-save-vault');
   const btnSaveOutgoing = container.querySelector('#btn-refresh-save-outgoing');
   const btnDiscard = container.querySelector('#btn-refresh-discard');
+  const footerBtns = [btnSaveVault, btnSaveOutgoing, btnDiscard, btnCancel].filter(Boolean);
 
   if (!btnRefresh) return;
 
-  const closeRefreshModal = () => modal?.classList.add('hidden');
+  let cleanupRefreshA11y = null;
+  const onRefreshKeyDown = (e) => {
+    if (!modal || modal.classList.contains('hidden')) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const idx = footerBtns.indexOf(document.activeElement);
+      if (idx !== -1) {
+        e.preventDefault();
+        const next = e.key === 'ArrowRight'
+          ? (idx + 1) % footerBtns.length
+          : (idx - 1 + footerBtns.length) % footerBtns.length;
+        footerBtns[next]?.focus();
+      }
+    }
+  };
+
+  const closeRefreshModal = () => {
+    if (typeof cleanupRefreshA11y === 'function') {
+      cleanupRefreshA11y();
+      cleanupRefreshA11y = null;
+    }
+    document.removeEventListener('keydown', onRefreshKeyDown, true);
+    modal?.classList.add('hidden');
+  };
   if (btnClose) btnClose.addEventListener('click', closeRefreshModal);
   if (btnCancel) btnCancel.addEventListener('click', closeRefreshModal);
   if (modal) {
@@ -7861,7 +8093,17 @@ function bindRefreshCanvasModal(container) {
       return;
     }
     if (modal) {
+      const activeEntry = store.getActiveVaultEntry('standard');
+      const rawDocName = String(activeEntry?.title || activeEntry?.name || 'Dokumen Baru.docx').trim();
+      const displayDocName = /\.docx$/i.test(rawDocName) ? rawDocName : `${rawDocName}.docx`;
+      if (msgEl) {
+        msgEl.textContent = `Apakah Anda ingin menyimpan perubahan pada ${displayDocName} sebelum membuat lembar baru?`;
+      }
       modal.classList.remove('hidden');
+      if (typeof cleanupRefreshA11y === 'function') cleanupRefreshA11y();
+      cleanupRefreshA11y = attachAuthorizeModalAccessibility(modal, { onClose: closeRefreshModal });
+      document.addEventListener('keydown', onRefreshKeyDown, true);
+      requestAnimationFrame(() => btnSaveVault?.focus());
     } else {
       resetWordCanvasToBlank(container);
     }

@@ -152,6 +152,220 @@ export function readArchiveChoiceFromRoot(rootEl, {
 }
 
 /**
+ * Memindai placeholder kurung siku (/\[[^\]]+\]/g) pada isi dokumen / halaman aktif.
+ */
+export function scanDocumentBracketPlaceholders({
+  docModel = null,
+  smartPages = null,
+  rootEl = null
+} = {}) {
+  const chunks = [];
+  const pushText = (val) => {
+    const s = String(val || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (s) chunks.push(s);
+  };
+
+  if (rootEl && typeof rootEl.querySelectorAll === 'function') {
+    const editablePages = rootEl.querySelectorAll('.smart-editable-page, .word-paper-sheet, [contenteditable="true"]');
+    if (editablePages.length > 0) {
+      editablePages.forEach((el) => pushText(el.innerText || el.textContent || ''));
+    } else {
+      pushText(rootEl.innerText || rootEl.textContent || '');
+    }
+  }
+
+  if (chunks.length === 0 && Array.isArray(smartPages) && smartPages.length > 0) {
+    smartPages.forEach((p) => pushText(p?.html || p?.text || ''));
+  }
+
+  if (chunks.length === 0 && docModel && Array.isArray(docModel.blocks)) {
+    for (const b of docModel.blocks) {
+      if (!b || typeof b !== 'object') continue;
+      pushText(b.title);
+      pushText(b.text);
+      pushText(b.city);
+      pushText(b.date);
+      pushText(b.name);
+      if (Array.isArray(b.runs)) b.runs.forEach((r) => pushText(r?.text));
+      if (Array.isArray(b.rows)) {
+        b.rows.forEach((row) => {
+          const cells = Array.isArray(row) ? row : (row?.cells || []);
+          cells.forEach((cell) => {
+            pushText(cell?.text);
+            if (Array.isArray(cell?.paragraphs)) {
+              cell.paragraphs.forEach((p) => {
+                pushText(p?.text);
+                if (Array.isArray(p?.runs)) p.runs.forEach((r) => pushText(r?.text));
+              });
+            }
+          });
+        });
+      }
+    }
+  }
+
+  const combined = chunks.join(' ');
+  const matches = combined.match(/\[[^\]]+\]/g) || [];
+  const seen = new Set();
+  const items = [];
+
+  for (const raw of matches) {
+    const inner = raw.slice(1, -1).replace(/\s+/g, ' ').trim();
+    if (!inner || /^\d+$/.test(inner)) continue;
+    const key = inner.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({ raw, label: inner });
+  }
+
+  const labels = items.map((it) => it.label);
+  let summaryText = '';
+  if (labels.length === 1) {
+    summaryText = labels[0];
+  } else if (labels.length === 2) {
+    summaryText = `${labels[0]} dan ${labels[1]}`;
+  } else if (labels.length <= 4) {
+    summaryText = `${labels.slice(0, -1).join(', ')}, dan ${labels[labels.length - 1]}`;
+  } else if (labels.length > 4) {
+    summaryText = `${labels.slice(0, 3).join(', ')}, dan ${labels.length - 3} lainnya`;
+  }
+
+  const isStudentFocused = labels.some((lbl) => /\b(siswa|murid|nisn|nis|kelas|orang\s*tua|wali|jurusan|nama)\b/i.test(lbl));
+  const headingText = items.length > 0
+    ? (isStudentFocused ? `${items.length} data siswa belum diisi` : `${items.length} data dokumen belum diisi`)
+    : '';
+
+  return {
+    count: items.length,
+    totalMatches: matches.length,
+    items,
+    summaryText,
+    headingText,
+    hasPlaceholders: items.length > 0
+  };
+}
+
+/**
+ * Melompat, menggulir, dan menyorot placeholder [ ... ] pertama di dalam area kanvas yang dapat diedit.
+ */
+export function jumpToFirstBracketPlaceholder(rootEl, firstRaw = '') {
+  if (!rootEl || typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') {
+    return false;
+  }
+  const scopes = [...rootEl.querySelectorAll('.smart-editable-page, [contenteditable="true"]')];
+  const targets = scopes.length > 0 ? scopes : [rootEl];
+  const re = /\[[^\]]+\]/;
+
+  for (const scope of targets) {
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const txt = node.nodeValue || '';
+      const exactIdx = firstRaw ? txt.indexOf(firstRaw) : -1;
+      const m = exactIdx !== -1 ? { index: exactIdx, 0: firstRaw } : re.exec(txt);
+      if (!m) continue;
+      const start = m.index;
+      const end = start + m[0].length;
+      const editableHost = node.parentElement?.closest?.('[contenteditable="true"]') || scope;
+      try {
+        node.parentElement?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        editableHost?.focus?.({ preventScroll: true });
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, end);
+        const sel = window.getSelection?.();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Membaca pilihan pejabat penandatangan baik dari <select> maupun <input type="radio">.
+ */
+export function readSelectedSignerRoleFromRoot(rootEl, controlName = 'out-signer-role', fallbackRole = 'kepala_sekolah') {
+  if (!rootEl) return { role: fallbackRole, requiresAcc: false };
+  const selectEl = rootEl.querySelector(`select[name="${controlName}"]`);
+  if (selectEl) {
+    const opt = selectEl.selectedOptions?.[0] || selectEl.options?.[selectEl.selectedIndex];
+    return {
+      role: selectEl.value || fallbackRole,
+      requiresAcc: opt?.dataset?.requiresAcc === '1'
+    };
+  }
+  const radioEl = rootEl.querySelector(`input[name="${controlName}"]:checked`);
+  return {
+    role: radioEl?.value || fallbackRole,
+    requiresAcc: radioEl?.dataset?.requiresAcc === '1'
+  };
+}
+
+/**
+ * Mengunci fokus keyboard (focus trap) & shortcut Escape di dalam modal pengesahan.
+ */
+export function attachAuthorizeModalAccessibility(overlayEl, { onClose = () => {}, onEscape = null, isBusy = () => false } = {}) {
+  if (!overlayEl || typeof document === 'undefined') return () => {};
+  const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const dialogEl = overlayEl.querySelector('.authorize-modal-wide') || overlayEl;
+  dialogEl.setAttribute('role', 'dialog');
+  dialogEl.setAttribute('aria-modal', 'true');
+
+  const getFocusable = () => [...dialogEl.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )].filter((el) => {
+    const style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    return (!style || (style.display !== 'none' && style.visibility !== 'hidden')) && el.offsetParent !== null;
+  });
+
+  const handleKeydown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (isBusy()) return;
+      if (typeof onEscape === 'function' && onEscape() === true) return;
+      onClose();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const list = getFocusable();
+      if (list.length === 0) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !dialogEl.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !dialogEl.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  };
+
+  document.addEventListener('keydown', handleKeydown, true);
+  requestAnimationFrame(() => {
+    const list = getFocusable();
+    if (list.length > 0 && !dialogEl.contains(document.activeElement)) {
+      list[0].focus();
+    }
+  });
+
+  return () => {
+    document.removeEventListener('keydown', handleKeydown, true);
+    if (previouslyFocused && document.contains(previouslyFocused)) {
+      try { previouslyFocused.focus(); } catch {}
+    }
+  };
+}
+
+/**
  * Shared HTML snippet for Signer Authorization & Outgoing Archive Format Selector inside Catat Surat Keluar modals.
  */
 export function buildSignerRoleSelectorHtml({
@@ -180,47 +394,33 @@ export function buildSignerRoleSelectorHtml({
     ? clampOutgoingQrSizePx(explicitCanvasPx, savedQrPx)
     : savedQrPx;
   const qrPresetOptions = [
-    { px: 76, label: '76 px • Kecil', sub: '~2,0 cm • Hemat ruang' },
-    { px: 94, label: '94 px • Pas & Jelas', sub: '~2,5 cm • Rekomendasi' },
-    { px: 114, label: '114 px • Besar', sub: '~3,0 cm • Tegas' }
+    { px: 76, label: '76 px • Kecil', cmLabel: '2,0 cm' },
+    { px: 94, label: '94 px • Pas & Jelas', cmLabel: '2,5 cm' },
+    { px: 114, label: '114 px • Besar', cmLabel: '3,0 cm' }
   ];
   const hasCustomQrSize = !qrPresetOptions.some(opt => opt.px === resolvedQrPx);
   if (hasCustomQrSize) {
-    qrPresetOptions.push({ px: resolvedQrPx, label: `${resolvedQrPx} px • Kanvas`, sub: 'Ukuran kustom' });
+    const customCm = (resolvedQrPx / 37.8).toFixed(1).replace('.', ',');
+    qrPresetOptions.push({ px: resolvedQrPx, label: `${resolvedQrPx} px • Kanvas`, cmLabel: `${customCm} cm` });
   }
   const qrSizeCardsHtml = qrPresetOptions.map(opt => `
-    <label class="signer-role-option" title="Kunci ukuran Barcode QR di Surat Keluar (${opt.label})">
-      <input type="radio" name="${escPrintHtml(qrSizeRadioName)}" value="${opt.px}" ${opt.px === resolvedQrPx ? 'checked' : ''} />
-      <div class="signer-role-card">
-        <div class="signer-role-title">${escPrintHtml(opt.label)}</div>
-        <div class="signer-role-name">${escPrintHtml(opt.sub)}</div>
-      </div>
+    <label class="auth-seg-opt" title="${escPrintHtml(opt.label)}">
+      <input type="radio" name="${escPrintHtml(qrSizeRadioName)}" value="${opt.px}" aria-label="${escPrintHtml(opt.label)}" ${opt.px === resolvedQrPx ? 'checked' : ''} />
+      <span class="auth-seg-btn">${escPrintHtml(opt.cmLabel)}</span>
     </label>
   `).join('');
 
-  const roles = selectable.map(opt => {
+  const roleOptionsHtml = selectable.map(opt => {
     const info = buildSignerSelectionInfo(school, opt.id);
-    const checked = opt.id === resolvedDefault ? 'checked' : '';
+    const selected = opt.id === resolvedDefault ? 'selected' : '';
     const allowSelection = opt.allowed || canRequestAcc;
     const disabledAttr = allowSelection ? '' : 'disabled';
     const requiresAccAttr = !opt.allowed && canRequestAcc ? '1' : '0';
-    const lockTag = !opt.allowed
-      ? (canRequestAcc
-          ? `<div style="font-size:10px;color:#b45309;font-weight:700;margin-top:2px;">📨 Minta ACC Kepsek</div>`
-          : `<div style="font-size:10px;color:#b45309;font-weight:700;margin-top:2px;">🔒 Perlu Izin Kepsek/Admin</div>`)
-      : (opt.delegated
-          ? `<div style="font-size:10px;color:#15803d;font-weight:700;margin-top:2px;">✓ Izin Delegasi Aktif</div>`
-          : '');
-    return `
-      <label class="signer-role-option ${opt.allowed ? '' : (canRequestAcc ? 'is-request-acc' : 'is-locked')}" title="${escPrintHtml(opt.lockReason || opt.description)}">
-        <input type="radio" name="${escPrintHtml(radioName)}" value="${escPrintHtml(opt.id)}" data-requires-acc="${requiresAccAttr}" ${checked} ${disabledAttr} />
-        <div class="signer-role-card">
-          <div class="signer-role-title">${escPrintHtml(opt.label)}</div>
-          <div class="signer-role-name">${escPrintHtml(info.signerName)}</div>
-          ${lockTag}
-        </div>
-      </label>
-    `;
+    const suffix = !opt.allowed
+      ? (canRequestAcc ? ' — Perlu ACC Kepsek' : ' — Perlu izin')
+      : (opt.delegated ? ' — Delegasi' : '');
+    const displayLabel = `${info.signerName} (${opt.label})${suffix}`;
+    return `<option value="${escPrintHtml(opt.id)}" data-requires-acc="${requiresAccAttr}" ${selected} ${disabledAttr}>${escPrintHtml(displayLabel)}</option>`;
   }).join('');
 
   const hasUnlockedCanvasQr = Boolean(
@@ -238,65 +438,55 @@ export function buildSignerRoleSelectorHtml({
       <label class="authorize-toggle-row">
         <input type="checkbox" id="${escPrintHtml(checkboxId)}" checked />
         <div>
-          <strong>🛡️ Nyatakan SAH / Ajukan ACC &amp; Terbitkan Barcode QR</strong>
-          <small>Barcode QR akan aktif setelah pengesahan SAH${isDelegated ? ' (Delegasi Pengesahan Kepala Sekolah ke TU Aktif)' : ''}. ${canRequestAcc && hasLockedKepsekOption ? 'Jika memilih Kepala Sekolah tanpa izin delegasi, surat otomatis masuk ke antrean ACC Kepala Sekolah.' : ''}</small>
+          <strong>Nyatakan sah dan terbitkan Barcode QR</strong>
+          <small>QR aktif setelah pengesahan${isDelegated ? ' (delegasi TU aktif)' : ''}.${canRequestAcc && hasLockedKepsekOption ? ' Pilihan Kepala Sekolah otomatis masuk antrean ACC.' : ''}</small>
         </div>
       </label>
     `
     : `
-      <div class="authorize-status-strip">
-        <div>
-          <strong>${
-            hasUnlockedCanvasQr
-              ? '✓ Barcode QR SAH Sudah Aktif di Kanvas'
-              : hasLockedOutgoingQr
-              ? '✓ Dokumen Sudah Tercatat di Surat Keluar'
-              : '🛡️ Pengesahan Digital, Barcode QR &amp; Arsip'
-          }</strong>
-          <small>${
-            hasUnlockedCanvasQr
-              ? `ID QR: ${escPrintHtml(existingVerification.verificationId || '-')} • Atur posisi di kertas bila perlu, lalu klik <b>Kunci &amp; Simpan ke Surat Keluar</b>.`
-              : hasLockedOutgoingQr
-              ? `Tercatat sebagai ${escPrintHtml(existingVerification.nomorSurat || 'Surat Keluar SAH')}. Anda tetap dapat menyimpan ulang jika dibutuhkan.`
-              : `Pilih pejabat, bentuk arsip, &amp; ukuran QR.${isDelegated ? ' (Izin Delegasi Kepsek ke TU aktif)' : ''} Bisa pilih <b>Terbitkan QR Dulu</b> atau <b>Sahkan &amp; Simpan</b> langsung.`
-          }</small>
-        </div>
+      <div class="authorize-status-strip sr-only" role="status">
+        ${
+          hasUnlockedCanvasQr
+            ? `Barcode QR SAH Sudah Aktif di Kanvas — ${escPrintHtml(existingVerification.verificationId || '-')}`
+            : hasLockedOutgoingQr
+            ? `Dokumen Sudah Tercatat di Surat Keluar — ${escPrintHtml(existingVerification.nomorSurat || '')}`
+            : 'Status draf siap disahkan'
+        }
       </div>
     `;
 
   return `
     <div class="authorize-box">
       ${topHeaderHtml}
-      <div class="signer-role-section">
-        <div class="signer-role-heading">Pejabat Penandatangan / Pengesahan:</div>
-        <div class="signer-role-grid">${roles}</div>
+      <div class="auth-ctrl-group">
+        <label class="auth-ctrl-label" for="${escPrintHtml(radioName)}-select">Penandatangan</label>
+        <select id="${escPrintHtml(radioName)}-select" class="auth-select" name="${escPrintHtml(radioName)}" data-signer-role-select="true">
+          ${roleOptionsHtml}
+        </select>
       </div>
-      <div class="archive-format-section">
-        <div class="signer-role-heading">Bentuk Simpan di Surat Keluar:</div>
-        <div class="archive-format-grid">
-          <label class="signer-role-option" title="Langsung bekukan jadi file PDF Vektor 1:1 saat dikunci agar tata letak, tabel &amp; posisi QR tidak pernah bergeser atau rusak">
+      <div class="auth-ctrl-group">
+        <span class="auth-ctrl-label">Format arsip</span>
+        <div class="auth-segmented" role="radiogroup" aria-label="Format arsip">
+          <label class="auth-seg-opt" title="Bekukan menjadi berkas PDF 1:1 permanen">
             <input type="radio" name="${escPrintHtml(archiveRadioName)}" value="pdf" ${resolvedArchiveFmt === 'pdf' ? 'checked' : ''} />
-            <div class="signer-role-card">
-              <div class="signer-role-title">📄 PDF Tetap 1:1 <span class="archive-format-badge">Anti-Rusak</span></div>
-              <div class="signer-role-name">Bekukan permanen persis layar di semua perangkat.</div>
-            </div>
+            <span class="auth-seg-btn">PDF terkunci</span>
           </label>
-          <label class="signer-role-option" title="Simpan sebagai dokumen Word (.docx) &amp; snapshot standar yang tetap bisa diunduh dalam .docx atau PDF">
+          <label class="auth-seg-opt" title="Simpan sebagai dokumen Word (.docx)">
             <input type="radio" name="${escPrintHtml(archiveRadioName)}" value="docx" ${resolvedArchiveFmt === 'docx' ? 'checked' : ''} />
-            <div class="signer-role-card">
-              <div class="signer-role-title">📝 Dokumen Biasa (.docx)</div>
-              <div class="signer-role-name">Simpan arsip Word standar (.docx &amp; PDF tersedia).</div>
-            </div>
+            <span class="auth-seg-btn">Word (.docx)</span>
           </label>
         </div>
         <label class="archive-format-dl-row" data-archive-dl-for="${escPrintHtml(archiveRadioName)}" style="display:${resolvedArchiveFmt === 'pdf' ? 'flex' : 'none'};">
           <input type="checkbox" id="${escPrintHtml(downloadPdfCheckboxId)}" />
-          <span>⬇️ Sekaligus unduh berkas PDF setelah disimpan ke Surat Keluar</span>
+          <span>Unduh PDF otomatis setelah disimpan</span>
         </label>
       </div>
-      <div class="archive-format-section">
-        <div class="signer-role-heading">Ukuran Barcode QR di Surat Keluar (Dikunci Permanen):</div>
-        <div class="qr-size-choice-grid ${hasCustomQrSize ? 'has-custom' : ''}">${qrSizeCardsHtml}</div>
+      <div class="auth-ctrl-group">
+        <span class="auth-ctrl-label">Ukuran QR</span>
+        <div class="auth-segmented qr-size-choice-grid ${hasCustomQrSize ? 'has-custom' : ''}" role="radiogroup" aria-label="Ukuran QR">
+          ${qrSizeCardsHtml}
+        </div>
+        <p class="auth-ctrl-hint">2,5 cm disarankan. Terkunci setelah disimpan.</p>
       </div>
     </div>
   `;

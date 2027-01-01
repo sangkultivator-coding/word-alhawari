@@ -22,6 +22,7 @@ import {
 import {
   buildPrintQrBoxHtml,
   runDocumentPreFlightCheck,
+  scanDocumentBracketPlaceholders,
   clampOutgoingQrSizePx,
   buildSignerRoleSelectorHtml,
   issueCanvasQrOnly,
@@ -1693,4 +1694,42 @@ test('Kalibrasi QR multi-baris TTD tidak menimpa baris tanggal/Kepala Sekolah & 
   assert.match(outgoingSrc, /id="out-layout-block-bar"/);
   assert.match(outgoingSrc, /updateOutgoingQrPlacementCloud/);
   assert.match(outgoingSrc, /mountInteractiveFloatingQr/);
+});
+
+test('Popup Pengesahan Surat Keluar: scan placeholder [..], mode Draf vs QR Aktif, dropdown penandatangan & segmen 2,0/2,5/3,0 cm', () => {
+  // 1. Scan placeholder /\[[^\]]+\]/g
+  const scanRes = scanDocumentBracketPlaceholders({
+    docModel: {
+      blocks: [
+        { type: 'paragraph', text: 'Yang bertanda tangan menerangkan bahwa [Nama], NISN [NISN], kelas [kelas] ([Nama]) telah melanggar tata tertib.' }
+      ]
+    }
+  });
+  assert.equal(scanRes.hasPlaceholders, true);
+  assert.equal(scanRes.count, 3, 'Duplikat [Nama] harus dihitung sekali -> 3 item unik');
+  assert.equal(scanRes.headingText, '3 data siswa belum diisi');
+  assert.equal(scanRes.summaryText, 'Nama, NISN, dan kelas');
+
+  const cleanScan = scanDocumentBracketPlaceholders({
+    docModel: {
+      blocks: [{ type: 'paragraph', text: 'Ahmad Rizky Pratama, NISN 0091234567, kelas X DPIB.' }]
+    }
+  });
+  assert.equal(cleanScan.hasPlaceholders, false);
+  assert.equal(cleanScan.count, 0);
+
+  // 2. Render panel kanan: dropdown Penandatangan, segmen PDF terkunci / Word (.docx), segmen 2,0 / 2,5 / 3,0 cm (default 2,5 cm)
+  const draftHtml = buildSignerRoleSelectorHtml({ showInlineToggle: false, existingVerification: null });
+  assert.ok(draftHtml.includes('<select'), 'Penandatangan harus menggunakan dropdown <select>');
+  assert.ok(draftHtml.includes('PDF terkunci') && draftHtml.includes('Word (.docx)'));
+  assert.ok(draftHtml.includes('2,0 cm') && draftHtml.includes('2,5 cm') && draftHtml.includes('3,0 cm'));
+  assert.ok(draftHtml.includes('value="94" aria-label="94 px • Pas &amp; Jelas" checked') || draftHtml.includes('value="94" aria-label="94 px • Pas & Jelas" checked'), 'Default QR harus 2,5 cm (94px)');
+  assert.ok(!draftHtml.includes('Barcode QR SAH Sudah Aktif di Kanvas'), 'Status Draf tidak boleh menyebut QR aktif');
+
+  const activeHtml = buildSignerRoleSelectorHtml({
+    showInlineToggle: false,
+    existingVerification: { isVerifiedSah: true, qrDataUrl: 'data:image/png;base64,AA==', verificationId: 'SMKIT-2027-PBR-WUGXDPVE', outgoingId: '' }
+  });
+  assert.ok(activeHtml.includes('Barcode QR SAH Sudah Aktif di Kanvas'));
+  assert.ok(activeHtml.includes('SMKIT-2027-PBR-WUGXDPVE'));
 });

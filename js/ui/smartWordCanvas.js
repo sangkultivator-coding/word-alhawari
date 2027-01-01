@@ -83,7 +83,7 @@ import { COPILOT_SYSTEM_PROMPT, buildCopilotUserPrompt } from '../ai/prompts.js'
 import { summarizeKnowledgeBaseStats, describeAiMatchFeedback } from '../ai/knowledgeBase.js';
 import { extractClipboardImageFiles, processEmbeddedImageSource, clampImageWidthCm } from '../letters/imageMedia.js';
 import { buildDocImageFigureHtml, attachInteractiveImages, attachInteractiveSignatureElements, normalizeWrapMode } from './imageCanvasHelper.js';
-import { renderCanvasVaultBadge, openLockedMasterSaveChoiceModal, buildMetaAutoScanBarHtml, wireMetaAutoScanBar } from './vaultSaveHelper.js';
+import { renderCanvasVaultBadge, openLockedMasterSaveChoiceModal, buildMetaAutoScanBarHtml, buildVaultSaveScanBarHtml, buildVaultCategoryOptionsHtml, wireMetaAutoScanBar } from './vaultSaveHelper.js';
 import { mountCompactChatDrawer } from './aiChatWorkspace.js';
 import { renderDocx } from '../docx/render.js';
 import { downloadFile } from '../utils/download.js';
@@ -94,6 +94,10 @@ import {
   buildSignerRoleSelectorHtml,
   wireArchiveFormatSelector,
   readArchiveChoiceFromRoot,
+  readSelectedSignerRoleFromRoot,
+  scanDocumentBracketPlaceholders,
+  jumpToFirstBracketPlaceholder,
+  attachAuthorizeModalAccessibility,
   authorizeAndRecordOutgoing,
   issueCanvasQrOnly,
   updateExistingOutgoingFromEditor,
@@ -7036,44 +7040,76 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       ? `Salinan - ${activeEntry?.title || autoMeta.formattedTitle}`
       : autoMeta.formattedTitle;
 
+    const currentCategory = String(activeEntry?.category || autoMeta.category || 'Surat Dinas Umum').trim();
+    const SAVE_FLOPPY_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>';
+    const CLOSE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    const SPARK_INPUT_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.6 4.9L18.5 9.5l-4.9 1.6L12 16l-1.6-4.9-4.9-1.6 4.9-1.6L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></svg>';
+    const CAL_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+
     modalRoot.innerHTML = `
-      <div class="modal-overlay">
-        <div class="modal-box" style="max-width: 510px;">
-          <div class="modal-header">
-            <h3>${isSaveAs ? ICON_COPY_DOC : ICON_SAVE} ${clearAfterSave ? 'Simpan ke Gudang Sebelum Mengosongkan' : (isSaveAs ? 'Save As / Duplikat ke Gudang Surat' : 'Simpan Dokumen Baru ke Gudang Surat')}</h3>
-            <button class="btn-icon" id="smart-modal-close">✕</button>
+      <div class="modal-overlay vault-save-overlay">
+        <div class="modal-box vault-save-dialog" role="dialog" aria-modal="true" aria-labelledby="sm-vault-modal-title">
+          <div class="vault-save-head">
+            <h3 id="sm-vault-modal-title">${isSaveAs ? ICON_COPY_DOC : SAVE_FLOPPY_SVG}<span>${clearAfterSave ? 'Simpan ke Gudang Sebelum Mengosongkan' : (isSaveAs ? 'Simpan Salinan Baru ke Gudang Surat' : 'Simpan Dokumen Baru ke Gudang Surat')}</span></h3>
+            <button type="button" class="vault-save-close" id="smart-modal-close" aria-label="Tutup">${CLOSE_SVG}</button>
           </div>
-          <div class="modal-body" style="display:grid; gap:10px;">
-            ${isSaveAs && activeEntry ? `<div class="auth-alert" style="background:#eff6ff; border-color:#bfdbfe; color:#1e3a8a; font-size:12px;">Membuat salinan independen baru dari <strong>${escapeHtmlText(activeEntry.title)}</strong> agar dokumen asli tetap aman tanpa tertimpa.</div>` : ''}
-            <div id="sm-v-scan-slot">${buildMetaAutoScanBarHtml()}</div>
-            <div>
-              <label class="form-label">Judul Arsip (Terformat Otomatis)</label>
-              <input id="sm-v-title" class="form-input" value="${escapeHtmlText(defaultTitle)}">
-              <div id="sm-v-dup-warn" class="hidden" style="margin-top:6px; padding:7px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; font-size:11.5px; color:#92400e;"></div>
+          <div class="vault-save-body">
+            ${isSaveAs && activeEntry ? `<div class="vault-save-notice">Membuat salinan baru dari <strong>${escapeHtmlText(activeEntry.title)}</strong> agar dokumen asli tetap terjaga.</div>` : ''}
+            <div id="sm-v-scan-slot">${buildVaultSaveScanBarHtml()}</div>
+            <div class="vault-save-field">
+              <label class="vault-save-label" for="sm-v-title">Judul Arsip (Terformat Otomatis)</label>
+              <div class="vault-save-input-wrap is-ai-tinted">
+                <input id="sm-v-title" class="vault-save-input has-icon-right" value="${escapeHtmlText(defaultTitle)}" autocomplete="off">
+                <span class="vault-save-input-icon is-ai" aria-hidden="true">${SPARK_INPUT_SVG}</span>
+              </div>
+              <div id="sm-v-dup-warn" class="vault-save-warn hidden" role="alert"></div>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-              <div><label class="form-label">Kategori</label><input id="sm-v-cat" class="form-input" value="${escapeHtmlText(activeEntry?.category || autoMeta.category)}"></div>
-              <div><label class="form-label">Tanggal Surat</label><input id="sm-v-date" class="form-input" value="${escapeHtmlText(autoMeta.tanggalSurat)}"></div>
+            <div class="vault-save-grid-2">
+              <div class="vault-save-field">
+                <label class="vault-save-label" for="sm-v-cat">Kategori</label>
+                <select id="sm-v-cat" class="vault-save-select">
+                  ${buildVaultCategoryOptionsHtml(currentCategory)}
+                </select>
+              </div>
+              <div class="vault-save-field">
+                <label class="vault-save-label" for="sm-v-date">Tanggal Surat</label>
+                <div class="vault-save-input-wrap">
+                  <input id="sm-v-date" class="vault-save-input has-icon-right" value="${escapeHtmlText(autoMeta.tanggalSurat)}" autocomplete="off">
+                  <span class="vault-save-input-icon" aria-hidden="true">${CAL_SVG}</span>
+                </div>
+              </div>
             </div>
-            <div><label class="form-label">Atas Nama / Pihak Terkait</label><input id="sm-v-person" class="form-input" value="${escapeHtmlText(autoMeta.recipientName)}"></div>
-            <div><label class="form-label">Nomor Surat</label><input id="sm-v-nomor" class="form-input" value="${escapeHtmlText(autoMeta.nomorSurat || snap.nomorSurat)}"></div>
-            <div><label class="form-label">Keperluan / Perihal</label><input id="sm-v-hal" class="form-input" value="${escapeHtmlText(autoMeta.perihal)}"></div>
+            <div class="vault-save-field">
+              <label class="vault-save-label" for="sm-v-person">Atas Nama / Pihak Terkait</label>
+              <input id="sm-v-person" class="vault-save-input" value="${escapeHtmlText(autoMeta.recipientName)}" autocomplete="off">
+            </div>
+            <div class="vault-save-field">
+              <label class="vault-save-label" for="sm-v-nomor">Nomor Surat</label>
+              <input id="sm-v-nomor" class="vault-save-input is-mono" value="${escapeHtmlText(autoMeta.nomorSurat || snap.nomorSurat)}" autocomplete="off">
+            </div>
+            <div class="vault-save-field">
+              <label class="vault-save-label" for="sm-v-hal">Keperluan / Perihal</label>
+              <input id="sm-v-hal" class="vault-save-input" value="${escapeHtmlText(autoMeta.perihal)}" autocomplete="off">
+            </div>
           </div>
-          <div class="modal-footer">
-            <button class="btn btn-secondary" id="smart-modal-cancel">Batal</button>
-            <button class="btn btn-secondary hidden" id="smart-modal-overwrite-btn" title="Timpa file gudang dengan judul yang sama">Timpa File Sama</button>
-            <button class="btn btn-primary" id="smart-modal-save-ok">${clearAfterSave ? 'Simpan &amp; Kosongkan Kertas' : (isSaveAs ? 'Save As (Simpan Duplikat)' : 'Simpan ke Gudang')}</button>
+          <div class="vault-save-footer">
+            <button type="button" class="vault-save-btn-secondary" id="smart-modal-cancel">Batal</button>
+            <button type="button" class="vault-save-btn-secondary hidden" id="smart-modal-overwrite-btn" title="Timpa file gudang dengan judul yang sama">Timpa File Sama</button>
+            <button type="button" class="vault-save-btn-primary" id="smart-modal-save-ok">${clearAfterSave ? 'Simpan &amp; Kosongkan' : (isSaveAs ? 'Simpan Salinan' : 'Simpan ke Gudang')}</button>
           </div>
         </div>
       </div>`;
 
+    const overlayEl = modalRoot.querySelector('.vault-save-overlay');
     const titleInput = modalRoot.querySelector('#sm-v-title');
+    const catSelect = modalRoot.querySelector('#sm-v-cat');
     const dupWarnEl = modalRoot.querySelector('#sm-v-dup-warn');
     const overwriteBtn = modalRoot.querySelector('#smart-modal-overwrite-btn');
+    const saveOkBtn = modalRoot.querySelector('#smart-modal-save-ok');
     let matchedDup = null;
 
     const cleanupSmartVaultScan = wireMetaAutoScanBar({
-      rootEl: modalRoot.querySelector('.modal-body'),
+      rootEl: modalRoot.querySelector('.vault-save-body'),
       getContext: () => ({
         docModel: getActiveSmartDocModel(),
         smartPages: collectLivePagesData(),
@@ -7081,30 +7117,54 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       }),
       fields: {
         titleEl: titleInput,
-        categoryEl: modalRoot.querySelector('#sm-v-cat'),
+        categoryEl: catSelect,
         dateEl: modalRoot.querySelector('#sm-v-date'),
         recipientEl: modalRoot.querySelector('#sm-v-person'),
         perihalEl: modalRoot.querySelector('#sm-v-hal')
       },
       forTemplate: false,
-      autoAiOnOpen: !isSaveAs
+      autoAiOnOpen: !isSaveAs,
+      onMetaApplied: (meta) => {
+        if (catSelect && meta?.category) {
+          const catVal = String(meta.category).trim();
+          if (catVal && ![...catSelect.options].some((o) => o.value === catVal)) {
+            const opt = document.createElement('option');
+            opt.value = catVal;
+            opt.textContent = catVal;
+            catSelect.prepend(opt);
+          }
+          if (catVal) catSelect.value = catVal;
+        }
+      }
     });
 
+    let cleanupSaveA11y = () => {};
     const closeSmartSaveModal = () => {
+      cleanupSaveA11y();
       cleanupSmartVaultScan();
       closeSmartModal();
     };
+    cleanupSaveA11y = attachAuthorizeModalAccessibility(overlayEl, { onClose: closeSmartSaveModal });
+    overlayEl?.addEventListener('click', (e) => {
+      if (e.target === overlayEl) closeSmartSaveModal();
+    });
+    modalRoot.querySelector('.vault-save-body')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+        e.preventDefault();
+        saveOkBtn?.click();
+      }
+    });
 
     const checkDupTitle = () => {
       const val = titleInput?.value.trim() || '';
       matchedDup = store.findLetterVaultByTitle(val);
       if (matchedDup) {
         if (matchedDup.isLockedTemplate || matchedDup.isMasterTemplate) {
-          dupWarnEl.textContent = `🔒 "${matchedDup.title}" berstatus ⭐ Master Terkunci dan dilindungi agar tidak tertimpa. Ubah judul untuk menyimpan Salinan Baru.`;
+          dupWarnEl.textContent = `"${matchedDup.title}" berstatus Master Terkunci agar tidak tertimpa. Ubah judul untuk menyimpan salinan baru.`;
           dupWarnEl.classList.remove('hidden');
           overwriteBtn?.classList.add('hidden');
         } else {
-          dupWarnEl.textContent = `⚠️ Dokumen berjudul "${matchedDup.title}" sudah ada di Gudang. Ganti judul untuk membuat file duplikat terpisah, atau klik "Timpa File Sama".`;
+          dupWarnEl.textContent = `Dokumen berjudul "${matchedDup.title}" sudah ada di Gudang. Ganti judul untuk file terpisah, atau klik "Timpa File Sama".`;
           dupWarnEl.classList.remove('hidden');
           overwriteBtn?.classList.remove('hidden');
         }
@@ -7272,67 +7332,85 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
     const prefillRecipient = linkedOutgoingItem?.recipientName || autoMeta.recipientName;
     const prefillDate = linkedOutgoingItem?.tanggalSurat || autoMeta.tanggalSurat;
     const prefillPerihal = linkedOutgoingItem?.perihal || autoMeta.perihal;
-    const headerBadgeHtml = hasUnlockedCanvasQr
-      ? '<span class="authorize-header-badge is-qr-ready">✓ QR Aktif di Kanvas</span>'
+    const headerStatusHtml = hasUnlockedCanvasQr
+      ? '<span class="auth-status-indicator is-active"><span class="auth-status-dot" aria-hidden="true"></span>QR aktif di kanvas</span>'
       : hasLockedOutgoingQr
-      ? `<span class="authorize-header-badge is-locked">✓ Surat Keluar #${String(linkedOutgoingItem?.sequenceNumber || 0).padStart(3, '0')} Terbuka</span>`
-      : '<span class="authorize-header-badge">Draf Siap Sahkan</span>';
+      ? `<span class="auth-status-indicator is-active"><span class="auth-status-dot" aria-hidden="true"></span>Surat Keluar #${String(linkedOutgoingItem?.sequenceNumber || 0).padStart(3, '0')}</span>`
+      : '<span class="auth-status-indicator is-draft">Draf</span>';
+
+    const qrIdText = (hasUnlockedCanvasQr || hasLockedOutgoingQr)
+      ? String(existingVer?.verificationId || linkedOutgoingItem?.verificationId || '').trim()
+      : '';
+
+    const CLOSE_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
 
     modalRoot.innerHTML = `
-      <div class="modal-overlay">
-        <div class="modal-box authorize-modal-wide">
+      <div class="modal-overlay authorize-overlay-root">
+        <div class="modal-box authorize-modal-wide" role="dialog" aria-modal="true" aria-labelledby="sm-auth-modal-title">
           <div class="modal-header">
             <div class="authorize-modal-header-meta">
-              <h3>${ICON_CLIPBOARD_CHECK} ${hasLockedOutgoingQr ? 'Perbarui Surat Keluar / Simpan ke Gudang' : (clearAfterSave ? 'Sahkan &amp; Catat ke Surat Keluar Sebelum Mengosongkan' : 'Pengesahan &amp; Arsip Surat Keluar')}</h3>
-              ${headerBadgeHtml}
+              <h3 id="sm-auth-modal-title">${hasLockedOutgoingQr ? 'Perbarui surat keluar' : (clearAfterSave ? 'Pengesahan surat keluar' : 'Pengesahan surat keluar')}</h3>
+              ${headerStatusHtml}
             </div>
-            <button type="button" class="btn-icon" id="smart-modal-close" aria-label="Tutup">✕</button>
+            <div class="authorize-modal-header-right">
+              ${qrIdText ? `<span class="auth-header-qrid" title="ID verifikasi QR">${escapeHtmlText(qrIdText)}</span>` : ''}
+              <button type="button" class="auth-close-btn" id="smart-modal-close" aria-label="Tutup">${CLOSE_SVG}</button>
+            </div>
           </div>
           <div class="modal-body">
             <div class="authorize-two-col">
               <div class="authorize-panel-meta">
-                <div class="authorize-panel-heading"><span>📄 Data &amp; Identitas Surat</span></div>
                 <div id="sm-out-scan-slot">${buildMetaAutoScanBarHtml()}</div>
-                <div style="display:grid; grid-template-columns: 1fr 165px; gap:8px;">
-                  <div>
-                    <label class="form-label">Nomor Surat Resmi (Otomatis)</label>
-                    <input id="sm-out-nomor" class="form-input" value="${escapeHtmlText(prefillNomor)}">
+                <div class="auth-kv-list">
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="sm-out-nomor">Nomor</label>
+                    <div class="auth-kv-val">
+                      <input id="sm-out-nomor" class="auth-inline-input is-mono" value="${escapeHtmlText(prefillNomor)}" autocomplete="off">
+                    </div>
                   </div>
-                  <div>
-                    <label class="form-label">Kode Jenis Surat</label>
-                    <select id="sm-out-type-code" class="form-input">
-                      ${Object.values(LETTER_TYPE_CODES).map(c => `<option value="${c.code}" ${c.code === prefillTypeCode ? 'selected' : ''}>${c.code} — ${c.label.replace(/\s*\([^)]+\)$/, '')}</option>`).join('')}
-                    </select>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="sm-out-type-code">Jenis</label>
+                    <div class="auth-kv-val">
+                      <select id="sm-out-type-code" class="auth-inline-select">
+                        ${Object.values(LETTER_TYPE_CODES).map(c => `<option value="${c.code}" ${c.code === prefillTypeCode ? 'selected' : ''}>${c.code}, ${c.label.replace(/\s*\([^)]+\)$/, '')}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="sm-out-title">Judul</label>
+                    <div class="auth-kv-val">
+                      <input id="sm-out-title" class="auth-inline-input" value="${escapeHtmlText(prefillTitle)}" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="sm-out-to">Penerima</label>
+                    <div class="auth-kv-val">
+                      <input id="sm-out-to" class="auth-inline-input" value="${escapeHtmlText(prefillRecipient)}" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="sm-out-date">Tanggal</label>
+                    <div class="auth-kv-val">
+                      <input id="sm-out-date" class="auth-inline-input" value="${escapeHtmlText(prefillDate)}" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="auth-kv-row">
+                    <label class="auth-kv-label" for="sm-out-hal">Perihal</label>
+                    <div class="auth-kv-val">
+                      <input id="sm-out-hal" class="auth-inline-input" value="${escapeHtmlText(prefillPerihal)}" autocomplete="off">
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <label class="form-label">Judul Surat (Terformat Otomatis)</label>
-                  <input id="sm-out-title" class="form-input" value="${escapeHtmlText(prefillTitle)}">
-                </div>
-                <div style="display:grid; grid-template-columns: 1fr 150px; gap:8px;">
-                  <div>
-                    <label class="form-label">Atas Nama / Penerima</label>
-                    <input id="sm-out-to" class="form-input" value="${escapeHtmlText(prefillRecipient)}">
+                <div id="sm-placeholder-warn" class="auth-warn-box hidden" role="alert">
+                  <div class="auth-warn-copy">
+                    <strong id="sm-placeholder-heading"></strong>
+                    <span id="sm-placeholder-list"></span>
                   </div>
-                  <div>
-                    <label class="form-label">Tanggal Surat</label>
-                    <input id="sm-out-date" class="form-input" value="${escapeHtmlText(prefillDate)}">
-                  </div>
+                  <button type="button" class="auth-btn-secondary auth-warn-action" id="sm-btn-fill-placeholder">Isi data siswa</button>
                 </div>
-                <div>
-                  <label class="form-label">Keperluan / Perihal</label>
-                  <input id="sm-out-hal" class="form-input" value="${escapeHtmlText(prefillPerihal)}">
-                </div>
-                <div class="authorize-tip-note ${(hasUnlockedCanvasQr || hasLockedOutgoingQr) ? 'is-ready' : ''}">
-                  ${hasLockedOutgoingQr
-                    ? `<b>✓ Surat Keluar (#${String(linkedOutgoingItem?.sequenceNumber || 0).padStart(3, '0')}) Masih Terbuka:</b> Anda bebas merapikan isi, spasi, maupun letak Barcode QR di Word Pro, lalu klik <b>Update Surat Keluar</b> (tanpa membuat nomor baru) atau simpan ke <b>Gudang Surat</b>.`
-                    : hasUnlockedCanvasQr
-                    ? '<b>✓ QR SAH Sudah Aktif &amp; Terdaftar:</b> QR terdeteksi sah di portal tanpa langsung masuk Surat Keluar. Setelah tata letak rapi, Anda dapat memilih <b>Simpan ke Gudang Surat</b> atau <b>Kunci &amp; Simpan ke Surat Keluar</b>.'
-                    : '<b>Tips Alur Rapi:</b> Gunakan <b>Terbitkan QR Dulu</b> bila ingin membuat QR sah di kanvas dan merapikan tata letak sebelum masuk Surat Keluar atau Gudang Surat.'}
-                </div>
+                <div id="sm-auth-error-box" class="auth-error-box hidden" role="alert"></div>
               </div>
               <div class="authorize-panel-security">
-                <div class="authorize-panel-heading"><span>🛡️ Otorisasi, Barcode QR &amp; Format Arsip</span></div>
                 ${buildSignerRoleSelectorHtml({
                   radioName: 'sm-out-signer-role',
                   checkboxId: 'sm-chk-authorize-sah',
@@ -7345,39 +7423,83 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
                   existingVerification: existingVer,
                   school
                 })}
+                <div class="auth-right-actions">
+                  <button type="button" class="auth-btn-qr" id="smart-modal-qr-only" style="display:${(clearAfterSave || hasLockedOutgoingQr) ? 'none' : 'inline-flex'};">
+                    ${hasUnlockedCanvasQr ? 'Perbarui QR di kanvas' : 'Terbitkan QR'}
+                  </button>
+                  <button type="button" class="auth-link-quiet" id="smart-modal-save-only" style="display:${(hasUnlockedCanvasQr || hasLockedOutgoingQr) ? 'none' : 'inline-flex'};">
+                    ${clearAfterSave ? 'Simpan tanpa QR dan kosongkan' : 'Simpan tanpa QR (TTD manual)'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" id="smart-modal-cancel">Batal</button>
-            <div class="authorize-footer-actions">
-              <button type="button" class="btn-save-only" id="smart-modal-save-only" title="Catat ke Surat Keluar tanpa menerbitkan Barcode QR (TTD manual pulpen)" style="display:${(hasUnlockedCanvasQr || hasLockedOutgoingQr) ? 'none' : 'inline-flex'};">
-                💾 ${clearAfterSave ? 'Simpan Saja &amp; Kosongkan' : 'Simpan Surat Keluar Saja'}
-              </button>
-              <button type="button" class="btn-qr-only" id="smart-modal-qr-only" title="Terbitkan Barcode QR ke kanvas dulu tanpa langsung menyimpan ke Surat Keluar" style="display:${(clearAfterSave || hasLockedOutgoingQr) ? 'none' : 'inline-flex'};">
-                ${hasUnlockedCanvasQr ? '🔄 Perbarui QR Kanvas' : '📱 Terbitkan QR Dulu'}
-              </button>
-              <button type="button" class="btn btn-secondary" id="smart-modal-save-vault" title="Simpan naskah & posisi QR yang sudah rapi ke Gudang Surat" style="display:${(!clearAfterSave && (hasUnlockedCanvasQr || hasLockedOutgoingQr)) ? 'inline-flex' : 'none'};">
-                📁 Simpan ke Gudang Surat
-              </button>
-              <button type="button" class="btn btn-primary" id="smart-modal-save-out">
-                ${hasLockedOutgoingQr
-                  ? '🔄 Update Surat Keluar'
-                  : hasUnlockedCanvasQr
-                  ? (clearAfterSave ? '📚 Kunci QR &amp; Kosongkan' : '📚 Kunci &amp; Simpan ke Surat Keluar')
-                  : (clearAfterSave ? '🛡️ Sahkan, Catat &amp; Kosongkan' : '🛡️ Sahkan QR &amp; Simpan Surat Keluar')}
-              </button>
+            <div class="auth-footer-main" id="sm-auth-footer-main">
+              <button type="button" class="auth-btn-cancel" id="smart-modal-cancel">Batal</button>
+              <div class="authorize-footer-actions">
+                <span class="auth-lock-reason hidden" id="sm-lock-reason">Lengkapi data siswa untuk mengunci</span>
+                <button type="button" class="auth-btn-secondary" id="smart-modal-save-vault" style="display:${clearAfterSave ? 'none' : 'inline-flex'};">Simpan ke Gudang Surat</button>
+                <button type="button" class="auth-btn-primary" id="smart-modal-save-out">
+                  ${hasLockedOutgoingQr
+                    ? 'Perbarui Surat Keluar'
+                    : (clearAfterSave ? 'Kunci, simpan, dan kosongkan' : 'Kunci dan simpan ke Surat Keluar')}
+                </button>
+              </div>
+            </div>
+            <div class="auth-footer-confirm hidden" id="sm-auth-footer-confirm" role="alertdialog" aria-label="Konfirmasi penguncian permanen">
+              <div class="auth-confirm-copy">
+                <strong>Kunci surat ini secara permanen?</strong>
+                <span>Setelah masuk Surat Keluar, nomor dan berkas terkunci permanen.</span>
+              </div>
+              <div class="authorize-footer-actions">
+                <button type="button" class="auth-btn-secondary" id="sm-confirm-back">Kembali</button>
+                <button type="button" class="auth-btn-primary" id="sm-confirm-lock">Ya, kunci permanen</button>
+              </div>
             </div>
           </div>
         </div>
       </div>`;
 
+    const overlayEl = modalRoot.querySelector('.authorize-overlay-root');
     const titleEl = modalRoot.querySelector('#sm-out-title');
     const halEl = modalRoot.querySelector('#sm-out-hal');
     const toEl = modalRoot.querySelector('#sm-out-to');
     const dateEl = modalRoot.querySelector('#sm-out-date');
     const nomorEl = modalRoot.querySelector('#sm-out-nomor');
     const typeSelectEl = modalRoot.querySelector('#sm-out-type-code');
+    const warnBoxEl = modalRoot.querySelector('#sm-placeholder-warn');
+    const warnHeadingEl = modalRoot.querySelector('#sm-placeholder-heading');
+    const warnListEl = modalRoot.querySelector('#sm-placeholder-list');
+    const btnFillPlaceholder = modalRoot.querySelector('#sm-btn-fill-placeholder');
+    const lockReasonEl = modalRoot.querySelector('#sm-lock-reason');
+    const errorBoxEl = modalRoot.querySelector('#sm-auth-error-box');
+    const footerMainEl = modalRoot.querySelector('#sm-auth-footer-main');
+    const footerConfirmEl = modalRoot.querySelector('#sm-auth-footer-confirm');
+    const btnConfirmBack = modalRoot.querySelector('#sm-confirm-back');
+    const btnConfirmLock = modalRoot.querySelector('#sm-confirm-lock');
+
+    let isModalBusy = false;
+    let isConfirmingLock = false;
+    let lastPlaceholderScan = { hasPlaceholders: false, items: [] };
+
+    const showInlineError = (msg = '') => {
+      if (!errorBoxEl) return;
+      if (msg) {
+        errorBoxEl.textContent = msg;
+        errorBoxEl.classList.remove('hidden');
+      } else {
+        errorBoxEl.textContent = '';
+        errorBoxEl.classList.add('hidden');
+      }
+    };
+
+    const setConfirmStep = (open) => {
+      isConfirmingLock = Boolean(open);
+      if (footerMainEl) footerMainEl.classList.toggle('hidden', isConfirmingLock);
+      if (footerConfirmEl) footerConfirmEl.classList.toggle('hidden', !isConfirmingLock);
+      if (isConfirmingLock) btnConfirmLock?.focus();
+    };
 
     const syncNomorForType = (forcedCode) => {
       const updatedSeq = store.getNextFormattedOutgoingNomor({
@@ -7412,43 +7534,102 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       }
     });
 
-    const closeOutModal = () => {
-      cleanupOutScan();
-      closeSmartModal();
-    };
-    modalRoot.querySelector('#smart-modal-close').onclick = closeOutModal;
-    modalRoot.querySelector('#smart-modal-cancel').onclick = closeOutModal;
-
     const btnSaveOut = modalRoot.querySelector('#smart-modal-save-out');
     const btnQrOnly = modalRoot.querySelector('#smart-modal-qr-only');
     const btnSaveOnly = modalRoot.querySelector('#smart-modal-save-only');
     const btnSaveToVault = modalRoot.querySelector('#smart-modal-save-vault');
-    const actionButtons = [btnSaveOut, btnQrOnly, btnSaveOnly, btnSaveToVault].filter(Boolean);
+    const btnCancel = modalRoot.querySelector('#smart-modal-cancel');
+    const btnClose = modalRoot.querySelector('#smart-modal-close');
+    const actionButtons = [btnSaveOut, btnQrOnly, btnSaveOnly, btnSaveToVault, btnConfirmLock, btnConfirmBack].filter(Boolean);
+
+    const refreshPlaceholderState = () => {
+      lastPlaceholderScan = scanDocumentBracketPlaceholders({
+        rootEl: pagesStack,
+        smartPages: collectLivePagesData(),
+        docModel: getActiveSmartDocModel()
+      });
+      const blocked = lastPlaceholderScan.hasPlaceholders;
+      if (warnBoxEl) warnBoxEl.classList.toggle('hidden', !blocked);
+      if (warnHeadingEl) warnHeadingEl.textContent = lastPlaceholderScan.headingText;
+      if (warnListEl) warnListEl.textContent = lastPlaceholderScan.summaryText;
+      if (lockReasonEl) lockReasonEl.classList.toggle('hidden', !blocked);
+      if (btnSaveOut && !isModalBusy) {
+        btnSaveOut.disabled = blocked;
+        btnSaveOut.title = blocked ? `Lengkapi dulu: ${lastPlaceholderScan.summaryText}` : '';
+      }
+      if (blocked && isConfirmingLock) setConfirmStep(false);
+    };
+
+    const onDocInputRecheck = () => refreshPlaceholderState();
+    pagesStack?.addEventListener('input', onDocInputRecheck);
+    const unsubStoreRecheck = typeof store?.subscribe === 'function' ? store.subscribe(onDocInputRecheck) : null;
+
+    let cleanupA11y = () => {};
+    const closeOutModal = () => {
+      if (isModalBusy) return;
+      pagesStack?.removeEventListener('input', onDocInputRecheck);
+      if (typeof unsubStoreRecheck === 'function') unsubStoreRecheck();
+      cleanupA11y();
+      cleanupOutScan();
+      closeSmartModal();
+    };
+
+    cleanupA11y = attachAuthorizeModalAccessibility(overlayEl, {
+      onClose: closeOutModal,
+      isBusy: () => isModalBusy,
+      onEscape: () => {
+        if (isConfirmingLock) {
+          setConfirmStep(false);
+          btnSaveOut?.focus();
+          return true;
+        }
+        return false;
+      }
+    });
+
+    overlayEl?.addEventListener('click', (e) => {
+      if (e.target === overlayEl && !isModalBusy) closeOutModal();
+    });
+    if (btnClose) btnClose.onclick = closeOutModal;
+    if (btnCancel) btnCancel.onclick = closeOutModal;
+
+    if (btnFillPlaceholder) {
+      btnFillPlaceholder.onclick = () => {
+        const firstRaw = lastPlaceholderScan.items?.[0]?.raw || '';
+        closeOutModal();
+        requestAnimationFrame(() => {
+          const jumped = jumpToFirstBracketPlaceholder(pagesStack, firstRaw);
+          if (!jumped) {
+            showToast('Silakan lengkapi teks bertanda kurung siku [ ... ] di lembar kerja.', 'info');
+          }
+        });
+      };
+    }
 
     const syncSmartSaveLabel = () => {
-      const checked = modalRoot.querySelector('input[name="sm-out-signer-role"]:checked');
-      const reqAcc = checked?.dataset?.requiresAcc === '1';
+      const { requiresAcc: reqAcc } = readSelectedSignerRoleFromRoot(modalRoot, 'sm-out-signer-role');
       if (btnQrOnly) {
         btnQrOnly.style.display = (clearAfterSave || reqAcc || hasLockedOutgoingQr) ? 'none' : 'inline-flex';
         if (!clearAfterSave && !reqAcc && !hasLockedOutgoingQr) {
-          btnQrOnly.textContent = hasUnlockedCanvasQr ? '🔄 Perbarui QR Kanvas' : '📱 Terbitkan QR Dulu';
+          btnQrOnly.textContent = hasUnlockedCanvasQr ? 'Perbarui QR di kanvas' : 'Terbitkan QR';
         }
       }
       if (btnSaveOnly) {
         btnSaveOnly.style.display = (hasUnlockedCanvasQr || hasLockedOutgoingQr) ? 'none' : 'inline-flex';
-        btnSaveOnly.textContent = clearAfterSave ? '💾 Simpan Saja & Kosongkan' : '💾 Simpan Surat Keluar Saja';
+        btnSaveOnly.textContent = clearAfterSave ? 'Simpan tanpa QR dan kosongkan' : 'Simpan tanpa QR (TTD manual)';
       }
       if (btnSaveOut) {
         btnSaveOut.textContent = hasLockedOutgoingQr
-          ? '🔄 Update Surat Keluar'
+          ? 'Perbarui Surat Keluar'
           : reqAcc
-          ? (clearAfterSave ? '📨 Ajukan ACC, Catat & Kosongkan' : '📨 Ajukan ACC Kepsek & Catat')
-          : hasUnlockedCanvasQr
-          ? (clearAfterSave ? '📚 Kunci QR, Catat & Kosongkan' : '📚 Kunci & Simpan ke Surat Keluar')
-          : (clearAfterSave ? '🛡️ Sahkan, Catat & Kosongkan' : '🛡️ Sahkan QR & Simpan Surat Keluar');
+          ? (clearAfterSave ? 'Ajukan ACC dan kosongkan' : 'Ajukan ACC Kepala Sekolah')
+          : (clearAfterSave ? 'Kunci, simpan, dan kosongkan' : 'Kunci dan simpan ke Surat Keluar');
+        if (!isModalBusy) {
+          btnSaveOut.disabled = lastPlaceholderScan.hasPlaceholders;
+        }
       }
     };
-    modalRoot.querySelectorAll('input[name="sm-out-signer-role"]').forEach(el => {
+    modalRoot.querySelectorAll('select[name="sm-out-signer-role"], input[name="sm-out-signer-role"]').forEach(el => {
       el.addEventListener('change', syncSmartSaveLabel);
     });
     wireArchiveFormatSelector(modalRoot, {
@@ -7456,26 +7637,38 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       downloadPdfCheckboxId: 'sm-chk-out-dl-pdf',
       qrSizeRadioName: 'sm-out-qr-size'
     });
+    refreshPlaceholderState();
     syncSmartSaveLabel();
 
     const setModalBusy = (isBusy, busyButton = null, busyText = '') => {
+      isModalBusy = Boolean(isBusy);
       actionButtons.forEach(btn => {
-        btn.disabled = isBusy;
+        btn.disabled = isModalBusy;
       });
-      if (isBusy && busyButton && busyText) {
-        busyButton.textContent = busyText;
-      } else if (!isBusy) {
+      if (btnCancel) btnCancel.disabled = isModalBusy;
+      if (btnClose) btnClose.disabled = isModalBusy;
+      if (isModalBusy && busyButton && busyText) {
+        busyButton.innerHTML = `<span class="auth-btn-spinner" aria-hidden="true"></span><span>${escapeHtmlText(busyText)}</span>`;
+      } else if (!isModalBusy) {
+        if (btnConfirmLock) btnConfirmLock.textContent = 'Ya, kunci permanen';
+        if (btnConfirmBack) btnConfirmBack.textContent = 'Kembali';
         syncSmartSaveLabel();
+        refreshPlaceholderState();
       }
     };
 
     const runSmartModalAction = async (actionMode = 'authorize-and-save') => {
+      if (isModalBusy) return;
+      showInlineError('');
       const stNow = store.getState();
-      const selectedRadio = modalRoot.querySelector('input[name="sm-out-signer-role"]:checked');
-      const selectedRole = selectedRadio?.value
-        || resolveDefaultAllowedSignerRole(stNow.authUser, stNow.authPermissions, 'kepala_sekolah');
+      const { role: pickedRole, requiresAcc: pickedReqAcc } = readSelectedSignerRoleFromRoot(
+        modalRoot,
+        'sm-out-signer-role',
+        resolveDefaultAllowedSignerRole(stNow.authUser, stNow.authPermissions, 'kepala_sekolah')
+      );
+      const selectedRole = pickedRole || resolveDefaultAllowedSignerRole(stNow.authUser, stNow.authPermissions, 'kepala_sekolah');
       const roleAllowed = canSignWithRole(stNow.authUser, stNow.authPermissions, selectedRole).allowed;
-      const requiresAcc = (actionMode === 'authorize-and-save') && (selectedRadio?.dataset?.requiresAcc === '1' || !roleAllowed);
+      const requiresAcc = (actionMode === 'authorize-and-save') && (pickedReqAcc || !roleAllowed);
       const { archiveFormat, downloadPdfAfterSave, qrSizePx } = readArchiveChoiceFromRoot(modalRoot, {
         archiveRadioName: 'sm-out-archive-format',
         downloadPdfCheckboxId: 'sm-chk-out-dl-pdf',
@@ -7493,16 +7686,17 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       const pageSheetEls = [...pagesStack.querySelectorAll('.smart-paper-sheet')];
 
       if (actionMode === 'qr-only') {
-        setModalBusy(true, btnQrOnly, 'Menerbitkan QR ke Kanvas...');
+        setModalBusy(true, btnQrOnly, hasUnlockedCanvasQr ? 'Memperbarui QR...' : 'Menerbitkan QR...');
       } else if (actionMode === 'save-only') {
-        setModalBusy(true, btnSaveOnly, 'Menyimpan ke Surat Keluar...');
+        setModalBusy(true, btnSaveOnly, 'Menyimpan...');
       } else if (actionMode === 'update-outgoing') {
-        setModalBusy(true, btnSaveOut, 'Memperbarui Surat Keluar...');
+        setModalBusy(true, btnSaveOut, 'Memperbarui...');
       } else {
+        const activeTriggerBtn = isConfirmingLock ? btnConfirmLock : btnSaveOut;
         setModalBusy(
           true,
-          btnSaveOut,
-          requiresAcc ? 'Mengirim Antrean ACC Kepsek...' : hasUnlockedCanvasQr ? 'Mengunci Surat & QR...' : 'Mengesahkan & Menyimpan...'
+          activeTriggerBtn,
+          requiresAcc ? 'Mengirim ACC...' : 'Menyimpan...'
         );
       }
 
@@ -7538,13 +7732,11 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
             syncActiveDocMode: 'smart'
           });
           syncGlobalPrintPageStyle(store.getLetterOptions());
+          setModalBusy(false);
           closeOutModal();
           refreshSmartFloatingQrOverlay();
           syncSmartOutgoingChipLabel();
-          showToast(
-            '📱 Barcode QR SAH sudah dipasang di kanvas! Silakan rapikan isi atau geser/ukur QR, lalu klik "Simpan ke Surat Keluar" saat sudah pas.',
-            'success'
-          );
+          showToast('Barcode QR aktif di kanvas. Atur posisi bila perlu, lalu kunci ke Surat Keluar.', 'success');
           return;
         }
 
@@ -7559,14 +7751,12 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
             clearAfterSave
           });
           syncGlobalPrintPageStyle(store.getLetterOptions());
+          setModalBusy(false);
           closeOutModal();
           if (clearAfterSave) {
             resetSmartCanvasToEmpty(false);
           }
-          showToast(
-            `⏳ Surat #${String(recorded.sequenceNumber).padStart(3, '0')} (${recorded.nomorSurat}) masuk Antrean ACC Kepala Sekolah! Anda bebas lanjut membuat surat lain.`,
-            'info'
-          );
+          showToast(`Surat #${String(recorded.sequenceNumber).padStart(3, '0')} (${recorded.nomorSurat}) masuk antrean ACC Kepala Sekolah.`, 'info');
           return;
         }
 
@@ -7584,13 +7774,11 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
             syncActiveDocMode: 'smart'
           });
           syncGlobalPrintPageStyle(store.getLetterOptions());
+          setModalBusy(false);
           closeOutModal();
           refreshSmartFloatingQrOverlay();
           syncSmartOutgoingChipLabel();
-          showToast(
-            `✓ Surat Keluar #${String(recorded.sequenceNumber || 0).padStart(3, '0')} (${recorded.nomorSurat}) berhasil diperbarui dari Word Pro!`,
-            'success'
-          );
+          showToast(`Surat Keluar #${String(recorded.sequenceNumber || 0).padStart(3, '0')} (${recorded.nomorSurat}) diperbarui.`, 'success');
           return;
         }
 
@@ -7610,23 +7798,29 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
         });
 
         syncGlobalPrintPageStyle(store.getLetterOptions());
+        setModalBusy(false);
         closeOutModal();
-        const fmtTag = recorded.hasArchivedPdf ? ' • Arsip PDF 1:1' : '';
+        const fmtTag = recorded.hasArchivedPdf ? ' • PDF terkunci' : '';
         if (clearAfterSave) {
           resetSmartCanvasToEmpty(false);
-          showToast(`Tercatat (${recorded.nomorSurat})${authorizeSah ? ' & DISAHKAN' : ''}${fmtTag} ke Surat Keluar, kertas dikosongkan!`, 'success');
+          showToast(`Surat ${recorded.nomorSurat} tersimpan${fmtTag} dan kanvas dikosongkan.`, 'success');
         } else {
           refreshSmartFloatingQrOverlay();
           syncSmartOutgoingChipLabel();
           showToast(
-            `Tercatat! Nomor ${recorded.nomorSurat}${authorizeSah ? (cloudResult.ok ? ` DISAHKAN (Barcode QR Aktif${fmtTag})` : ` DISAHKAN (Lokal${fmtTag})`) : ` tersimpan${fmtTag}`} ke Surat Keluar.`,
+            `Tercatat: ${recorded.nomorSurat}${authorizeSah ? (cloudResult.ok ? ` (QR aktif${fmtTag})` : ` (Lokal${fmtTag})`) : fmtTag}.`,
             'success'
           );
         }
       } catch (err) {
-        showToast(err?.message || 'Gagal memproses pengesahan / Surat Keluar.', err?.isPreFlightCancelled ? 'info' : 'error');
+        const msg = err?.message || 'Gagal memproses pengesahan surat keluar. Periksa koneksi lalu coba lagi.';
+        if (!err?.isPreFlightCancelled) {
+          showInlineError(msg);
+          setConfirmStep(false);
+        }
+        showToast(msg, err?.isPreFlightCancelled ? 'info' : 'error');
       } finally {
-        setModalBusy(false);
+        if (isModalBusy) setModalBusy(false);
       }
     };
 
@@ -7634,11 +7828,36 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
     if (btnSaveOnly) btnSaveOnly.onclick = () => runSmartModalAction('save-only');
     if (btnSaveToVault) {
       btnSaveToVault.onclick = () => {
+        if (isModalBusy) return;
         closeOutModal();
         performSmartSave({ clearAfterSave: false });
       };
     }
-    if (btnSaveOut) btnSaveOut.onclick = () => runSmartModalAction(hasLockedOutgoingQr ? 'update-outgoing' : 'authorize-and-save');
+    if (btnConfirmBack) {
+      btnConfirmBack.onclick = () => {
+        setConfirmStep(false);
+        btnSaveOut?.focus();
+      };
+    }
+    if (btnConfirmLock) {
+      btnConfirmLock.onclick = () => runSmartModalAction('authorize-and-save');
+    }
+    if (btnSaveOut) {
+      btnSaveOut.onclick = () => {
+        refreshPlaceholderState();
+        if (lastPlaceholderScan.hasPlaceholders) return;
+        if (hasLockedOutgoingQr) {
+          runSmartModalAction('update-outgoing');
+          return;
+        }
+        const { requiresAcc: reqAcc } = readSelectedSignerRoleFromRoot(modalRoot, 'sm-out-signer-role');
+        if (reqAcc) {
+          runSmartModalAction('authorize-and-save');
+          return;
+        }
+        setConfirmStep(true);
+      };
+    }
   }
 
   function openSmartRefreshConfirmModal() {
@@ -7648,56 +7867,91 @@ Siti Laras Maemunah, S.Pd. | Guru</textarea>
       return;
     }
 
+    const activeEntry = store.getActiveVaultEntry('smart');
+    const rawDocName = String(activeEntry?.title || activeEntry?.name || 'Dokumen Baru.docx').trim();
+    const displayDocName = /\.docx$/i.test(rawDocName) ? rawDocName : `${rawDocName}.docx`;
+    const DOC_MINI_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="2.5" fill="#1B4DB8"/><path d="M6.2 8.2h2l1.2 5.4 1.4-5.4h1.6l1.4 5.4 1.2-5.4h2l-2.1 7.8h-1.8l-1.5-5.3-1.5 5.3H8.3L6.2 8.2z" fill="#FFFFFF"/></svg>';
+    const CLOSE_X_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+
     modalRoot.innerHTML = `
-      <div class="modal-overlay">
-        <div class="modal-box" style="max-width: 480px;">
-          <div class="modal-header" style="background: #fffbeb; border-bottom-color: #fde68a;">
-            <h3 style="color: #92400e;">${ICON_REFRESH} Kosongkan / Refresh Dokumen?</h3>
-            <button class="btn-icon" id="smart-modal-close">✕</button>
-          </div>
-          <div class="modal-body">
-            <p style="margin: 0 0 8px 0; line-height: 1.5; color: #334155;">
-              Dokumen di <strong>Word Pro</strong> saat ini berisi teks atau elemen aktif. Sebelum dikosongkan ke lembar baru, pilih tindakan yang Anda inginkan:
-            </p>
-            <div class="refresh-choice-list">
-              <button type="button" class="refresh-choice-btn refresh-choice-vault" id="sm-ref-vault">
-                <div>
-                  <span>Simpan ke Gudang Surat lalu Kosongkan</span>
-                  <small>Arsipkan naskah ke Gudang Surat &amp; jadikan acuan AI sebelum kertas dibersihkan</small>
-                </div>
-                <span>${ICON_SAVE}</span>
-              </button>
-              <button type="button" class="refresh-choice-btn refresh-choice-outgoing" id="sm-ref-outgoing">
-                <div>
-                  <span>Simpan ke Surat Keluar lalu Kosongkan</span>
-                  <small>Catat resmi ke Buku Agenda Surat Keluar dengan nomor berurutan lalu bersihkan</small>
-                </div>
-                <span>${ICON_SEND_OUT}</span>
-              </button>
-              <button type="button" class="refresh-choice-btn refresh-choice-discard" id="sm-ref-discard">
-                <div>
-                  <span>Kosongkan Langsung Tanpa Simpan</span>
-                  <small>Hapus seluruh isi dokumen saat ini dan mulai dari kertas kosong</small>
-                </div>
-                <span>${ICON_REFRESH}</span>
-              </button>
+      <div class="modal-overlay win-save-overlay">
+        <div class="win-save-dialog" role="dialog" aria-modal="true" aria-labelledby="sm-win-save-msg">
+          <div class="win-save-head">
+            <div class="win-save-brand">
+              ${DOC_MINI_ICON}
+              <span>AI DocBuilder</span>
             </div>
+            <button type="button" class="win-save-close" id="smart-modal-close" aria-label="Tutup">${CLOSE_X_SVG}</button>
           </div>
-          <div class="modal-footer">
-            <button class="btn btn-secondary" id="smart-modal-cancel">Batal (Pertahankan Isi)</button>
+          <div class="win-save-body">
+            <p id="sm-win-save-msg" class="win-save-msg">Apakah Anda ingin menyimpan perubahan pada ${escapeHtmlText(displayDocName)} sebelum membuat lembar baru?</p>
+          </div>
+          <div class="win-save-footer">
+            <button type="button" class="win-save-btn is-default" id="sm-ref-vault">Simpan ke Gudang Surat</button>
+            <button type="button" class="win-save-btn" id="sm-ref-outgoing">Simpan ke Surat Keluar</button>
+            <button type="button" class="win-save-btn" id="sm-ref-discard">Jangan Simpan</button>
+            <button type="button" class="win-save-btn" id="smart-modal-cancel">Batal</button>
           </div>
         </div>
       </div>`;
 
-    modalRoot.querySelector('#smart-modal-close').onclick = closeSmartModal;
-    modalRoot.querySelector('#smart-modal-cancel').onclick = closeSmartModal;
-    modalRoot.querySelector('#sm-ref-vault').onclick = () => performSmartSave({ clearAfterSave: true });
-    modalRoot.querySelector('#sm-ref-outgoing').onclick = () => openSmartRecordOutgoingModal({ clearAfterSave: true });
+    const overlayEl = modalRoot.querySelector('.win-save-overlay');
+    const footerBtns = [
+      modalRoot.querySelector('#sm-ref-vault'),
+      modalRoot.querySelector('#sm-ref-outgoing'),
+      modalRoot.querySelector('#sm-ref-discard'),
+      modalRoot.querySelector('#smart-modal-cancel')
+    ].filter(Boolean);
+
+    let cleanupNav = () => {};
+    const closeDialog = () => {
+      cleanupNav();
+      closeSmartModal();
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeDialog();
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const idx = footerBtns.indexOf(document.activeElement);
+        if (idx !== -1) {
+          e.preventDefault();
+          const next = e.key === 'ArrowRight'
+            ? (idx + 1) % footerBtns.length
+            : (idx - 1 + footerBtns.length) % footerBtns.length;
+          footerBtns[next]?.focus();
+        }
+      }
+    };
+    const cleanupTrap = attachAuthorizeModalAccessibility(overlayEl, { onClose: closeDialog });
+    document.addEventListener('keydown', onKeyDown, true);
+    cleanupNav = () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      cleanupTrap();
+    };
+
+    overlayEl?.addEventListener('click', (e) => {
+      if (e.target === overlayEl) closeDialog();
+    });
+    modalRoot.querySelector('#smart-modal-close').onclick = closeDialog;
+    modalRoot.querySelector('#smart-modal-cancel').onclick = closeDialog;
+    modalRoot.querySelector('#sm-ref-vault').onclick = () => {
+      cleanupNav();
+      performSmartSave({ clearAfterSave: true });
+    };
+    modalRoot.querySelector('#sm-ref-outgoing').onclick = () => {
+      cleanupNav();
+      openSmartRecordOutgoingModal({ clearAfterSave: true });
+    };
     modalRoot.querySelector('#sm-ref-discard').onclick = () => {
       syncGlobalPrintPageStyle(store.getLetterOptions());
-      closeSmartModal();
+      closeDialog();
       resetSmartCanvasToEmpty(true);
     };
+    requestAnimationFrame(() => footerBtns[0]?.focus());
   }
 
   // Simpan (Save: Ctrl+S) & Save As (Duplikat: Ctrl+Shift+S / F12)
