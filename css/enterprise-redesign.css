@@ -16063,3 +16063,630 @@ body[data-active-tab="access"] #app-header {
     font-size: 17.5px;
   }
 }
+
+/* ==========================================================================
+   SISTEM HOVER & MICRO-INTERACTION ADAPTIF (BERANDA, NAVIGASI, & HALAMAN)
+   Setiap elemen merespons sesuai nuansa warnanya — tenang, taktil, & rapi.
+   ========================================================================== */
+
+@media (hover: hover) {
+  /* --- 1. BERANDA: KARTU APLIKASI UTAMA (nuansa sesuai karakter modul) --- */
+  .hub2-app-card {
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.2s ease,
+      background-color 0.2s ease;
+  }
+
+  .hub2-app-card .hub2-app-icon,
+  .hub2-app-card .hub2-app-foot svg {
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .hub2-app-card:hover {
+    transform: translateY(-4px);
+  }
+
+  .hub2-app-card:hover .hub2-app-icon {
+    transform: scale(1.07);
+  }
+
+  .hub2-app-card:hover .hub2-app-foot svg {
+    transform: translateX(4px);
+  }
+
+  .hub2-app-card:active {
+    transform: translateY(-1px) scale(0.99);
+  }
+
+  /* Word Pro: biru resmi tenang */
+  .hub2-app-card.is-word:hover {
+    border-color: #93c5fd;
+    box-shadow: 0 14px 28px -12px rgba(29, 78, 216, 0.24), 0 0 0 1px rgba(59, 130, 246, 0.14);
+  }
+  .hub2-app-card.is-word:hover .hub2-app-foot {
+    color: #1d4ed8;
+  }
+
+  /* Mail Merge: ungu-indigo modern */
+  .hub2-app-card.is-mail:hover {
+    border-color: #c4b5fd;
+    box-shadow: 0 14px 28px -12px rgba(109, 40, 217, 0.22), 0 0 0 1px rgba(139, 92, 246, 0.14);
+  }
+  .hub2-app-card.is-mail:hover .hub2-app-foot {
+    color: #6d28d9;
+  }
+
+  /* CertiPro: navy–emas eksklusif */
+  .hub2-app-card.is-spotlight:hover {
+    border-color: #e2b84f;
+    box-shadow: 0 18px 34px -12px rgba(15, 23, 42, 0.45), 0 0 0 1px rgba(226, 184, 79, 0.35), 0 0 22px -6px rgba(217, 164, 65, 0.28);
+  }
+  .hub2-app-card.is-spotlight:hover .hub2-app-foot {
+    color: #fde68a;
+  }
+
+  /* Banner & Spanduk: teal segar */
+  .hub2-app-card.is-banner:hover {
+    border-color: #5eead4;
+    box-shadow: 0 14px 28px -12px rgba(13, 148, 136, 0.22), 0 0 0 1px rgba(20, 184, 166, 0.16);
+  }
+  .hub2-app-card.is-banner:hover .hub2-app-foot {
+    color: #0f766e;
+  }
+
+  /* Kasus Siswa: slate-indigo profesional */
+  .hub2-app-card.is-cases:hover {
+    border-color: #a5b4fc;
+    box-shadow: 0 14px 28px -12px rgba(67, 56, 202, 0.2), 0 0 0 1px rgba(99, 102, 241, 0.14);
+  }
+  .hub2-app-card.is-cases:hover .hub2-app-foot {
+    color: #4338ca;
+  }
+
+  /* --- 2. BERANDA: PINTASAN ADMINISTRASI (mengikuti tone ikon masing-masing) --- */
+  .hub2-shortcut-tile {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.18s ease,
+      background-color 0.18s ease,
+      box-shadow 0.18s ease;
+  }
+
+  .hub2-shortcut-tile .hub2-sc-icon {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .hub2-shortcut-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.14);
+  }
+
+  .hub2-shortcut-tile:hover .hub2-sc-icon {
+    transform: scale(1.08);
+  }
+
+  .hub2-shortcut-tile:active {
+    transform: translateY(0);
+  }
+
+  .hub2-shortcut-tile:has(.tone-blue):hover {
+    background: #f5f9ff;
+    border-color: #93c5fd;
+  }
+  .hub2-shortcut-tile:has(.tone-indigo):hover {
+    background: #f6f7ff;
+    border-color: #a5b4fc;
+  }
+  .hub2-shortcut-tile:has(.tone-amber):hover {
+    background: #fffbeb;
+    border-color: #fcd34d;
+  }
+  .hub2-shortcut-tile:has(.tone-cyan):hover {
+    background: #ecfeff;
+    border-color: #67e8f9;
+  }
+  .hub2-shortcut-tile:has(.tone-emerald):hover {
+    background: #ecfdf5;
+    border-color: #6ee7b7;
+  }
+  .hub2-shortcut-tile:has(.tone-purple):hover {
+    background: #faf5ff;
+    border-color: #d8b4fe;
+  }
+  .hub2-shortcut-tile:has(.tone-violet):hover {
+    background: #f5f3ff;
+    border-color: #c4b5fd;
+  }
+  .hub2-shortcut-tile:has(.tone-slate):hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
+
+  /* --- 3. BERANDA: WIDGET, BARIS ARSIP & TOPBAR --- */
+  .hub2-widget-card {
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .hub2-widget-card:hover {
+    border-color: #cbd5e1;
+    box-shadow: 0 8px 20px -14px rgba(15, 23, 42, 0.14);
+  }
+
+  .hub2-widget-link {
+    padding: 3px 8px;
+    border-radius: 6px;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+
+  .hub2-widget-link:hover {
+    background: #eff6ff;
+    color: #1d4ed8;
+    transform: translateX(2px);
+  }
+
+  .hub2-widget-row {
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .hub2-widget-row:hover {
+    background: #f8fbff;
+    border-color: #cbd5e1;
+    transform: translateX(2px);
+  }
+
+  .hub2-dots-btn,
+  .hub2-icon-btn,
+  .hub2-user-btn {
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+
+  .hub2-dots-btn:hover,
+  .hub2-icon-btn:hover {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+    transform: translateY(-1px);
+  }
+
+  .hub2-user-btn:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.12);
+  }
+
+  .hub2-user-menu button {
+    transition: background-color 0.14s ease, color 0.14s ease, padding-left 0.14s ease;
+  }
+
+  .hub2-user-menu button:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+    padding-left: 14px;
+  }
+
+  .hub2-user-menu button.is-danger:hover {
+    background: #fef2f2;
+    color: #b91c1c;
+  }
+
+  /* --- 4. HEADER GLOBAL & NAVIGASI WORD PRO --- */
+  .hdr-hub-launcher-btn {
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+
+  .hdr-hub-launcher-btn:hover {
+    background: #eff6ff !important;
+    color: #1d4ed8 !important;
+    transform: scale(1.05);
+  }
+
+  .hdr-icon-btn {
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+  }
+
+  .hdr-icon-btn:hover {
+    background: #eff6ff !important;
+    border-color: #bfdbfe !important;
+    color: #1d4ed8 !important;
+    transform: translateY(-1px);
+  }
+
+  /* Nuansa khusus tombol portal CertiPro (emas hangat) & Kasus Siswa (indigo tenang) */
+  #header-btn-cert-portal,
+  #header-btn-case-portal {
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  }
+
+  #header-btn-cert-portal:hover {
+    background: #fffbeb !important;
+    border-color: #f5c962 !important;
+    color: #92400e !important;
+    box-shadow: 0 3px 10px -4px rgba(180, 130, 30, 0.28);
+    transform: translateY(-1px);
+  }
+
+  #header-btn-case-portal:hover {
+    background: #eef2ff !important;
+    border-color: #a5b4fc !important;
+    color: #3730a3 !important;
+    box-shadow: 0 3px 10px -4px rgba(67, 56, 202, 0.22);
+    transform: translateY(-1px);
+  }
+
+  #app-module-nav .nav-tab {
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  }
+
+  #app-module-nav .nav-tab:not(.active):hover {
+    background: #eff6ff !important;
+    border-color: #dbeafe !important;
+    color: #1d4ed8 !important;
+    transform: translateY(-1px);
+  }
+
+  #app-module-nav .nav-tab.active:hover {
+    background: #1d4ed8 !important;
+    border-color: #1e40af !important;
+    box-shadow: 0 4px 12px -4px rgba(29, 78, 216, 0.42);
+    transform: translateY(-1px);
+  }
+
+  .header-menu-item,
+  .nav-overflow-item {
+    transition: background-color 0.14s ease, color 0.14s ease, padding-left 0.14s ease;
+  }
+
+  .header-menu-item:hover,
+  .nav-overflow-item:hover {
+    background: #eff6ff !important;
+    color: #1d4ed8 !important;
+    padding-left: 14px;
+  }
+
+  .header-menu-item.is-danger:hover {
+    background: #fef2f2 !important;
+    color: #b91c1c !important;
+  }
+
+  .nav-overflow-btn:hover {
+    background: #eff6ff !important;
+    border-color: #bfdbfe !important;
+    color: #1d4ed8 !important;
+  }
+
+  /* --- 5. PENGATURAN TERPUSAT (SIDEBAR, TAB MOBILE, PREFERENSI) --- */
+  .sh-nav-item {
+    position: relative;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, padding-left 0.15s ease;
+  }
+
+  .sh-nav-item::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: #2563eb;
+    opacity: 0;
+    transform: scaleY(0.4);
+    transition: opacity 0.16s ease, transform 0.16s ease;
+  }
+
+  .sh-nav-item:not(.is-active):hover {
+    background: #f5f9ff;
+    color: #1d4ed8;
+    padding-left: 13px;
+  }
+
+  .sh-nav-item:not(.is-active):hover .sh-nav-icon {
+    color: #2563eb;
+  }
+
+  .sh-nav-item:hover::before,
+  .sh-nav-item.is-active::before {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+
+  .sh-mobile-tab:not(.is-active):hover {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+  }
+
+  .sh-radio-tile {
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .sh-radio-tile:hover {
+    transform: translateY(-1px);
+    border-color: #93c5fd;
+    background: #f5f9ff;
+    box-shadow: 0 4px 12px -8px rgba(37, 99, 235, 0.25);
+  }
+
+  /* --- 6. GUDANG API (LIST, CARD, & TOMBOL AKSI) --- */
+  .api2-grid-card,
+  .api2-row-card {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.16s ease,
+      box-shadow 0.18s ease,
+      background-color 0.16s ease;
+  }
+
+  .api2-grid-card:hover,
+  .api2-row-card:hover {
+    transform: translateY(-2px);
+    border-color: #93c5fd;
+    box-shadow: 0 10px 22px -14px rgba(15, 23, 42, 0.18);
+  }
+
+  .api2-grid-card.is-active:hover,
+  .api2-row-card.is-active:hover {
+    border-color: #1d4ed8;
+    box-shadow: 0 10px 24px -12px rgba(37, 99, 235, 0.32), 0 0 0 1px rgba(37, 99, 235, 0.2);
+  }
+
+  .api2-action-btn,
+  .api2-icon-btn,
+  .api2-back-btn,
+  .api2-primary-btn {
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+  }
+
+  .api2-action-btn.btn-test-vault:hover:not(:disabled) {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+  }
+
+  .api2-back-btn:hover,
+  .api2-icon-btn:hover,
+  .api2-action-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .api2-primary-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px -6px rgba(37, 99, 235, 0.5);
+  }
+
+  /* --- 7. STATISTIK (KPI, INSIGHT, & TOMBOL) --- */
+  .stats-kpi-card,
+  .stats-insight-card {
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.16s ease,
+      box-shadow 0.18s ease,
+      background-color 0.16s ease;
+  }
+
+  .stats-kpi-card:hover {
+    transform: translateY(-2px);
+    border-color: #cbd5e1;
+    box-shadow: 0 8px 20px -14px rgba(15, 23, 42, 0.16);
+  }
+
+  .stats-insight-card:hover {
+    transform: translateY(-2px);
+    border-color: #93c5fd;
+    box-shadow: 0 8px 18px -12px rgba(29, 78, 216, 0.2);
+  }
+
+  .stats-outline-btn:hover {
+    background: #f5f9ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+  }
+
+  /* --- 8. NAVIGASI BAWAH MOBILE --- */
+  .mobile-bottom-item:hover {
+    color: #1d4ed8;
+  }
+}
+
+/* Hormati preferensi aksesibilitas tanpa animasi gerak */
+@media (prefers-reduced-motion: reduce) {
+  .hub2-app-card,
+  .hub2-app-card .hub2-app-icon,
+  .hub2-app-card .hub2-app-foot svg,
+  .hub2-shortcut-tile,
+  .hub2-shortcut-tile .hub2-sc-icon,
+  .hub2-widget-link,
+  .hub2-widget-row,
+  .hub2-dots-btn,
+  .hub2-icon-btn,
+  .hdr-hub-launcher-btn,
+  .hdr-icon-btn,
+  #header-btn-cert-portal,
+  #header-btn-case-portal,
+  #app-module-nav .nav-tab,
+  .sh-nav-item,
+  .sh-nav-item::before,
+  .sh-radio-tile,
+  .api2-grid-card,
+  .api2-row-card,
+  .api2-action-btn,
+  .api2-icon-btn,
+  .api2-back-btn,
+  .api2-primary-btn,
+  .stats-kpi-card,
+  .stats-insight-card {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   CURSOR-ORIGIN RADIAL FILL & MORPH HOVER (.fx-origin)
+   Gelombang warna mengembang dari titik (x, y) pertama kursor menyentuh tombol
+   dan menyusut kembali ke titik keluar kursor.
+   ========================================================================== */
+
+@media (hover: hover) {
+  .fx-origin {
+    --fx-fill: rgba(37, 99, 235, 0.11);
+    --fx-ink-border: #60a5fa;
+    --fx-radius-hover: 12px;
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.22s ease,
+      color 0.2s ease,
+      box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.22s ease !important;
+  }
+
+  .fx-origin::after {
+    content: '';
+    position: absolute;
+    left: var(--fx-x, 50%);
+    top: var(--fx-y, 50%);
+    width: calc(var(--fx-r, 140px) * 2);
+    height: calc(var(--fx-r, 140px) * 2);
+    border-radius: 50%;
+    background: radial-gradient(circle at center, var(--fx-fill) 0%, var(--fx-fill) 58%, transparent 100%);
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0;
+    pointer-events: none;
+    z-index: -1;
+    will-change: transform, opacity;
+    transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 0.28s ease;
+  }
+
+  .fx-origin.fx-is-hot::after {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+
+  /* Perubahan sifat bentuk (morph sudut halus) saat tersentuh kursor */
+  .api2-primary-btn.fx-origin.fx-is-hot,
+  .api2-action-btn.fx-origin.fx-is-hot,
+  .api2-back-btn.fx-origin.fx-is-hot,
+  .api2-icon-btn.fx-origin.fx-is-hot,
+  .stats-outline-btn.fx-origin.fx-is-hot,
+  .btn.btn-primary.fx-origin.fx-is-hot,
+  .btn.btn-secondary.fx-origin.fx-is-hot,
+  #header-btn-cert-portal.fx-origin.fx-is-hot,
+  #header-btn-case-portal.fx-origin.fx-is-hot,
+  .nav-overflow-btn.fx-origin.fx-is-hot {
+    border-radius: 16px !important;
+  }
+
+  .hdr-icon-btn.fx-origin.fx-is-hot,
+  .hdr-hub-launcher-btn.fx-origin.fx-is-hot,
+  .hub2-icon-btn.fx-origin.fx-is-hot,
+  .hub2-dots-btn.fx-origin.fx-is-hot {
+    border-radius: 50% !important;
+  }
+
+  #app-module-nav .nav-tab.fx-origin.fx-is-hot,
+  .sh-nav-item.fx-origin.fx-is-hot {
+    border-radius: 14px !important;
+  }
+
+  .hub2-app-card.fx-origin.fx-is-hot {
+    border-radius: 20px !important;
+  }
+
+  .hub2-shortcut-tile.fx-origin.fx-is-hot {
+    border-radius: 14px !important;
+  }
+
+  /* Tombol Utama Biru: gelombang biru lebih dalam dari titik sentuh */
+  .api2-primary-btn.fx-origin,
+  .btn.btn-primary.fx-origin {
+    --fx-fill: #1e3a8a;
+  }
+  .api2-primary-btn.fx-origin.fx-is-hot,
+  .btn.btn-primary.fx-origin.fx-is-hot {
+    border-color: #1e3a8a !important;
+    color: #ffffff !important;
+    box-shadow: 0 8px 18px -8px rgba(30, 58, 138, 0.55);
+  }
+
+  /* Tombol Sekunder / Aksi: gelombang biru langit lembut dari titik sentuh */
+  .api2-action-btn.fx-origin,
+  .api2-back-btn.fx-origin,
+  .api2-icon-btn.fx-origin,
+  .stats-outline-btn.fx-origin,
+  .btn.btn-secondary.fx-origin,
+  .api2-view-btn.fx-origin:not(.is-active) {
+    --fx-fill: #e0edff;
+  }
+  .api2-action-btn.fx-origin.fx-is-hot,
+  .api2-back-btn.fx-origin.fx-is-hot,
+  .api2-icon-btn.fx-origin.fx-is-hot,
+  .stats-outline-btn.fx-origin.fx-is-hot,
+  .btn.btn-secondary.fx-origin.fx-is-hot {
+    color: #1d4ed8 !important;
+    border-color: #60a5fa !important;
+  }
+
+  /* Navigasi Tab Global & Sidebar Pengaturan */
+  #app-module-nav .nav-tab.fx-origin:not(.active),
+  .sh-nav-item.fx-origin:not(.is-active),
+  .sh-mobile-tab.fx-origin:not(.is-active),
+  .nav-overflow-btn.fx-origin {
+    --fx-fill: rgba(37, 99, 235, 0.12);
+  }
+
+  #app-module-nav .nav-tab.active.fx-origin {
+    --fx-fill: #1e3a8a;
+  }
+
+  .sh-mobile-tab.is-active.fx-origin {
+    --fx-fill: #1e3a8a;
+  }
+
+  /* Tombol CertiPro (emas hangat) & Kasus Siswa (indigo) */
+  #header-btn-cert-portal.fx-origin {
+    --fx-fill: rgba(245, 185, 66, 0.28);
+  }
+  #header-btn-case-portal.fx-origin {
+    --fx-fill: rgba(99, 102, 241, 0.18);
+  }
+
+  /* Kartu Aplikasi Utama di Beranda (mengikuti suasana tiap aplikasi) */
+  .hub2-app-card.is-word.fx-origin {
+    --fx-fill: rgba(59, 130, 246, 0.11);
+  }
+  .hub2-app-card.is-mail.fx-origin {
+    --fx-fill: rgba(139, 92, 246, 0.12);
+  }
+  .hub2-app-card.is-spotlight.fx-origin {
+    --fx-fill: rgba(226, 184, 79, 0.22);
+  }
+  .hub2-app-card.is-banner.fx-origin {
+    --fx-fill: rgba(20, 184, 166, 0.14);
+  }
+  .hub2-app-card.is-cases.fx-origin {
+    --fx-fill: rgba(99, 102, 241, 0.12);
+  }
+
+  /* Tile Pintasan Administrasi (mengikuti warna ikonnya) */
+  .hub2-shortcut-tile.fx-origin:has(.tone-blue) { --fx-fill: rgba(59, 130, 246, 0.14); }
+  .hub2-shortcut-tile.fx-origin:has(.tone-indigo) { --fx-fill: rgba(99, 102, 241, 0.14); }
+  .hub2-shortcut-tile.fx-origin:has(.tone-amber) { --fx-fill: rgba(245, 158, 11, 0.16); }
+  .hub2-shortcut-tile.fx-origin:has(.tone-cyan) { --fx-fill: rgba(6, 182, 212, 0.15); }
+  .hub2-shortcut-tile.fx-origin:has(.tone-emerald) { --fx-fill: rgba(16, 185, 129, 0.15); }
+  .hub2-shortcut-tile.fx-origin:has(.tone-purple) { --fx-fill: rgba(168, 85, 247, 0.14); }
+  .hub2-shortcut-tile.fx-origin:has(.tone-violet) { --fx-fill: rgba(139, 92, 246, 0.14); }
+  .hub2-shortcut-tile.fx-origin:has(.tone-slate) { --fx-fill: rgba(100, 116, 139, 0.14); }
+
+  /* Efek tekan taktil saat tombol diklik */
+  .fx-origin:active {
+    transform: scale(0.97) !important;
+    transition-duration: 0.08s !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-origin::after {
+    display: none !important;
+  }
+}

@@ -15,6 +15,7 @@ import { renderIncomingLettersView } from './ui/incomingLettersView.js';
 import { renderGeneralDocsView } from './ui/generalDocsView.js';
 import { renderVaultView } from './ui/vaultView.js';
 import { renderSettingsHubView } from './ui/settingsHubView.js';
+import { initCursorHoverEffect } from './ui/cursorHoverEffect.js';
 import { renderAccApprovalView } from './ui/accApprovalView.js';
 import { renderAiChatWorkspace } from './ui/aiChatWorkspace.js';
 import { renderMailMergeView } from './ui/mailMergeView.js';
@@ -90,6 +91,7 @@ function getCachedUserSummary() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  initCursorHoverEffect();
   initApp();
 });
 
