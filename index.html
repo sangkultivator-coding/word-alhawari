@@ -18,7 +18,7 @@
   <link rel="icon" type="image/png" href="img/logo.png">
   <link rel="apple-touch-icon" href="img/icon-192.png">
   <link rel="stylesheet" href="css/app.css?v=20261225_u80">
-  <link rel="stylesheet" href="css/enterprise-redesign.css?v=20270101_u112">
+  <link rel="stylesheet" href="css/enterprise-redesign.css?v=20270102_u119">
   <link rel="stylesheet" href="css/mail-merge-enterprise.css?v=20261225_u80">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -144,7 +144,21 @@
     <header class="app-header" id="app-header">
       <div class="app-header-top">
         <div class="app-header-left">
-          <div class="brand-group" id="header-brand-home" title="AI DocBuilder — Editor Dokumen Persuratan Sekolah">
+          <button type="button" id="header-btn-hub" class="hdr-hub-launcher-btn"
+            title="Kembali ke Beranda &amp; Semua Aplikasi" aria-label="Beranda &amp; Semua Aplikasi">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="5" r="2" />
+              <circle cx="12" cy="5" r="2" />
+              <circle cx="19" cy="5" r="2" />
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+              <circle cx="5" cy="19" r="2" />
+              <circle cx="12" cy="19" r="2" />
+              <circle cx="19" cy="19" r="2" />
+            </svg>
+          </button>
+          <div class="brand-group" id="header-brand-home" title="Beranda AI DocBuilder — Semua Aplikasi">
             <div class="brand-logo"
               style="display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
               <img src="img/AI_DocBuilder_Mobile_UI_Assets/branding/brand_logo_original.png" alt="Logo AI DocBuilder"
@@ -349,28 +363,21 @@
                 <strong id="header-menu-user-name">Administrator</strong>
                 <small id="header-menu-user-sub">Ruang Kerja Terpadu SMP &amp; SMK</small>
               </div>
-              <button type="button" class="header-menu-item" data-hdr-nav="access" role="menuitem">
+              <button type="button" class="header-menu-item" data-hdr-nav="settings-hub" role="menuitem">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                   stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
                 </svg>
-                <span>Akses &amp; Google Drive</span>
+                <span>Pengaturan</span>
               </button>
-              <button type="button" class="header-menu-item" data-hdr-nav="school" role="menuitem">
+              <button type="button" class="header-menu-item" data-hdr-nav="about" role="menuitem">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                   stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-                  <path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5" />
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
                 </svg>
-                <span>Profil Sekolah &amp; Kop</span>
-              </button>
-              <button type="button" class="header-menu-item" data-hdr-nav="settings" role="menuitem">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                  stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="7.5" cy="15.5" r="4.5" />
-                  <path d="m21 3-9.5 9.5" />
-                </svg>
-                <span>Gudang API &amp; Model AI</span>
+                <span>Panduan &amp; Bantuan</span>
               </button>
               <div class="header-menu-sep"></div>
               <button type="button" id="header-btn-logout" class="header-menu-item is-danger hidden" role="menuitem"
@@ -411,7 +418,7 @@
         </div>
       </div>
 
-      <!-- ROW 2: MODULE NAVIGATION (10 MODUL TERINTEGRASI + OVERFLOW MENU) -->
+      <!-- ROW 2: MODULE NAVIGATION (BERSIH, TANPA DUPLIKAT) -->
       <nav class="app-nav-header" id="app-module-nav" aria-label="Navigasi Modul Aplikasi">
         <button class="btn btn-sm nav-tab active" data-tab="smart-canvas"
           title="Editor Surat Word Pro — Kanvas Tunggal Multi-Halaman Terpadu">
@@ -497,23 +504,6 @@
           </svg>
           <span>Statistik</span>
         </button>
-        <button class="btn btn-sm nav-tab" data-tab="school" title="Profil Sekolah &amp; Koleksi Kop Resmi">
-          <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-            <path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5" />
-          </svg>
-          <span>Profil &amp; Kop</span>
-        </button>
-        <button class="btn btn-sm nav-tab" data-tab="settings" title="Gudang API &amp; Model AI Multi-Provider">
-          <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="7.5" cy="15.5" r="4.5" />
-            <path d="m21 3-9.5 9.5" />
-            <path d="m15.5 7.5 3 3M18 5l2 2" />
-          </svg>
-          <span>Gudang API</span>
-        </button>
         <button class="btn btn-sm nav-tab" data-tab="acc-queue"
           title="Antrean ACC Kepala Sekolah &amp; Monitoring Status QR">
           <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -524,22 +514,23 @@
           <span>Antrean ACC</span>
           <span id="nav-acc-badge" class="nav-acc-badge hidden">0</span>
         </button>
-        <button class="btn btn-sm nav-tab" data-tab="access"
-          title="Hak Akses, Akun Pengguna, &amp; Sinkron Google Drive">
+        <button class="btn btn-sm nav-tab" data-tab="settings-hub"
+          title="Pengaturan Terpusat (Profil &amp; Kop, Gudang API, Akses &amp; Drive, Backup, Preferensi)">
           <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
-          <span>Akses &amp; Drive</span>
+          <span>Pengaturan</span>
         </button>
         <button class="btn btn-sm nav-tab" data-tab="about"
-          title="About, Cara Kerja Sistem, Shortcut Keyboard (F1), &amp; Solusi Kendala">
+          title="Panduan, Cara Kerja Sistem, Shortcut Keyboard (F1), &amp; Solusi Kendala">
           <svg class="svg-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
             <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
           </svg>
-          <span>About</span>
+          <span>Panduan</span>
         </button>
 
         <!-- Overflow Menu Desktop (otomatis aktif saat layar sempit / zoom tinggi) -->
@@ -649,7 +640,7 @@
   <script src="vendor/docx-preview.min.js"></script>
 
   <!-- APLIKASI UTAMA (ES MODULES MURNI) -->
-  <script type="module" src="js/main.js?v=20261228_u107"></script>
+  <script type="module" src="js/main.js?v=20270102_u119"></script>
 </body>
 
 </html>

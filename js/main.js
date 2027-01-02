@@ -14,14 +14,13 @@ import { renderOutgoingLettersView } from './ui/outgoingLettersView.js';
 import { renderIncomingLettersView } from './ui/incomingLettersView.js';
 import { renderGeneralDocsView } from './ui/generalDocsView.js';
 import { renderVaultView } from './ui/vaultView.js';
-import { renderSchoolProfileView } from './ui/schoolProfileView.js';
-import { renderSettingsView } from './ui/settingsView.js';
-import { renderAccessControlView } from './ui/accessControlView.js';
+import { renderSettingsHubView } from './ui/settingsHubView.js';
 import { renderAccApprovalView } from './ui/accApprovalView.js';
 import { renderAiChatWorkspace } from './ui/aiChatWorkspace.js';
 import { renderMailMergeView } from './ui/mailMergeView.js';
 import { renderCertificatesPortal } from './ui/certificatesView.js';
 import { renderMobileHomeView } from './ui/mobileHomeView.js';
+import { renderAppHubView, getPreferredStartPage } from './ui/appHubView.js';
 import { renderAboutView } from './ui/aboutView.js';
 import { renderAnalyticsView } from './ui/analyticsView.js';
 import { renderStudentCasesPortal } from './ui/studentCasesView.js';
@@ -105,11 +104,13 @@ async function initApp() {
     return;
   }
 
-  let currentTab = 'smart-canvas';
+  let currentTab = 'hub';
   let activeAppMode = 'word'; // 'word' | 'kasus' | 'sertifikat'
+  let lastTabBeforePortal = 'hub';
   const appRootEl = document.getElementById('app');
   const studentCasesHostEl = document.getElementById('student-cases-app');
   const certificatesHostEl = document.getElementById('certificates-app');
+  const headerHubBtn = document.getElementById('header-btn-hub');
   const headerCasePortalBtn = document.getElementById('header-btn-case-portal');
   const headerCertPortalBtn = document.getElementById('header-btn-cert-portal');
   const appHeaderEl = document.getElementById('app-header');
@@ -251,26 +252,24 @@ async function initApp() {
     }
   });
 
-  brandHomeEl?.addEventListener('click', () => {
+  const goHomeHub = () => {
     const curUser = store.getState().authUser;
     if (isWalasUser(curUser)) {
-      enterStudentCasesMode();
+      activateNavTab('hub');
       return;
     }
-    const isKepsek = curUser?.role === 'kepsek';
-    if (typeof window !== 'undefined' && window.innerWidth <= 860) {
-      activateNavTab('mobile-home');
-      return;
-    }
-    activateNavTab(isKepsek ? 'acc-queue' : 'smart-canvas');
-  });
+    activateNavTab('hub');
+  };
+
+  headerHubBtn?.addEventListener('click', goHomeHub);
+  brandHomeEl?.addEventListener('click', goHomeHub);
 
   // Sync nama dokumen aktif & status autosave di Application Header
   function syncHeaderDocTitleFromStore() {
     if (!docTitleInputEl || document.activeElement === docTitleInputEl) return;
     const st = store.getState();
     let title = '';
-    if (currentTab === 'mobile-home') {
+    if (currentTab === 'hub' || currentTab === 'mobile-home') {
       title = 'Beranda';
     } else if (currentTab === 'smart-canvas' || currentTab === 'canvas') {
       const activeEntry = store.getActiveVaultEntry('smart');
@@ -384,7 +383,7 @@ async function initApp() {
     if ((currentTab === 'smart-canvas' || currentTab === 'canvas') && mainContainer.querySelector('#smart-btn-format-modal')) {
       mainContainer.querySelector('#smart-btn-format-modal').click();
     } else {
-      activateNavTab('settings');
+      activateNavTab('settings-hub');
     }
   });
 
@@ -451,15 +450,10 @@ async function initApp() {
     const canInstall = installBtnEl && !installBtnEl.classList.contains('hidden');
 
     const moduleTiles = [
-      `
-        <button type="button" class="mobile-nav-sheet-tile ${currentTab === 'mobile-home' ? 'is-active' : ''}" data-mobile-nav-tab="mobile-home">
-          <span class="mobile-nav-tile-icon">${uiIcon('layoutGrid', 15)}</span>
-          <span class="mobile-nav-tile-label">Beranda</span>
-        </button>
-      `,
       ...[...navTabs].map(tab => {
         const key = tab.dataset.tab;
-        if (isWalasUser(user) && !['smart-canvas', 'about'].includes(key)) return '';
+        if (isWalasUser(user) && !['hub', 'smart-canvas', 'about'].includes(key)) return '';
+        if (key === 'certificates') return '';
         const iconHtml = tab.querySelector('svg')?.outerHTML || '';
         const labelText = tab.querySelector('span')?.textContent?.trim() || key;
         const isActive = currentTab === key || (currentTab === 'canvas' && key === 'smart-canvas');
@@ -777,11 +771,7 @@ async function initApp() {
       }
       closeMobileNavSheet();
       if (slot === 'home') {
-        if (typeof window !== 'undefined' && window.innerWidth <= 860) {
-          activateNavTab('mobile-home');
-        } else {
-          activateNavTab(isKepsek ? 'acc-queue' : 'smart-canvas');
-        }
+        activateNavTab('hub');
       } else if (slot === 'doc-vault') {
         activateNavTab('doc-vault');
       } else if (slot === 'acc') {
@@ -881,7 +871,7 @@ async function initApp() {
       const slot = btn.dataset.bottomSlot;
       let isActive = false;
       if (slot === 'home') {
-        isActive = tabName === 'mobile-home' || (typeof window !== 'undefined' && window.innerWidth > 860 && (tabName === 'canvas' || tabName === 'smart-canvas'));
+        isActive = tabName === 'hub' || tabName === 'mobile-home';
       } else if (slot === 'doc-vault') {
         isActive = tabName === 'doc-vault';
       } else if (slot === 'acc') {
@@ -889,7 +879,7 @@ async function initApp() {
       } else if (slot === 'ai-chat') {
         isActive = tabName === 'ai-chat';
       } else if (slot === 'menu') {
-        const primaryBottom = ['mobile-home', 'doc-vault', 'ai-chat'];
+        const primaryBottom = ['hub', 'mobile-home', 'doc-vault', 'ai-chat'];
         isActive = !primaryBottom.includes(tabName);
       } else if (slot === 'settings') {
         isActive = tabName === 'access' || tabName === 'settings' || tabName === 'school' || tabName === 'vault' || tabName === 'incoming';
@@ -901,7 +891,7 @@ async function initApp() {
   function activateNavTab(rawTabName) {
     const tabName = rawTabName === 'canvas' ? 'smart-canvas' : rawTabName;
     const curUser = store.getState()?.authUser;
-    if (isWalasUser(curUser) && tabName !== 'smart-canvas' && tabName !== 'about') {
+    if (isWalasUser(curUser) && tabName !== 'hub' && tabName !== 'smart-canvas' && tabName !== 'about') {
       setMobileMenuOpen(false);
       closeMobileFabSheet();
       closeMobileNavSheet();
@@ -919,7 +909,10 @@ async function initApp() {
       void store.flushPendingQrPlacementSync?.();
     }
     currentTab = tabName;
-    if (document.body) document.body.dataset.activeTab = tabName;
+    if (document.body) {
+      document.body.dataset.activeTab = tabName;
+      document.body.classList.toggle('is-hub-mode', tabName === 'hub');
+    }
     try {
       if (typeof sessionStorage !== 'undefined') {
         const uid = store.getState()?.authUser?.id || 'anon';
@@ -963,6 +956,14 @@ async function initApp() {
     container.innerHTML = '';
     const canvasLocked = isCanvasLockedForUser(store.getState().authUser);
     switch (tabName) {
+      case 'hub':
+        renderAppHubView(container, {
+          onNavigateTab: activateNavTab,
+          onEnterCertificates: enterCertificatesMode,
+          onEnterStudentCases: enterStudentCasesMode,
+          onLogout: () => logoutBtn?.click()
+        });
+        break;
       case 'mobile-home':
         renderMobileHomeView(container, {
           onNavigateTab: activateNavTab,
@@ -1005,14 +1006,17 @@ async function initApp() {
       case 'analytics':
         renderAnalyticsView(container, { onNavigateTab: activateNavTab });
         break;
+      case 'settings-hub':
+        renderSettingsHubView(container, { onNavigateTab: activateNavTab });
+        break;
       case 'school':
-        renderSchoolProfileView(container);
+        renderSettingsHubView(container, { initialSection: 'school', onNavigateTab: activateNavTab });
         break;
       case 'settings':
-        renderSettingsView(container);
+        renderSettingsHubView(container, { initialSection: 'api', onNavigateTab: activateNavTab });
         break;
       case 'access':
-        renderAccessControlView(container);
+        renderSettingsHubView(container, { initialSection: 'access', onNavigateTab: activateNavTab });
         break;
       case 'about':
         renderAboutView(container, { onNavigateTab: activateNavTab });
@@ -1050,8 +1054,12 @@ async function initApp() {
     }
 
     navTabs.forEach(t => {
+      if (t.dataset.tab === 'certificates') {
+        t.classList.add('hidden');
+        return;
+      }
       if (isWalasUser(user)) {
-        const allowedForWalas = t.dataset.tab === 'smart-canvas' || t.dataset.tab === 'about';
+        const allowedForWalas = t.dataset.tab === 'hub' || t.dataset.tab === 'smart-canvas' || t.dataset.tab === 'about';
         t.classList.toggle('hidden', !allowedForWalas);
       } else {
         t.classList.remove('hidden');
@@ -1252,6 +1260,7 @@ async function initApp() {
 
   function enterStudentCasesMode() {
     if (!appRootEl || !studentCasesHostEl) return;
+    if (activeAppMode === 'word' && currentTab) lastTabBeforePortal = currentTab;
     activeAppMode = 'kasus';
     if (document.body) document.body.dataset.appMode = 'kasus';
     appRootEl.classList.add('hidden');
@@ -1262,7 +1271,7 @@ async function initApp() {
       window.history.replaceState(null, '', nextUrl.toString());
     } catch {}
     renderStudentCasesPortal(studentCasesHostEl, {
-      onExitToWord: () => exitStudentCasesMode(),
+      onExitToWord: () => exitStudentCasesMode(lastTabBeforePortal || 'hub'),
       onOpenInWordPro: () => exitStudentCasesMode('smart-canvas'),
       onLogout: () => logoutBtn?.click()
     });
@@ -1291,6 +1300,7 @@ async function initApp() {
 
   function enterCertificatesMode() {
     if (!appRootEl || !certificatesHostEl) return;
+    if (activeAppMode === 'word' && currentTab) lastTabBeforePortal = currentTab;
     if (activeAppMode === 'kasus' && studentCasesHostEl) {
       studentCasesHostEl.classList.add('hidden');
       studentCasesHostEl.innerHTML = '';
@@ -1305,7 +1315,7 @@ async function initApp() {
       window.history.replaceState(null, '', nextUrl.toString());
     } catch {}
     renderCertificatesPortal(certificatesHostEl, {
-      onExitToWord: () => exitCertificatesMode()
+      onExitToWord: () => exitCertificatesMode(lastTabBeforePortal || 'hub')
     });
   }
 
@@ -1433,7 +1443,7 @@ async function initApp() {
     layoutDesktopModuleNav();
     const user = store.getState().authUser;
     if (window.innerWidth > 860 && currentTab === 'mobile-home') {
-      activateNavTab(user?.role === 'kepsek' ? 'acc-queue' : 'smart-canvas');
+      activateNavTab('hub');
       return;
     }
     const lockedNow = isCanvasLockedForUser(user);
@@ -1534,15 +1544,23 @@ async function initApp() {
     const candidateTab = requestedTab || savedSessionTab;
     const isValidCandidate = Boolean(
       candidateTab &&
-      (candidateTab === 'mobile-home' || document.querySelector(`.nav-tab[data-tab="${CSS.escape(candidateTab)}"]`))
+      (candidateTab === 'hub' ||
+        candidateTab === 'mobile-home' ||
+        candidateTab === 'settings-hub' ||
+        candidateTab === 'school' ||
+        candidateTab === 'settings' ||
+        candidateTab === 'access' ||
+        document.querySelector(`.nav-tab[data-tab="${CSS.escape(candidateTab)}"]`))
     );
     const isKepsek = stNow.authUser?.role === 'kepsek';
     const isWalas = isWalasUser(stNow.authUser);
-    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 860;
+    const preferHub = getPreferredStartPage() === 'hub';
     const target = isValidCandidate
       ? candidateTab
-      : isMobileViewport
-      ? 'mobile-home'
+      : isWalas
+      ? 'hub'
+      : preferHub
+      ? 'hub'
       : isKepsek
       ? 'acc-queue'
       : 'smart-canvas';
