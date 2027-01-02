@@ -4670,7 +4670,7 @@ function saveCustomTemplates(list) {
 /**
  * Portal CertiPro 3-Layar Fullscreen (Galeri Template, Preview Sertifikat, & Editor 3-Panel Canva-Style)
  */
-export function renderCertificatesPortal(container, { onExitToWord = null } = {}) {
+export function renderCertificatesPortal(container, { onExitToWord = null, onExitToHub = null } = {}) {
   if (!container) return;
 
   const st = store.getState();
@@ -5610,57 +5610,90 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     const initials = displayName.split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'AD';
     const isEditorScreen = activeScreen === 'editor';
     const activeTpl = resolveTemplateEntryById(config.templateId);
+    const totalTplCount = loadCustomTemplates().length + CERTIFICATE_TEMPLATES.length;
+    const savedProjCount = loadSavedProjects().length;
+    const issuedSahCount = (store.getState().outgoingLetters || []).filter(o => o?.typeCode === 'SERT' || /sertifikat|piagam/i.test(o?.title || '')).length;
+    const isGalleryNavActive = activeScreen === 'gallery' || activeScreen === 'preview';
+    const isAiNavActive = activeScreen === 'editor' && editorMode === 'ai';
+    const isStudioNavActive = activeScreen === 'editor' && editorMode === 'studio' && leftTab !== 'batch';
+    const isBatchNavActive = activeScreen === 'editor' && editorMode === 'studio' && leftTab === 'batch';
+    const hasHubExit = typeof onExitToHub === 'function' || typeof onExitToWord === 'function';
 
     container.innerHTML = `
       <div class="cpro-shell">
-        <!-- LEFT ROYAL NAVY SIDEBAR (COLLAPSIBLE) -->
-        <aside class="cpro-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}" id="cpro-sidebar">
+        <div class="cpro-sidebar-backdrop" id="cpro-sidebar-backdrop" aria-hidden="true"></div>
+        <!-- LEFT ROYAL NAVY SIDEBAR (GROUPED WORKFLOW + COLLAPSIBLE) -->
+        <aside class="cpro-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}" id="cpro-sidebar" aria-label="Navigasi CertiPro">
           <div class="cpro-brand">
-            <div class="cpro-brand-icon" title="CertiPro">${uiIcon('award', 19)}</div>
-            <div class="cpro-brand-text">
-              <strong>CertiPro</strong>
-              <small>Design · Create · Print</small>
-            </div>
-            <button type="button" id="btn-cpro-toggle-sidebar" class="cpro-collapse-btn" title="${sidebarCollapsed ? 'Buka Sidebar' : 'Ciutkan Sidebar'}" aria-label="Buka/Tutup Sidebar">
+            <button type="button" class="cpro-brand-home" id="btn-cpro-brand-home" title="Ke Galeri Template" aria-label="CertiPro Galeri Template">
+              <span class="cpro-brand-icon">${uiIcon('award', 18)}</span>
+              <span class="cpro-brand-text">
+                <strong>CertiPro</strong>
+                <small>Studio Sertifikat</small>
+              </span>
+            </button>
+            <button type="button" id="btn-cpro-toggle-sidebar" class="cpro-collapse-btn" title="${sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}" aria-label="${sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar'}" aria-expanded="${sidebarCollapsed ? 'false' : 'true'}">
               ${uiIcon(sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose', 15)}
             </button>
           </div>
 
-          <nav class="cpro-nav" aria-label="Menu CertiPro">
-            <button type="button" class="cpro-nav-item ${activeScreen === 'gallery' ? 'is-active' : ''}" data-cpro-nav="gallery" title="Galeri Template">
-              ${uiIcon('grid', 15)} <span>Template</span>
-            </button>
-            <button type="button" class="cpro-nav-item ${activeScreen === 'editor' && editorMode === 'ai' ? 'is-active' : ''}" id="btn-cpro-open-ai-mode" title="Mode AI + Kanvas Cerdas (Buat dari 0 & Paste Mail Merge)">
-              ${uiIcon('sparkle', 15)} <span>Mode AI</span>
-            </button>
-            <button type="button" class="cpro-nav-item ${activeScreen === 'editor' && editorMode === 'studio' ? 'is-active' : ''}" data-cpro-nav="editor" title="Editor Studio">
-              ${uiIcon('edit', 15)} <span>Editor Studio</span>
-            </button>
-            <button type="button" class="cpro-nav-item ${activeScreen === 'projects' ? 'is-active' : ''}" data-cpro-nav="projects" title="Proyek Saya">
-              ${uiIcon('folder', 15)} <span>Proyek Saya</span>
-            </button>
-            <button type="button" class="cpro-nav-item ${activeScreen === 'history' ? 'is-active' : ''}" data-cpro-nav="history" title="Riwayat Sertifikat SAH">
-              ${uiIcon('history', 15)} <span>Riwayat SAH</span>
-            </button>
-            <button type="button" class="cpro-nav-item" id="btn-cpro-open-batch" title="Generate Massal Excel">
-              ${uiIcon('spreadsheet', 15)} <span>Massal Excel</span>
-            </button>
+          <nav class="cpro-nav" aria-label="Alur Kerja CertiPro">
+            <div class="cpro-nav-group">
+              <span class="cpro-nav-label">Mulai</span>
+              <button type="button" class="cpro-nav-item ${isGalleryNavActive ? 'is-active' : ''}" data-cpro-nav="gallery" data-tip="Galeri Template" title="Galeri Template" aria-current="${isGalleryNavActive ? 'page' : 'false'}">
+                <span class="cpro-nav-ico">${uiIcon('grid', 15)}</span>
+                <span class="cpro-nav-text">Galeri Template</span>
+                <span class="cpro-nav-badge">${totalTplCount.toLocaleString('id-ID')}</span>
+              </button>
+              <button type="button" class="cpro-nav-item is-ai-item ${isAiNavActive ? 'is-active' : ''}" id="btn-cpro-open-ai-mode" data-tip="Mode AI" title="Mode AI + Kanvas Cerdas (Buat dari 0 & Paste Massal)" aria-current="${isAiNavActive ? 'page' : 'false'}">
+                <span class="cpro-nav-ico">${uiIcon('sparkle', 15)}</span>
+                <span class="cpro-nav-text">Mode AI</span>
+                <span class="cpro-nav-badge is-gold">AI</span>
+              </button>
+            </div>
+
+            <div class="cpro-nav-group">
+              <span class="cpro-nav-label">Ruang Kerja</span>
+              <button type="button" class="cpro-nav-item ${isStudioNavActive ? 'is-active' : ''}" data-cpro-nav="editor" data-tip="Editor Studio" title="Editor Studio Manual 3-Panel" aria-current="${isStudioNavActive ? 'page' : 'false'}">
+                <span class="cpro-nav-ico">${uiIcon('edit', 15)}</span>
+                <span class="cpro-nav-text">Editor Studio</span>
+              </button>
+              <button type="button" class="cpro-nav-item ${isBatchNavActive ? 'is-active' : ''}" id="btn-cpro-open-batch" data-tip="Massal Excel" title="Generate Massal dari Excel / Daftar Nama" aria-current="${isBatchNavActive ? 'page' : 'false'}">
+                <span class="cpro-nav-ico">${uiIcon('spreadsheet', 15)}</span>
+                <span class="cpro-nav-text">Massal Excel</span>
+                ${batchRows.length > 0 ? `<span class="cpro-nav-badge is-sky">${batchRows.length}</span>` : ''}
+              </button>
+            </div>
+
+            <div class="cpro-nav-group">
+              <span class="cpro-nav-label">Arsip &amp; Bukti</span>
+              <button type="button" class="cpro-nav-item ${activeScreen === 'projects' ? 'is-active' : ''}" data-cpro-nav="projects" data-tip="Proyek Saya" title="Proyek Saya" aria-current="${activeScreen === 'projects' ? 'page' : 'false'}">
+                <span class="cpro-nav-ico">${uiIcon('folder', 15)}</span>
+                <span class="cpro-nav-text">Proyek Saya</span>
+                ${savedProjCount > 0 ? `<span class="cpro-nav-badge">${savedProjCount}</span>` : ''}
+              </button>
+              <button type="button" class="cpro-nav-item ${activeScreen === 'history' ? 'is-active' : ''}" data-cpro-nav="history" data-tip="Riwayat SAH" title="Riwayat Sertifikat SAH" aria-current="${activeScreen === 'history' ? 'page' : 'false'}">
+                <span class="cpro-nav-ico">${uiIcon('history', 15)}</span>
+                <span class="cpro-nav-text">Riwayat SAH</span>
+                ${issuedSahCount > 0 ? `<span class="cpro-nav-badge is-ok">${issuedSahCount}</span>` : ''}
+              </button>
+            </div>
           </nav>
 
           <div class="cpro-sidebar-spacer"></div>
 
-          <div class="cpro-ai-promo-card">
-            <div class="cpro-ai-promo-icon">${uiIcon('sparkle', 17)}</div>
-            <strong>Mode AI Cerdas</strong>
-            <p>Buat dari 0 pakai bahasa santai &amp; paste daftar nama massal.</p>
-            <button type="button" id="btn-cpro-quick-ai" class="cpro-gold-btn">Buka Mode AI →</button>
+          <div class="cpro-side-foot">
+            <div class="cpro-side-status" title="Perubahan desain tersimpan otomatis di perangkat ini">
+              <span class="cpro-status-dot" aria-hidden="true"></span>
+              <span>${escapeHtml(lastSavedTimeLabel || 'Auto-save aktif')}</span>
+            </div>
+            ${hasHubExit ? `
+              <button type="button" id="btn-cpro-back-hub-side" class="cpro-back-word-btn" data-tip="Beranda Portal" title="Kembali ke Beranda Portal">
+                <span class="cpro-nav-ico">${uiIcon('chevronLeft', 15)}</span>
+                <span class="cpro-nav-text">Beranda Portal</span>
+              </button>
+            ` : ''}
           </div>
-
-          ${onExitToWord ? `
-            <button type="button" id="btn-cpro-back-word-side" class="cpro-back-word-btn" title="Kembali ke Word Pro">
-              ${uiIcon('chevronLeft', 14)} <span>Ke Word Pro</span>
-            </button>
-          ` : ''}
         </aside>
 
         <!-- RIGHT MAIN AREA -->
@@ -5668,7 +5701,6 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
           <!-- UNIFIED COMPACT TOP HEADER BAR -->
           <header class="cpro-topbar ${isEditorScreen ? 'is-editor-bar' : ''}">
             <div class="cpro-topbar-left">
-              <button type="button" id="btn-cpro-top-sidebar" class="btn btn-xs btn-secondary" title="Buka/Tutup Sidebar" aria-label="Buka/Tutup Sidebar">${uiIcon(sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose', 14)}</button>
               <button type="button" id="btn-cpro-mobile-nav" class="btn btn-xs btn-secondary cpro-mobile-only" aria-label="Menu">${uiIcon('list', 14)}</button>
               ${isEditorScreen ? `
                 <button type="button" id="btn-cpro-ed-back" class="btn btn-xs btn-secondary" title="Kembali ke Galeri Template">← Kembali</button>
@@ -5733,30 +5765,44 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
     `;
 
     // Bind Shell Navigation
+    const closeMobileDrawer = () => {
+      container.querySelector('#cpro-sidebar')?.classList.remove('is-open');
+      container.querySelector('#cpro-sidebar-backdrop')?.classList.remove('is-open');
+    };
     const toggleMainSidebar = () => {
       sidebarCollapsed = !sidebarCollapsed;
       const sb = container.querySelector('#cpro-sidebar');
       sb?.classList.toggle('is-collapsed', sidebarCollapsed);
-      const iconHtml = uiIcon(sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose', 15);
       const b1 = container.querySelector('#btn-cpro-toggle-sidebar');
-      const b2 = container.querySelector('#btn-cpro-top-sidebar');
-      if (b1) b1.innerHTML = iconHtml;
-      if (b2) b2.innerHTML = iconHtml;
+      if (b1) {
+        const label = sidebarCollapsed ? 'Perluas Sidebar' : 'Ciutkan Sidebar';
+        b1.innerHTML = uiIcon(sidebarCollapsed ? 'panelLeftOpen' : 'panelLeftClose', 15);
+        b1.setAttribute('title', label);
+        b1.setAttribute('aria-label', label);
+        b1.setAttribute('aria-expanded', sidebarCollapsed ? 'false' : 'true');
+      }
     };
     container.querySelector('#btn-cpro-toggle-sidebar')?.addEventListener('click', toggleMainSidebar);
-    container.querySelector('#btn-cpro-top-sidebar')?.addEventListener('click', toggleMainSidebar);
+    container.querySelector('#btn-cpro-brand-home')?.addEventListener('click', () => {
+      closeMobileDrawer();
+      activeScreen = 'gallery';
+      renderApp();
+    });
 
     container.querySelectorAll('[data-cpro-nav]').forEach(btn => {
       btn.addEventListener('click', () => {
+        closeMobileDrawer();
         activeScreen = btn.dataset.cproNav;
         if (activeScreen === 'editor') {
           editorMode = 'studio';
+          if (leftTab === 'batch') leftTab = 'elements';
           sidebarCollapsed = true;
         }
         renderApp();
       });
     });
     const openAiModeScreen = () => {
+      closeMobileDrawer();
       editorMode = 'ai';
       aiPaneOpen = true;
       edRightOpen = false;
@@ -5778,6 +5824,7 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       renderApp();
     });
     container.querySelector('#btn-cpro-open-batch')?.addEventListener('click', () => {
+      closeMobileDrawer();
       editorMode = 'studio';
       leftTab = 'batch';
       sidebarCollapsed = true;
@@ -5785,12 +5832,26 @@ export function renderCertificatesPortal(container, { onExitToWord = null } = {}
       activeScreen = 'editor';
       renderApp();
     });
-    container.querySelector('#btn-cpro-quick-ai')?.addEventListener('click', openAiModeScreen);
     container.querySelector('#btn-cpro-back-word')?.addEventListener('click', () => onExitToWord?.());
-    container.querySelector('#btn-cpro-back-word-side')?.addEventListener('click', () => onExitToWord?.());
-    container.querySelector('#btn-cpro-mobile-nav')?.addEventListener('click', () => {
-      container.querySelector('#cpro-sidebar')?.classList.toggle('is-open');
+    container.querySelector('#btn-cpro-back-hub-side')?.addEventListener('click', () => {
+      closeMobileDrawer();
+      if (typeof onExitToHub === 'function') onExitToHub();
+      else onExitToWord?.();
     });
+    container.querySelector('#btn-cpro-mobile-nav')?.addEventListener('click', () => {
+      const sb = container.querySelector('#cpro-sidebar');
+      const bd = container.querySelector('#cpro-sidebar-backdrop');
+      const willOpen = !sb?.classList.contains('is-open');
+      sb?.classList.toggle('is-open', willOpen);
+      bd?.classList.toggle('is-open', willOpen);
+    });
+    container.querySelector('#cpro-sidebar-backdrop')?.addEventListener('click', closeMobileDrawer);
+    if (!container.__cproEscDrawerBound) {
+      container.__cproEscDrawerBound = true;
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') closeMobileDrawer();
+      });
+    }
     container.querySelector('#cpro-global-search')?.addEventListener('input', (e) => {
       searchQuery = e.target.value;
       if (activeScreen !== 'gallery') {

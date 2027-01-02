@@ -3,7 +3,7 @@
  * Menyediakan caching offline untuk antarmuka, aset Word (.docx) generator, dan pustaka lokal.
  */
 
-const CACHE_NAME = 'ai-docbuilder-pwa-v148-20270102';
+const CACHE_NAME = 'ai-docbuilder-pwa-v150-20270102';
 
 const PRECACHE_ASSETS = [
   './',

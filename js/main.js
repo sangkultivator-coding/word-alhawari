@@ -1317,7 +1317,8 @@ async function initApp() {
       window.history.replaceState(null, '', nextUrl.toString());
     } catch {}
     renderCertificatesPortal(certificatesHostEl, {
-      onExitToWord: () => exitCertificatesMode(lastTabBeforePortal || 'hub')
+      onExitToWord: () => exitCertificatesMode(lastTabBeforePortal || 'smart-canvas'),
+      onExitToHub: () => exitCertificatesMode('hub')
     });
   }
 

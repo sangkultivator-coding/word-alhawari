@@ -24,6 +24,8 @@ const TARGET_SELECTOR = [
   '.api2-back-btn',
   '.api2-view-btn',
   '.stats-outline-btn',
+  '.cpro-nav-item',
+  '.cpro-back-word-btn',
   '.btn.btn-primary',
   '.btn.btn-secondary'
 ].join(',');
